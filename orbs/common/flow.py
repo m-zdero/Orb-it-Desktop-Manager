@@ -37,6 +37,8 @@ class Flow(Gtk.Box):
     def __init__(self, gap=16, divider=True, preferred=1, on_more=None, fill=False, measured=None, outward=True,
                  block_gap=0, rules=False, far_pad=0):
         super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=gap)
+        self._margins = [0, 0]            # the orb's own margins (set_margin_start/end), and on top of them
+        self._extra = [0, 0]              # the room after the last column (far_pad), from arrange
         self.blocks = []
         self.gap = gap
         self.block_gap = block_gap        # between blocks in a column
@@ -287,12 +289,25 @@ class Flow(Gtk.Box):
         else:
             self.more.hide()
         pad = self.far_pad if len(groups) > 1 else 0
-        self.set_margin_start(pad if mirror else 0)
-        self.set_margin_end(0 if mirror else pad)
+        self._extra = [pad if mirror else 0, 0 if mirror else pad]
+        self._apply_margins()
         self.first_in_column = {g[0].widget for g in groups if g}
         self.groups = [[b.widget for b in g] for g in groups]
         self.current = (cols, folded, up, mirror)
         self.queue_resize()
+
+    # The orb sets its own margins as usual; arrange adds its room on top of them instead of replacing them.
+    def set_margin_start(self, px):
+        self._margins[0] = px
+        self._apply_margins()
+
+    def set_margin_end(self, px):
+        self._margins[1] = px
+        self._apply_margins()
+
+    def _apply_margins(self):
+        Gtk.Box.set_margin_start(self, self._margins[0] + self._extra[0])
+        Gtk.Box.set_margin_end(self, self._margins[1] + self._extra[1])
 
     def sizes(self, window, up=False, mirror=False):
         """({key: (w, h)}, {key: cost}) of every arrangement, measured on the window; leaves it as it was."""

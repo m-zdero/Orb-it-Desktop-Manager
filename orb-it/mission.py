@@ -551,7 +551,7 @@ def mission(win):
     deity = Gtk.ComboBoxText()
     by_name = sorted(K.Z.DEITIES, key=lambda d: d[0].lower())
     for name, where, of in by_name:
-        deity.append(name, f"{name}  ·  {where}, {of}")
+        deity.append(name, f"{name}  ·  {K.Z.DESCRIPTIONS.get(name) or f'{where}, {of}'}")
     bar.pack_start(deity, False, False, 0)
     own_box = Gtk.Box(spacing=8)
     ph = _entry("Custom prompt")
@@ -877,11 +877,11 @@ def mission(win):
                 prev_pic.pack_start(pic, False, False, 0)
                 pic.show()
         if mode == "random":
-            d = next(x for x in K.Z.DEITIES if x[0] == bar_st["example"])
-            bar_preview.set_text(f"For example: “{K.Z.bar_words(cfg, d[0])}” ({d[1]}, {d[2]}). A new one each time "
-                                 "mission control opens.")
+            ex = bar_st["example"]
+            bar_preview.set_text(f"For example: “{K.Z.bar_words(cfg, ex)}” {K.Z.bar_note(cfg, ex)}. A new one each "
+                                 "time mission control opens.")
         elif mode == "pick":
-            bar_preview.set_text(f"Shows: “{K.Z.bar_words(cfg)}”")
+            bar_preview.set_text(f"Shows: “{K.Z.bar_words(cfg)}” {K.Z.bar_note(cfg)}")
         else:
             bar_preview.set_text(f"Shows: “{cfg['placeholder']}”" if cfg["placeholder"] else
                                  "Type your words, then Save (saved with nothing typed, the bar stays empty)")

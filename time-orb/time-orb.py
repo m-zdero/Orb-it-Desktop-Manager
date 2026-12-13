@@ -39,6 +39,7 @@ window { background-color: transparent; }
 #chevron.open { padding-bottom: 0px; padding-top: 11px; }
 #clock { font-size: 19px; font-weight: 500; margin: 0px 6px; color: #e6eef3; font-feature-settings: "tnum"; }
 #luna { font-size: 21px; }
+#bat-pct { font-size: 13px; font-weight: 500; color: #e6eef3; font-feature-settings: "tnum"; }
 #controls-box { padding: 4px 12px 6px 12px; }
 #ctrl-icon-btn, #ctrl-icon-lbl { font-size: 14px; color: #e6eef3; padding: 0px 4px; min-width: 24px; }
 #ctrl-slider trough { background-color: rgba(255,255,255,0.16); border-radius: 6px; min-height: 6px; }
@@ -735,11 +736,21 @@ class CornerPill(Gtk.Window):
                                 None, None, Gio.DBusSignalFlags.NONE, changed, None)
         self._sysbus = sysbus
 
+    def _show_bat_pct(self, bat):
+        """The battery's percentage beside its icon in the open panel (red when low, as the icon)."""
+        text = f"{bat['cap']}%"
+        if bat.get("low"):
+            self._bat_pct.set_markup(f'<span foreground="{BAT_LOW_COLOR}">{text}</span>')
+        else:
+            self._bat_pct.set_text(text)
+
     def update_battery(self):
         bat = get_battery()
         # the percentage changes far more often than the icon, so the tooltip is refreshed every time
         tip = battery_tooltip(bat)
         self.bat_top.set_tooltip_text(tip)
+        if bat and getattr(self, "_bat_pct", None) is not None:
+            self._show_bat_pct(bat)
         if getattr(self, "_bat_tray_btn", None) is not None:
             self._bat_tray_btn.set_tooltip_text(tip)
         sig = (bat["icon"], bat["top"], bat["low"]) if bat else None
@@ -757,7 +768,15 @@ class CornerPill(Gtk.Window):
             self.bat_orb_ev.set_visible(self._bat_orb_on)
             self.resize(1, 1)
         if bat:                     # always in the open panel's header; "top" decides the moon beside the orb
-            b_img = self._make_bat_img(bat); b_img.set_margin_start(14); b_img.set_margin_top(2); self.bat_top.add(b_img)
+            box = Gtk.Box(spacing=4)
+            b_img = self._make_bat_img(bat); b_img.set_margin_start(14); b_img.set_margin_top(2)
+            box.pack_start(b_img, False, False, 0)
+            self._bat_pct = Gtk.Label()                 # the percentage beside it
+            self._bat_pct.set_name("bat-pct")
+            self._bat_pct.set_valign(Gtk.Align.CENTER)
+            box.pack_start(self._bat_pct, False, False, 0)
+            self._show_bat_pct(bat)
+            self.bat_top.add(box)
             self.bat_top.show_all()
         else:
             self.bat_top.hide()

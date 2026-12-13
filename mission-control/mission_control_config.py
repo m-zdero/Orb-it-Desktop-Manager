@@ -93,6 +93,50 @@ DEITIES = (
     ("Ọsanyin", "Yoruba", "knowledge and herbs"), ("Aaja", "Yoruba", "the secrets of herbs"),
 )
 DEITY_NAMES = tuple(d[0] for d in DEITIES)
+# What each one is: the smaller line under the search bar's words ("(Egyptian god of knowledge, scribe of the gods)")
+DESCRIPTIONS = {
+    'Abena Motianim': 'Akan goddess of wisdom and divination', 'Anansi': 'Akan spider of stories and wisdom',
+    'Neith': 'Egyptian goddess of wisdom', 'Thoth': 'Egyptian god of knowledge, scribe of the gods',
+    'Sia': 'Egyptian embodiment of wisdom', 'Isis': 'Egyptian goddess of wisdom and magic',
+    'Seshat': 'Egyptian goddess of writing', 'Quetzalcoatl': 'Mesoamerican god of learning',
+    'Papa Legba': 'Vodou spirit of speech and the crossroads', 'Wenchang Wang': 'Chinese god of literature',
+    'Kui Xing': 'Chinese god of examinations', 'Zhuyu Xingjun': 'Chinese god of exam success',
+    'Guan Yu': 'Chinese general, god of military exams', 'Lu Dongbin': 'Daoist immortal of inner alchemy',
+    'Laozi': 'Chinese sage of the Tao', 'Bao Zheng': 'Chinese statesman, patron of literature',
+    'Manjushri': 'Buddhist bodhisattva of wisdom', 'Apollo': 'Greek god of knowledge and oracles',
+    'Athena': 'Greek goddess of wisdom', 'Coeus': 'Greek Titan of the inquisitive mind',
+    'Hermes': 'Greek god of cunning', 'Metis': 'Greek Titan of wisdom, mother of Athena',
+    'Mnemosyne': 'Greek Titan of memory', 'Phoebe': 'Greek Titan of intellect',
+    'Nous': 'Greek embodiment of the mind', 'Saraswati': 'Hindu goddess of knowledge and speech',
+    'Ganesha': 'Hindu god of wisdom and new beginnings', 'Kartikeya': 'Hindu god of war and knowledge',
+    'Brihaspati': 'Hindu teacher of the gods', 'Shukra': 'Hindu teacher of the asuras',
+    'Dakshinamurti': 'Shiva as the teacher of sages', 'Vidya Lakshmi': 'Lakshmi as the giver of knowledge',
+    'Hayagriva': 'Vishnu as the god of knowledge', 'Gayatri': 'Hindu goddess of hymns',
+    'Savitri': 'Hindu goddess of wisdom', 'Benzaiten': 'Japanese goddess of words and music',
+    'Fukurokuju': 'Japanese god of wisdom and long life', 'Kuebiko': 'Japanese scarecrow god of wisdom',
+    'Omoikane': 'Shinto god of wisdom', 'Tenjin': 'Shinto god of scholarship',
+    'Al-Kutbay': 'Nabataean god of writing', 'Enki': 'Sumerian god of intelligence and crafts',
+    'Nabu': 'Babylonian god of wisdom and writing', 'Ninimma': 'Sumerian goddess of scribes',
+    'Nisaba': 'Sumerian goddess of writing and learning', 'Geshtu-E': 'Mesopotamian god of intelligence',
+    'Hnašká': 'Lakota frog spirit of sacred medicine', 'Hunúŋpa': 'Lakota bear spirit of sacred knowledge',
+    'Iktómi': 'Lakota spider spirit of knowledge', 'Kssa': 'Lakota spirit of knowledge',
+    'Matȟó': 'Lakota healer spirit', 'Ptesáŋwiŋ': 'Lakota prophetess',
+    'Wiyóhiyaŋpa': 'Lakota east wind, of new beginnings', 'Wóhpe': 'Lakota spirit of dreams and visions',
+    'Zuzéča': 'Lakota snake spirit of hidden knowledge', 'Mimir': 'Norse god of wisdom',
+    'Gefjon': 'Norse goddess of foreknowledge', 'Odin': 'Norse god of wisdom and runes',
+    'Frigg': 'Norse goddess who knows the future', 'Sága': 'Norse goddess of wisdom',
+    'Snotra': 'Norse goddess of wisdom', 'Vör': 'Norse goddess of wisdom', 'Alviss': 'Norse dwarf, the all-wise',
+    'Heimdallr': 'Norse god, the wise watchman', 'Kvasir': 'Norse being of great wisdom',
+    'Tyr': 'Norse god of law and justice', 'Utgard-Loki': 'Norse giant, cleverer than the gods',
+    'Vafthrudnir': 'Norse giant of wisdom', 'Anahita': 'Iranian goddess of wisdom',
+    'Ahura Mazda': 'Zoroastrian god of wisdom', 'Chista': 'Zoroastrian goddess of knowledge',
+    'Egeria': 'Roman nymph of wisdom and prophecy', 'Fabulinus': "Roman god of a child's first words",
+    'Minerva': 'Roman goddess of wisdom', 'Providentia': 'Roman goddess of forethought',
+    'Neptune': 'Roman god of the waters', 'Gamayun': 'Slavic bird of knowledge and wisdom',
+    'Veles': "Slavic god of the universe's secrets", 'Văn Xương': 'Vietnamese god of exams',
+    'Ọrunmila': 'Yoruba orisha of wisdom and divination', 'Ọbatala': 'Yoruba orisha of wisdom and peace',
+    'Ọsanyin': 'Yoruba orisha of herbs and knowledge', 'Aaja': 'Yoruba orisha of wind and herbs',
+}
 BAR_SIZES = (("normal", "Normal", 1.0), ("large", "Large", 1.3), ("larger", "Larger", 1.6))
 BAR_MODES = (("random", "A new knowledge deity each time"), ("pick", "Always the same deity"),
              ("own", "Custom text"))
@@ -257,14 +301,26 @@ def random_deity(last=None):
     return random.choice(names)
 
 
-def bar_words(cfg, deity=None):
-    """The search bar's words when nothing is typed. deity: this opening's deity (random mode)."""
+def bar_deity(cfg, deity=None):
+    """The deity the bar names this time, or None with your own words."""
     mode = cfg.get("placeholder_mode", "random")
     if mode == "own":
-        return cfg.get("placeholder", "")
-    if mode == "pick":
-        return PHRASE.format(cfg.get("placeholder_deity") or "Thoth")
-    return PHRASE.format(deity or random_deity())
+        return None
+    return (cfg.get("placeholder_deity") or "Thoth") if mode == "pick" else (deity or random_deity())
+
+
+def bar_words(cfg, deity=None):
+    """The search bar's words when nothing is typed ("Ask Thoth."). deity: this opening's deity (random mode)."""
+    name = bar_deity(cfg, deity)
+    return cfg.get("placeholder", "") if name is None else PHRASE.format(name)
+
+
+def bar_note(cfg, deity=None):
+    """The smaller line under them: what the deity is, "(Egyptian god of knowledge, scribe of the gods)"; ""
+    with your own words."""
+    name = bar_deity(cfg, deity)
+    what = DESCRIPTIONS.get(name) if name else None
+    return f"({what})" if what else ""
 
 
 def bar_scale(cfg):

@@ -1,5 +1,8 @@
 # What's new in Orb-it
 
+## 2026-12-13 18:17
+Added battery percentage to the time card. Fixed the margin in the inbox card.
+
 ## 2026-12-13 16:32
 Wake-ups: each orb's watchdog now notices when the computer has just woken. It ignores the first 30 seconds while the screen and KWin come back. After that, it watches as usual, so a real freeze is still logged and still restarted.
 

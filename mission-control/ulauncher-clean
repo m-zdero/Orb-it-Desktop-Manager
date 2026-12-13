@@ -410,32 +410,54 @@ def mini_run(win, to, secs, then):
     MINI["id"] = win.add_tick_callback(tick)
 
 def draw_placeholder(entry, cr):
+    """The words in the empty bar ("Ask Thoth."), and under them, smaller, what the deity is. Each line as large
+    as fits (the description goes when even the smallest does not fit the bar)."""
     if entry.get_text():
         return False
     cfg = settings()
     if cfg is None:
-        text = "Ask away."
+        text, note = "Ask away.", ""
     else:
         if BAR["deity"] is None:
             BAR["deity"] = ZCFG.random_deity()
-        text = ZCFG.bar_words(cfg, BAR["deity"])
+        text, note = ZCFG.bar_words(cfg, BAR["deity"]), ZCFG.bar_note(cfg, BAR["deity"])
     if not text:
         return False
-    layout = entry.create_pango_layout(text)
-    desc = entry.get_style_context().get_font(entry.get_state_flags()).copy()
-    desc.set_style(Pango.Style.ITALIC)
-    layout.set_font_description(desc)
-    _, logical = layout.get_pixel_extents()
     w = entry.get_allocated_width()
     h = entry.get_allocated_height()
-    x = max(0, (w - logical.width) / 2.0)
-    y = max(0, (h - logical.height) / 2.0)
-    cr.save()
+    room = w - 2 * max(12, h // 3)                    # (clear of the rounded ends of the bar)
+    base = entry.get_style_context().get_font(entry.get_state_flags()).copy()
+    base.set_style(Pango.Style.ITALIC)
+
+    def sized(words, k):
+        layout = entry.create_pango_layout(words)
+        d = base.copy()
+        d.set_size(int(base.get_size() * k))
+        layout.set_font_description(d)
+        return layout, layout.get_pixel_extents()[1]
+
+    def fit(words, sizes):
+        for k in sizes:
+            layout, ext = sized(words, k)
+            if ext.width <= room:
+                return layout, ext
+        return sized(words, sizes[-1])
+    main, mx = fit(text, (1.0, 0.92, 0.85, 0.78))
+    lines = [(main, mx, 0.4)]
+    if note:
+        small, sx = fit(note, (0.62, 0.56, 0.5))
+        if sx.width <= room and mx.height + sx.height <= h - 4:
+            lines.append((small, sx, 0.32))
+    total = sum(ext.height for _l, ext, _a in lines)
+    y = max(0, (h - total) / 2.0)
     c = entry.get_style_context().get_color(Gtk.StateFlags.NORMAL)   # the theme text colour, faint
-    cr.set_source_rgba(c.red, c.green, c.blue, 0.4)
-    cr.move_to(x, y)
-    PangoCairo.show_layout(cr, layout)
-    cr.restore()
+    for layout, ext, alpha in lines:
+        cr.save()
+        cr.set_source_rgba(c.red, c.green, c.blue, alpha)
+        cr.move_to(max(0, (w - ext.width) / 2.0), y)
+        PangoCairo.show_layout(cr, layout)
+        cr.restore()
+        y += ext.height
     return False
 
 LAST_RESULT = {"text": None}
