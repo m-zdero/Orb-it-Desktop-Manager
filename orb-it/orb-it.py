@@ -1,0 +1,1251 @@
+#!/usr/bin/env python3
+"""Orb-it: one window for all five orbs. Shared settings (Universe-all), a page for each orb,
+and the Doctor. Settings are the orbs' own files (theme.json, inbox-orb and focus-orb
+settings.json); a change is saved at once and applied by restarting the orbs it affects.
+Anything drawn here that isn't built yet is faded and can't be clicked."""
+import datetime
+import importlib.machinery
+import importlib.util
+import math
+import os
+import re
+import sys
+import time
+
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gtk, Gdk, Gio, GLib  # noqa: E402  (Gtk first: it fixes which Gdk loads)
+
+# Drop-downs open their list below themselves, every option showing (GTK otherwise lays the list over the box,
+# lined up on the chosen option, and a short list near an edge gets cut off behind scroll arrows).
+_combo_init = Gtk.ComboBoxText.__init__
+
+
+def _combo_below(self, *a, **k):
+    _combo_init(self, *a, **k)
+    self.set_wrap_width(1)
+
+
+Gtk.ComboBoxText.__init__ = _combo_below
+
+
+# With that list layout GTK lays the whole list out again for each item added (a list of 83 took 145 ms to fill):
+# while items are being added or taken away, the layout waits, and comes back once they're all in (one idle).
+def _batch(name):
+    orig = getattr(Gtk.ComboBoxText, name)
+
+    def batched(self, *a, **k):
+        if self.get_wrap_width() and not getattr(self, "_wrap_back", 0):
+            self.set_wrap_width(0)
+
+            def back():
+                self._wrap_back = 0
+                self.set_wrap_width(1)
+                return False
+
+            def gone(*_):                               # (taken away before then: nothing to put back)
+                if getattr(self, "_wrap_back", 0):
+                    GLib.source_remove(self._wrap_back)
+                    self._wrap_back = 0
+            self._wrap_back = GLib.idle_add(back)
+            if not getattr(self, "_wrap_watch", False):
+                self._wrap_watch = True
+                self.connect("destroy", gone)
+        return orig(self, *a, **k)
+    setattr(Gtk.ComboBoxText, name, batched)
+
+
+for _name in ("append", "append_text", "prepend", "prepend_text", "insert", "insert_text", "remove", "remove_all"):
+    _batch(_name)
+
+
+# Lists laid out in a FlowBox (swatches, icons, pills) aren't for choosing an item: Tab goes to the controls in
+# them, not to each item and then its control again (two stops for one thing, and pills that do nothing).
+def _flow_add(orig):
+    def added(self, widget, *a):
+        orig(self, widget, *a)
+        child = widget if isinstance(widget, Gtk.FlowBoxChild) else widget.get_parent()
+        if isinstance(child, Gtk.FlowBoxChild) and self.get_selection_mode() == Gtk.SelectionMode.NONE:
+            child.set_can_focus(False)
+    return added
+
+
+Gtk.FlowBox.add = _flow_add(Gtk.FlowBox.add)
+Gtk.FlowBox.insert = _flow_add(Gtk.FlowBox.insert)
+
+
+# The status updates every 2 seconds set the same words again most of the time; GTK lays the whole window out
+# again for each one (and redraws it), which made dragging the window jerky. The same words: nothing to do.
+def _unchanged(orig, markup):
+    def setter(self, text):
+        if self.get_use_markup() == markup and self.get_label() == text:
+            return
+        orig(self, text)
+    return setter
+
+
+Gtk.Label.set_text = _unchanged(Gtk.Label.set_text, False)
+Gtk.Label.set_markup = _unchanged(Gtk.Label.set_markup, True)
+
+# On Wayland GTK 3 names the window after the program ("orb-it.py" otherwise); with its application id the
+# taskbar finds Orb-it's launcher (org.customizations.OrbIt.desktop, from install-icon.py) and its icon.
+GLib.set_prgname("org.customizations.OrbIt")
+Gdk.set_program_class("org.customizations.OrbIt")
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+C = os.environ.get("CUSTOMIZATIONS") or "/customizations"
+sys.path.insert(0, os.path.join(C, "orbs", "common"))
+import parts as P  # noqa: E402
+from parts import card, row, label, button, dot  # noqa: E402
+
+try:
+    import theme as TH
+except ImportError:
+    TH = None
+P.RECOLOR = TH.recolor if TH else None
+
+
+def load_orbs():
+    """The orbs command, as a module: status checks, start/stop, the doctor's fixes."""
+    path = os.path.join(C, "orbs", "orbs")
+    loader = importlib.machinery.SourceFileLoader("orbs_cmd", path)
+    spec = importlib.util.spec_from_loader("orbs_cmd", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+O = load_orbs()
+P.APPLY.O = O
+CFG = P.CONFIG
+THEME = P.ThemeStore(os.path.join(CFG, "orbs", "theme.json"),
+                     {"font": "Noto Sans", "orb": 44, "margin": 11, "orb_inset": 4, "gap": 12, "moon": 26,
+                      "watchdog_s": 60, "keep_clear": {}, "fade_closed": False, "closed_opacity": 50,
+                      "stay_open": False, "follow_system": False, "panel_outline": "accent"},
+                     ["inbox", "system", "workspace", "time", "focus"])
+INBOX = P.Store(os.path.join(CFG, "inbox-orb", "settings.json"), {
+    "hold_during_focus": True, "ignore_apps": [], "keep": 50, "flash": True, "stale_hours": 12, "note_hours": 24,
+    "alerts": True, "disk_free_pct": 10, "cpu_alert": True, "cpu_hot_c": 90, "winboat_alerts": True, "usage_warn_pct": [20, 5],
+    "health_hours": 6, "meeting_heads_up_min": 5, "chime": True, "chime_all": False, "approve_from_inbox": True,
+    "approval_wait": 60, "question_wait": 120, "agents": ["claude", "codex"],
+    "accounts": {}, "gemini_ask_commands": False, "agent_settings": {}}, ["inbox"])
+FOCUS = P.Store(os.path.join(CFG, "focus-orb", "settings.json"), {
+    "focus_min": 25, "short_min": 5, "long_min": 15, "long_every": 4, "dnd": True, "chime": True, "flash": True,
+    "calendar": True, "work_start": "09:00", "work_end": "17:00", "buffer_min": 5, "min_focus": 10}, ["focus"])
+TIME = P.Store(os.path.join(CFG, "time-orb", "settings.json"), {
+    "seconds": True, "clock_24h": True, "battery_low": 25, "week_numbers": False, "todays_events": False,
+    "hidden_tray": ["ulauncher"], "tray_icons": True, "quick_controls": True, "battery_moon": "dynamic",
+    "media": "dynamic", "calendar_app": "merkuro", "orb_shows": "moon", "orb_switch_s": 60, "panel_moon": True, "panel_weather": False,
+    "weather_source": "", "weather_place": {}, "weather_units": "c"}, ["time"])
+SYSTEM = P.Store(os.path.join(CFG, "system-orb", "settings.json"), {
+    "hot_c": 90, "refresh_open_s": 1, "refresh_closed_s": 2, "monitor_app": "plasma-systemmonitor",
+    "temp_dot": True}, ["system"])
+WORKSPACE = P.Store(os.path.join(CFG, "workspace-orb", "settings.json"), {
+    "preview_w": 220, "min_strip": True, "lines_icons": True}, ["workspace"])
+
+ORBS = {o[0]: o for o in O.ORBS}
+BLURB = {"inbox": "Notifications and alerts. If you need to know, it's here.",
+         "system": "CPU, memory, and temperature at a glance.",
+         "workspace": "Your workspaces, a click away.",
+         "time": "Clock, battery, calendar, all the quick controls you need.",
+         "focus": "A custom focus timer that plans around your day."}
+GREEN, AMBER, RED, GREY = "#5fdc8f", "#ffc247", "#ff5a6e", "#6b7682"
+PRESETS = [  # name, (teal, blue, heading, card, background): the main accent, a quieter second one, headings,
+    # cards and the background behind them.
+    # The Sun, the planets in order out from it (the Moon after Earth), then Pluto. Each has a hue of its own
+    # around the colour wheel (Mercury is the grey one), light accents on a dark card tinted to match; the Sun
+    # is the bright one.
+    ("Sun", ("#ffc94d", "#ff8b47", "#ffebb2", "#3a2914", "#332009")),         # bright: gold and flare on warm amber (as picked)
+    ("Mercury", ("#c7bdb2", "#bfa188", "#e6e3e0", "#161616", "#0f0d0b")),     # the grey one: stone and tan on graphite (as picked)
+    ("Venus", ("#e6e394", "#cfb081", "#f0edd6", "#1f1e0a", "#181600")),       # pale lemon clouds on olive gold (10% darker)
+    ("Earth", ("#95dab8", "#73a8de", "#dbebe0", "#0d1d10", "#061506")),       # green land, blue sky, a deep green sea (10% darker)
+    ("Moon", ("#b7cde1", "#95a5bb", "#e2e8ee", "#131722", "#0d0f18")),        # silver blue on slate (10% darker)
+    ("Mars", ("#ed8982", "#c89c7e", "#f2d7d4", "#220e0c", "#1c0602")),        # red and dust on red-brown (10% darker)
+    ("Jupiter", ("#f4ae71", "#d67e71", "#f2e3d4", "#2c1d0f", "#251404")),     # orange bands, the Great Red Spot (as picked)
+    ("Saturn", ("#cea4ea", "#d2c189", "#eadff1", "#1d1328", "#160a1d")),      # lavender rings, pale gold (as picked)
+    ("Uranus", ("#88d7dd", "#7cafc0", "#d9ebed", "#091e1e", "#031616")),      # cyan on deep teal (20% darker)
+    ("Neptune", ("#86a7f3", "#8181da", "#dbe3f5", "#0a0f20", "#060918")),     # blue and indigo on navy (30% darker)
+    ("Pluto", ("#e6a2c2", "#b99383", "#f0dbe5", "#251916", "#1f110d")),       # its pink heart on rosy brown (10% darker)
+]
+PRESET_KEYS = ("teal", "blue", "heading", "card", "background")
+
+
+def _darker(hexc):
+    r, g, b = (int(hexc[i:i + 2], 16) for i in (1, 3, 5))
+    return "#%02x%02x%02x" % (max(0, r - 7), max(0, g - 9), max(0, b - 11))
+
+
+def col(name, default):
+    return TH.color(name) if TH else default
+
+
+CSS = """
+window, .root { background-color: transparent; }
+#root { background-color: @bg; border-radius: 20px; }
+#nav { background-color: @nav; border-radius: 20px 0 0 20px; padding: 22px 14px; }
+#page { padding: 26px 30px; }
+#page.headless { padding-top: 4px; }
+#pagehead { padding: 26px 30px 14px 30px; border-bottom: 1px solid transparent; }
+#pagehead.scrolled { border-bottom: 1px solid @line; }
+* { font-family: "Noto Sans"; color: @text; }
+.title { font-size: 26px; font-weight: 700; }
+.brand { font-size: 18px; font-weight: 700; }
+.sub { font-size: 12px; color: #93a1ac; }
+.blurb { font-size: 13px; color: #93a1ac; }
+.h { font-size: 12px; font-weight: 600; letter-spacing: 1px; color: @heading; }
+.card { background-color: @card; border-radius: 18px; padding: 18px 20px; }
+.inner { background-color: @bg; border-radius: 14px; padding: 14px 16px; }
+.rowlabel { font-size: 14px; }
+.row { min-height: 32px; }
+.navbtn { border: none; box-shadow: none; background: none; border-radius: 12px; padding: 7px 12px; min-height: 30px; }
+.navbtn:hover { background-color: @card; }
+.navbtn.on { background-color: @raised; }
+.navbtn.on label { font-weight: 600; }
+.navbtn label { font-size: 14px; color: #c9d4db; }
+.divider { background-color: @raised; min-height: 1px; margin: 8px 6px; }
+.btn { background-image: none; background-color: @control; border: none; box-shadow: none; border-radius: 10px;
+       padding: 6px 16px; min-height: 24px; font-size: 14px; }
+.btn:hover { background-color: @control_hover; }
+.btn.pri { background-color: @teal; }
+.btn.pri label { color: #0b1013; font-weight: 600; }
+.btn:disabled { background-color: @control_off; }
+.btn:disabled label { color: #56636d; }
+.btn.pri:disabled { background-color: mix(@card, @teal, 0.16); }
+.btn.pri:disabled label { color: mix(@card, @teal, 0.5); font-weight: 600; }
+.btn.danger label { color: #ff8a8a; }
+.iconbtn { background: none; border: none; box-shadow: none; border-radius: 10px; padding: 6px; }
+.iconbtn:hover { background-color: @control; }
+spinbutton, entry, combobox button { background-image: none; background-color: @bg; border: 1px solid @line;
+       border-radius: 8px; box-shadow: none; }
+spinbutton entry { border: none; background: none; }
+spinbutton button { border: none; background: none; box-shadow: none; color: #93a1ac; }
+spinbutton button:hover { color: @teal; }
+entry.bad { border-color: #ff5a6e; }
+textview.txt, textview.txt text { background-color: @bg; color: @text; caret-color: @teal; }
+textview.txt { border: 1px solid @line; border-radius: 8px; padding: 8px 10px; }
+.num { font-size: 14px; }
+.unit { font-size: 13px; color: #93a1ac; }
+switch { background-image: none; background-color: @line; border: none; border-radius: 12px; min-width: 40px;
+         min-height: 22px; padding: 0; font-size: 0; color: transparent; }
+switch image { color: transparent; -gtk-icon-transform: scale(0); }
+switch:checked { background-color: @teal; }
+switch slider { background-image: none; background-color: @knob; border: none; border-radius: 9px; box-shadow: none;
+                min-width: 16px; min-height: 16px; margin: 3px; }
+switch:checked slider { background-color: #0b1013; }
+.placescreen { background-color: @bg; border: 1px solid @line; border-radius: 10px; }
+.spot { background-image: none; background-color: transparent; border: 1.5px dashed alpha(@text, 0.18);
+        border-radius: 50%; box-shadow: none; padding: 0; min-width: 0; min-height: 0; }
+.spot:hover { border-color: @teal; background-color: alpha(@teal, 0.12); }
+.spot.taken { border: none; }
+.spot.taken:hover { background-color: alpha(@teal, 0.18); }
+.spot.drop { border: 1.5px solid @teal; background-color: alpha(@teal, 0.22); }
+.spot.refused, .spot.refused:hover { border: 2px solid #ff5a6e; background-color: alpha(#ff5a6e, 0.22); }
+.toast.error { background-color: mix(@control, #ff5a6e, 0.28); border: 1px solid #ff5a6e; }
+.spot.dock { border: 1.5px solid alpha(#4fb3ff, 0.55); background-color: alpha(#4fb3ff, 0.14); border-radius: 999px; }
+.spot.dock:hover { background-color: alpha(#4fb3ff, 0.24); }
+.spot.dock.ghost { border-style: dashed; background-color: transparent; opacity: 0.6; }
+.minidock { background-color: alpha(#4fb3ff, 0.35); border: 1px solid alpha(#4fb3ff, 0.7); border-radius: 999px; }
+.favtile { background-image: none; background-color: @bg; border: 1px solid @line; border-radius: 12px;
+           padding: 8px 8px 6px 8px; box-shadow: none; min-width: 0; min-height: 0; }
+.favtile:hover { border-color: alpha(@teal, 0.6); }
+.favtile.current { border-color: @teal; background-color: alpha(@teal, 0.10); }
+.favtile .placescreen { border-radius: 6px; }
+.favadd { border-style: dashed; }
+.favplus { font-size: 22px; color: alpha(@text, 0.5); }
+.kbd { font-family: "Noto Sans Mono", monospace; font-size: 12px; background-color: @bg; border: 1px solid @line;
+       border-radius: 6px; padding: 3px 8px; }
+.kbd.kbdbtn.hover { border-color: @teal; color: @teal; }
+@keyframes kbdpulse { 0% { border-color: alpha(@teal, 0.25); background-color: @bg; }
+                      50% { border-color: @teal; background-color: alpha(@teal, 0.22); }
+                      100% { border-color: alpha(@teal, 0.25); background-color: @bg; } }
+.kbd.reading { color: @teal; animation: kbdpulse 1.1s ease-in-out infinite; }
+.kbd.picked { background-color: @teal; border-color: @teal; color: #0b1013; }
+.chip { background-color: @bg; border: 1px solid @line; border-radius: 999px; padding: 2px 4px 2px 12px; }
+.chipx { min-width: 18px; min-height: 18px; padding: 0; border-radius: 9px; background-image: none;
+         background-color: @control; border: none; box-shadow: none; }
+.pill { background-color: @bg; border-radius: 999px; padding: 4px 10px; font-size: 13px; }
+.preset { background-image: none; background-color: @bg; border: none; border-radius: 12px; padding: 10px 12px;
+          box-shadow: none; }
+.preset:hover { background-color: @raised; }
+.preset:checked { box-shadow: inset 0 0 0 2px @teal; }
+.toast { background-color: @control; border-radius: 12px; padding: 8px 14px; font-size: 13px; }
+.big { font-size: 20px; font-weight: 700; }
+scrolledwindow, viewport { background: none; border: none; }
+flowbox, flowboxchild { padding: 0; background: none; border: none; outline: none; }
+.grip { background-color: transparent; }
+.scrim { background-color: rgba(5, 8, 10, 0.55); border-radius: 20px; }
+.sheet { padding: 22px 24px 18px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); border: 1px solid @control; }
+.sheet.nudge { border-color: @teal; box-shadow: 0 0 0 2px alpha(@teal, 0.45), 0 12px 40px rgba(0, 0, 0, 0.5); }
+.sheettext { font-size: 14px; color: #c9d4db; }
+.mono { font-family: monospace; font-size: 11px; color: #93a1ac; }
+progressbar.busy trough { min-height: 4px; background-color: @raised; border: none; border-radius: 2px; }
+progressbar.busy progress { min-height: 4px; background-color: @teal; border: none; border-radius: 2px; }
+.btn:focus { box-shadow: 0 0 0 2px alpha(@teal, 0.7); }
+window.kbd button:focus, window.kbd switch:focus, window.kbd radiobutton:focus, window.kbd checkbutton:focus,
+window.kbd .navbtn:focus, window.kbd .favtile:focus { box-shadow: 0 0 0 2px alpha(@teal, 0.85); }
+window.kbd entry:focus, window.kbd spinbutton:focus, window.kbd combobox button:focus { border-color: @teal;
+    box-shadow: 0 0 0 1px @teal; }
+window.kbd spinbutton entry:focus { box-shadow: none; }
+window.kbd .spot:focus { border: 2px solid @teal; box-shadow: 0 0 0 2px alpha(@teal, 0.35); }
+window.kbd .spot.dock:focus { border: 2px solid @teal; }
+window.kbd row:focus { box-shadow: inset 0 0 0 2px alpha(@teal, 0.7); }
+window.kbd flowboxchild button:focus, window.kbd flowboxchild radiobutton:focus, window.kbd .preset:focus {
+    box-shadow: inset 0 0 0 2px alpha(@teal, 0.85); }
+window.kbd .preset:checked:focus { box-shadow: inset 0 0 0 2px @teal, inset 0 0 0 5px alpha(@teal, 0.3); }
+.keys label.key { font-family: monospace; font-size: 12px; color: @teal; }
+.btn.picked { box-shadow: 0 0 0 2px alpha(@teal, 0.7); }
+.rings, .rings row { background-color: transparent; border: none; padding: 0; }
+.rings row:drop(active) { box-shadow: inset 0 0 0 1px alpha(@teal, 0.7); border-radius: 8px; }
+.offer { background-color: @raised; border-radius: 14px; padding: 12px 14px 12px 18px; box-shadow: 0 6px 24px rgba(0,0,0,0.35), inset 0 0 0 1.5px alpha(@teal, 0.6); }
+.btn.dangerfill { background-color: #ff5a6e; }
+.btn.dangerfill label { color: #0b1013; font-weight: 600; }
+.btn.dangerfill:hover { background-color: #ff7586; }
+.choice { background-image: none; background-color: @bg; border: none; box-shadow: none; border-radius: 12px;
+          padding: 10px 14px; }
+.choice:hover { background-color: @raised; }
+popover { background-color: @card; }
+menu, .menu, .context-menu { background-color: @card; border: 1px solid @control; border-radius: 10px; padding: 4px; }
+menu menuitem { color: @text; padding: 6px 12px; border-radius: 8px; min-height: 18px; }
+menu menuitem label { color: @text; }
+menu menuitem:hover { background-color: @control; }
+menu menuitem:hover label { color: @text; }
+menu menuitem:disabled label { color: alpha(@text, 0.4); }
+"""
+
+
+def capture_cancel():
+    """While a shortcut is being typed (pages.capture_shortcut): what leaves it as it was."""
+    pg = sys.modules.get("pages")
+    return pg.CAPTURE.get("cancel") if pg is not None else None
+
+
+def reload_theme():
+    """Read ~/.config/orbs/theme.json again (a style picked under Universe-all, or a reset)."""
+    if TH:
+        TH.COLORS.clear()
+        TH.COLORS.update(TH.DEFAULT_COLORS)
+        TH.FONT = "Noto Sans"
+        TH._load()
+
+
+def styled_css():
+    bg, card_, heading, teal, text = (col("background", "#11181c"), col("card", "#182127"), col("heading", "#8ec5fc"),
+                                      col("teal", "#3fd6d0"), col("text", "#e6eef3"))
+    light = bool(TH and getattr(TH, "LIGHT", False))      # light mode: a light sidebar, white switch knobs
+    defs = (f"@define-color bg {bg};\n@define-color card {card_};\n@define-color heading {heading};\n"
+            f"@define-color teal {teal};\n@define-color text {text};\n"
+            # the in-between shades follow the style: lighter steps of its card colour, a darker step of its background
+            f"@define-color nav shade(@bg, {0.96 if light else 0.8});\n@define-color raised mix(@card, @text, 0.04);\n"
+            f"@define-color knob {'#ffffff' if light else text};\n"
+            "@define-color control_off mix(@card, @text, 0.015);\n@define-color control mix(@card, @text, 0.075);\n"
+            "@define-color control_hover mix(@card, @text, 0.115);\n@define-color line mix(@card, @text, 0.14);\n")
+    text = defs + CSS
+    return TH.css(text) if TH else text.encode()     # any other default colour swapped for the style's, and its font
+
+
+# ------------------------------------------------------------------ live status
+LAUNCHER_PROC = r"ulauncher\.main|^(/usr/bin/)?python3[0-9.]* /usr/bin/ulauncher( |$)"   # Mission Control's launcher
+
+
+class Status:
+    """What the orbs are doing: cheap facts every 2 s, the full doctor report every 30 s."""
+    def __init__(self, app):
+        self.app, self.rows, self.fixes, self.when, self.listeners = app, [], [], None, []
+        self.procs = {}
+        self.off_map = set()                             # orbs with no spot on the Trajectory map: they don't run
+        self.tick()
+        GLib.timeout_add_seconds(2, self.tick)
+        self.report()
+        GLib.timeout_add_seconds(30, self.report)
+
+    def tick(self):
+        try:                                             # (one look through /proc for all of them, and the launcher)
+            found = O.procs_all(list(ORBS.values()), extra={"mission": LAUNCHER_PROC})
+        except Exception:
+            found = {k: O.procs(o) for k, o in ORBS.items()}
+        for k, o in list(ORBS.items()) + [("mission", ("mission",))]:
+            pids = found.get(o[0], [])
+            mb, up = O.memory(pids[0]) if pids else (0, 0)
+            self.procs[k] = (pids, mb, up)
+        try:
+            import placement as SPOT
+            keys = [s["key"] for s in SPOT.screens()]
+            self.off_map = {k for k in ORBS if not SPOT.on_map(k, keys or None)}
+        except Exception:
+            self.off_map = set()
+        self._tell()
+        return True
+
+    def report(self, then=None):
+        def collect():
+            acc = O.accel()
+            rep = O.Report()
+            O.check_common(rep)
+            for o in O.ORBS:
+                O.check_orb(o, acc, rep)
+            O.check_shortcut(O.CLOSE_ALL[1], os.path.join(C, O.CLOSE_ALL[2]), O.shortcut_for("close"), acc, rep,
+                             default_id="orbs-close-all.desktop", name="Close All Orbs")
+            O.check_inbox_links(rep)
+            try:
+                import doctor_extra as DX                # Trajectory, Launchpad and Mission Control
+                DX.check_all(rep)
+            except Exception as e:
+                rep.add(None, "Trajectory, Launchpad, and Mission Control: checks", f"couldn't run ({e})")
+            O.check_backups(rep)
+            O.check_git(rep)
+            O.check_github(rep)
+            return rep
+
+        def done(rep):
+            if isinstance(rep, Exception):
+                self.all_rows, self.all_fixes = [(False, "Doctor", f"couldn't check: {rep}")], []
+            else:
+                self.all_rows, self.all_fixes = rep.rows, rep.fixes
+            self.refilter(tell=False)
+            self.when = datetime.datetime.now()
+            self._tell()
+            if then:
+                then()
+        P.in_background(collect, done)
+        return True
+
+    AI_WORDS = ("claude", "codex", "gemini", "opencode", "agent", "hook", "usage", "statusline", "antigravity")
+
+    def refilter(self, tell=True):
+        """With AI options hidden, the agents' checks aren't shown or counted (or fixed) either."""
+        rows, fixes = getattr(self, "all_rows", self.rows), getattr(self, "all_fixes", self.fixes)
+        if P.ai_hidden():
+            is_ai = lambda what: any(w in what.lower() for w in self.AI_WORDS)
+            rows = [r for r in rows if not is_ai(r[1])]
+            fixes = [f for f in fixes if not is_ai(f[0])]
+        self.rows, self.fixes = rows, fixes
+        if tell:
+            self._tell()
+
+    def row(self, what):
+        for ok, w, note in self.rows:
+            if w.lower() == what.lower():
+                return ok, note
+        return None, ""
+
+    def problems(self):
+        return sum(1 for ok, _, _ in self.rows if ok is False)
+
+    def warnings(self):
+        return sum(1 for ok, _, _ in self.rows if ok is None)
+
+    def _tell(self):
+        if getattr(self, "hold", None) is not None and self.hold():
+            self._held = True                    # (the window is being dragged: the pages catch up after)
+            return
+        self._held = False
+        for fn in list(self.listeners):
+            try:
+                fn()
+            except Exception as e:      # one page's mistake shouldn't stop the others
+                import traceback
+                traceback.print_exc()
+
+
+def strip_dim(note):
+    return re.sub(r"\x1b\[[0-9;]*m", "", note or "").strip()
+
+
+def line_up(widget):
+    """In each card, give its number boxes one width and its units one width, so the boxes share
+    a left edge (as in the mockup)."""
+    def walk(w, found):
+        ctx = w.get_style_context()
+        if ctx.has_class("card") or ctx.has_class("inner"):
+            mine = {"box": [], "unit": []}
+            for ch in (w.get_children() if isinstance(w, Gtk.Container) else []):
+                walk(ch, mine)
+            for k, ws in mine.items():
+                if len(ws) > 1:
+                    g = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
+                    for x in ws:
+                        g.add_widget(x)
+                    w.size_groups = getattr(w, "size_groups", []) + [g]
+            return
+        if found is not None:
+            if ctx.has_class("unit"):
+                found["unit"].append(w)
+            elif isinstance(w, (Gtk.SpinButton, Gtk.Entry)) and (ctx.has_class("num") or ctx.has_class("txt")):
+                found["box"].append(w)
+        if isinstance(w, Gtk.Container):
+            for ch in w.get_children():
+                walk(ch, found)
+    walk(widget, None)
+
+
+# ------------------------------------------------------------------ the window
+class Window(Gtk.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Orb-it")
+        self.set_decorated(False)
+        self.set_default_size(1200, 880)
+        self.set_size_request(520, 420)       # narrow: icons-only sidebar and one column of cards
+        screen = self.get_screen()
+        visual = screen.get_rgba_visual()
+        if visual:
+            self.set_visual(visual)
+        self.set_app_paintable(True)
+        self._css = None
+        self.restyle()
+        self._count_workspaces()
+        GLib.timeout_add_seconds(3, self._count_workspaces)
+        P.THEME_LISTENERS.append(lambda: GLib.idle_add(lambda: (self.restyle(), False)[1]))
+        self.set_icon_name("orb-it")                  # its icon: line-drawn in the Lines icon theme, else the
+        GLib.idle_add(lambda: (P.refresh_app_icon(), False)[1])   # coloured moons (kept in the current style)
+        P.THEME_LISTENERS.append(lambda: GLib.timeout_add(500, lambda: (P.refresh_app_icon(), False)[1]))
+        self.connect("key-press-event", self._key)
+        self.connect("button-press-event", lambda *_: (self.keyboard_used(False), False)[1])
+        self.connect_after("set-focus", lambda w, widget: self._show_focus(widget))
+        self.connect("key-release-event", lambda w, ev: getattr(self, "_key_release_capture", None) and
+                     self._key_release_capture(ev) or False)    # choosing a shortcut: keys let go
+
+        self.status = Status(app)
+        self.status.hold = self._moving
+        self.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.ENTER_NOTIFY_MASK)
+        self.connect("motion-notify-event", self._moved)
+        self.connect("enter-notify-event", self._moved)
+        self.connect("destroy", lambda *_: self.status.listeners.clear())   # no updates to a closed window
+        overlay = Gtk.Overlay()
+        self.add(overlay)
+        root = Gtk.Box()
+        root.set_name("root")
+        overlay.add(root)
+
+        self.stack = Gtk.Stack()
+        self.stack.set_transition_type(Gtk.StackTransitionType.NONE)
+        self.stack.set_hhomogeneous(False)              # only the page showing decides how narrow the window can be
+        self.nav_buttons = {}
+        root.pack_start(self._nav(), False, False, 0)
+        root.pack_start(self.stack, True, True, 0)
+
+        close = Gtk.Button()
+        close.add(P.Picture(P.icon_svg("close", width=2.2), 18))
+        close.get_style_context().add_class("iconbtn")
+        close.set_tooltip_text("Close Orb-it (Esc)")
+        close.set_halign(Gtk.Align.END)
+        close.set_valign(Gtk.Align.START)
+        close.set_margin_top(14)
+        close.set_margin_end(14)
+        close.connect("clicked", lambda *_: self.close())
+        overlay.add_overlay(close)
+
+        self._resize_handles(overlay)
+        self._sheet = None
+        self._overlay = overlay
+
+        self.toast = label("", "toast")
+        self.toast_rev = Gtk.Revealer()
+        self.toast_rev.add(self.toast)
+        self.toast_rev.set_halign(Gtk.Align.END)
+        self.toast_rev.set_valign(Gtk.Align.END)
+        self.toast_rev.set_margin_end(24)
+        self.toast_rev.set_margin_bottom(20)
+        self.toast_rev.set_transition_type(Gtk.RevealerTransitionType.CROSSFADE)
+        overlay.add_overlay(self.toast_rev)
+        overlay.set_overlay_pass_through(self.toast_rev, True)
+        self._toast_id = 0
+        # an offer (a line and one button) that goes away by itself: see offer()
+        ob = Gtk.Box(spacing=14)
+        ob.get_style_context().add_class("offer")
+        self.offer_lbl = label("", "rowlabel", wrap=True)
+        ob.pack_start(self.offer_lbl, True, True, 0)
+        self.offer_btn = Gtk.Button()
+        self.offer_btn.get_style_context().add_class("btn")
+        self.offer_btn.get_style_context().add_class("pri")
+        self.offer_btn.connect("clicked", lambda *_: self._offer_taken())
+        ob.pack_end(self.offer_btn, False, False, 0)
+        self.offer_no = Gtk.Button(label="Not now")
+        self.offer_no.get_style_context().add_class("btn")
+        self.offer_no.connect("clicked", lambda *_: self._offer_declined())
+        ob.pack_end(self.offer_no, False, False, 0)
+        self.offer_rev = Gtk.Revealer()
+        self.offer_rev.add(ob)
+        self.offer_rev.set_halign(Gtk.Align.CENTER)
+        self.offer_rev.set_valign(Gtk.Align.END)
+        self.offer_rev.set_margin_bottom(64)
+        self.offer_rev.set_transition_type(Gtk.RevealerTransitionType.SLIDE_UP)
+        overlay.add_overlay(self.offer_rev)
+        self._offer_id, self._offer_cb, self._offer_secs = 0, None, 6
+        self._offer_pick = True                      # the arrow keys move between the two; Enter presses it
+        P.APPLY.notify = self.say
+
+        import pages
+        GLib.idle_add(lambda: (P.set_system_rings(pages.visible_rings()), False)[1])   # the System icon's rings
+        import launchpad
+        import mission
+        for key, build in (("all", pages.universe), ("trajectory", pages.trajectory),
+                           ("launchpad", launchpad.launchpad), ("mission", mission.mission),
+                           ("inbox", pages.inbox), ("system", pages.system),
+                           ("workspace", pages.workspace), ("time", pages.time_), ("focus", pages.focus),
+                           ("doctor", pages.doctor)):
+            page = build(self)
+            line_up(page)
+            sw = Gtk.ScrolledWindow()
+            sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            sw.add(page)
+            kids = page.get_children()
+            head = kids[0] if kids and getattr(kids[0], "_page_header", False) else None
+            if head is None:
+                self.stack.add_named(sw, key)
+                continue
+            # the page's header stays at the top while the rest scrolls under it (a line under it once scrolled)
+            page.remove(head)
+            page.get_style_context().add_class("headless")
+            hb = Gtk.Box()
+            hb.set_name("pagehead")
+            hb.pack_start(head, True, True, 0)
+            holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            holder.pack_start(hb, False, False, 0)
+            holder.pack_start(sw, True, True, 0)
+
+            def scrolled(adj, hb=hb):
+                ctx = hb.get_style_context()
+                (ctx.add_class if adj.get_value() > 0.5 else ctx.remove_class)("scrolled")
+            sw.get_vadjustment().connect("value-changed", scrolled)
+            self.stack.add_named(holder, key)
+        self.show_all()
+        self.go("all")
+        self._typed = ""
+        self.connect("key-press-event", self._on_typed)
+        P.AI_LISTENERS.append(lambda: self.status.refilter())
+
+    def _on_typed(self, w, ev):
+        """Hidden setting: typing hideai (anywhere but a text box) hides every AI option; showai shows them.
+"""
+        if isinstance(self.get_focus(), (Gtk.Entry, Gtk.TextView)) or not ev.string or not ev.string.isalpha():
+            if ev.string and not ev.string.isalpha():
+                self._typed = ""
+            return False
+        self._typed = (self._typed + ev.string.lower())[-6:]
+        for word, hide in (("hideai", True), ("showai", False)):
+            if self._typed.endswith(word):
+                self._typed = ""
+                if hide != P.ai_hidden():
+                    P.set_ai_hidden(hide)
+                    self.say("AI options hidden" if hide else "AI options are back")
+                    P.in_background(lambda: P.run(["orbs", "restart", "inbox"]), lambda r: None)
+        return False
+    # -- resizing (the window has no frame, so it brings its own edges to grab)
+    def _resize_handles(self, overlay):
+        E, A = Gdk.WindowEdge, Gtk.Align
+        edge, corner = 6, 16
+        spots = [  # where, size, which edge it moves, cursor
+            (A.FILL, A.START, -1, edge, E.NORTH, "n-resize"), (A.FILL, A.END, -1, edge, E.SOUTH, "s-resize"),
+            (A.START, A.FILL, edge, -1, E.WEST, "w-resize"), (A.END, A.FILL, edge, -1, E.EAST, "e-resize"),
+            (A.START, A.START, corner, corner, E.NORTH_WEST, "nw-resize"),
+            (A.END, A.START, corner, corner, E.NORTH_EAST, "ne-resize"),
+            (A.START, A.END, corner, corner, E.SOUTH_WEST, "sw-resize"),
+            (A.END, A.END, corner, corner, E.SOUTH_EAST, "se-resize")]
+        for h, v, w, ht, which, cursor in spots:
+            eb = Gtk.EventBox()
+            eb.set_visible_window(True)
+            eb.get_style_context().add_class("grip")
+            eb.set_halign(h)
+            eb.set_valign(v)
+            eb.set_size_request(w, ht)
+            eb.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+
+            def press(widget, ev, which=which):
+                if ev.button == 1:
+                    self.begin_resize_drag(which, ev.button, int(ev.x_root), int(ev.y_root), ev.time)
+                return True
+
+            def realize(widget, cursor=cursor):
+                try:
+                    widget.get_window().set_cursor(Gdk.Cursor.new_from_name(widget.get_display(), cursor))
+                except (TypeError, AttributeError):
+                    pass
+            eb.connect("button-press-event", press)
+            eb.connect("realize", realize)
+            overlay.add_overlay(eb)
+
+    # -- sidebar
+    def _nav(self):
+        nav = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        nav.set_name("nav")
+        nav.set_size_request(236, -1)
+        self.nav, self._nav_words, self._compact = nav, [], False
+        brand = Gtk.EventBox()          # drag here to move the window (it has no title bar)
+        bb = Gtk.Box(spacing=12)
+        bb.set_margin_start(8)
+        bb.set_margin_bottom(22)
+        bb.pack_start(P.Picture(P.LOGO_SVG, 38), False, False, 0)
+        names = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        names.pack_start(label("Orb-it", "brand"), False, False, 0)
+        names.pack_start(label("revolving around you", "sub"), False, False, 0)
+        bb.pack_start(names, False, False, 0)
+        self._nav_words.append(names)
+        brand.add(bb)
+        brand.connect("button-press-event", self._drag)
+        nav.pack_start(brand, False, False, 0)
+
+        def item(key, name, icon):
+            b = Gtk.Button()
+            b.get_style_context().add_class("navbtn")
+            box = Gtk.Box(spacing=12)
+            box.pack_start(P.orb_icon(icon, 30), False, False, 0)
+            word = label(name)
+            box.pack_start(word, False, False, 0)
+            self._nav_words.append(word)
+            b.name = name
+            d = dot(RED)
+            d.set_no_show_all(True)                     # shown only when something's wrong: see _nav_dots
+            box.pack_end(d, False, False, 0)
+            b.add(box)
+            b.connect("clicked", lambda *_: self.go(key))
+            b.dot = d
+            self.nav_buttons[key] = b
+            return b
+
+        div = Gtk.Box()                                 # the line, then Universe-all heading the orbs
+        div.get_style_context().add_class("divider")
+        nav.pack_start(div, False, False, 0)
+        nav.pack_start(item("all", "Universe-all", "all"), False, False, 0)
+        nav.pack_start(item("trajectory", "Trajectory", "trajectory"), False, False, 0)
+        nav.pack_start(item("launchpad", "Launchpad", "launchpad"), False, False, 0)
+        nav.pack_start(item("mission", "Mission Control", "mission"), False, False, 0)
+        for key in ("inbox", "system", "workspace", "time", "focus"):
+            nav.pack_start(item(key, key.capitalize(), key), False, False, 0)
+        nav.pack_end(item("doctor", "Doctor", "doctor"), False, False, 0)
+        div2 = Gtk.Box()
+        div2.get_style_context().add_class("divider")
+        nav.pack_end(div2, False, False, 0)
+        self.status.listeners.append(self._nav_dots)
+        self.connect("size-allocate", self._fit_nav)
+        return nav
+
+    COMPACT_BELOW = 1000                                 # narrower than this: the sidebar shows icons only
+
+    def _fit_nav(self, _w, alloc):
+        compact = alloc.width < self.COMPACT_BELOW
+        if compact == self._compact:
+            return
+        self._compact = compact
+
+        def apply():
+            for w in self._nav_words:
+                w.set_visible(not compact)
+            self.nav.set_size_request(64 if compact else 236, -1)
+            for b in self.nav_buttons.values():
+                b.set_tooltip_text(b.name if compact else None)
+            return False
+        GLib.idle_add(apply)                              # (not while GTK is allocating)
+
+    def _launcher_set_up(self):
+        """Mission Control's launcher is here to run (else no "Not running" dot for it)."""
+        if not hasattr(self, "_launcher_here"):
+            import shutil
+            self._launcher_here = os.path.exists(os.path.join(C, "mission-control", "mission-control")) and bool(
+                shutil.which("ulauncher") or os.path.exists("/usr/bin/ulauncher"))
+        return self._launcher_here
+
+    def _nav_dots(self):
+        """A dot beside an orb only when it isn't running, and beside Doctor only when it found something."""
+        for key in list(ORBS) + ["mission"]:
+            if key not in self.nav_buttons or (key == "mission" and not self._launcher_set_up()):
+                continue
+            pids = self.status.procs.get(key, ([],))[0]
+            d = self.nav_buttons[key].dot
+            if pids or key in self.status.off_map:     # (off the map: it isn't meant to run)
+                d.hide()
+            else:
+                d.set_color(RED)
+                d.set_tooltip_text("Not running")
+                d.show()
+        bad, warn = self.status.problems(), self.status.warnings()
+        d = self.nav_buttons["doctor"].dot
+        if self.status.when and (bad or warn):
+            d.set_color(RED if bad else AMBER)
+            d.set_tooltip_text("Problems found" if bad else "Something to look at")
+            d.show()
+        else:
+            d.hide()
+
+    def go(self, key):
+        self.stack.set_visible_child_name(key)
+        for k, nb in self.nav_buttons.items():          # the sidebar is one Tab stop, its current page: Tab goes
+            nb.set_can_focus(k == key)                   # from there straight into the page (↑ ↓ move in it)
+        for k, b in self.nav_buttons.items():
+            ctx = b.get_style_context()
+            (ctx.add_class if k == key else ctx.remove_class)("on")
+
+    def offer(self, text, button_label, on_click, secs=6):
+        """A line with one button over the bottom of the window; it goes away after secs if not clicked."""
+        self.offer_lbl.set_text(text)
+        self.offer_btn.set_label(button_label)
+        self._offer_cb = on_click
+        self._offer_secs = secs
+        self._offer_pick_set(True)
+        self.offer_rev.set_reveal_child(True)
+        if self._offer_id:
+            GLib.source_remove(self._offer_id)
+        self._offer_id = GLib.timeout_add_seconds(secs, self._offer_gone)
+
+    def _offer_pick_set(self, yes):
+        """Ring the offer's button (yes) or Not now; Enter presses the ringed one."""
+        self._offer_pick = yes
+        for b, on in ((self.offer_btn, yes), (self.offer_no, not yes)):
+            (b.get_style_context().add_class if on else b.get_style_context().remove_class)("picked")
+        if self._offer_id:                           # choosing: the offer waits its full time again
+            GLib.source_remove(self._offer_id)
+            self._offer_id = GLib.timeout_add_seconds(self._offer_secs, self._offer_gone)
+
+    def _offer_gone(self):
+        self._offer_id = 0
+        self._offer_cb = None
+        self.offer_rev.set_reveal_child(False)
+        return False
+
+    def _offer_declined(self):
+        if self._offer_id:
+            GLib.source_remove(self._offer_id)
+        self._offer_gone()
+
+    def _offer_taken(self):
+        cb = self._offer_cb
+        if self._offer_id:
+            GLib.source_remove(self._offer_id)
+        self._offer_gone()
+        if cb:
+            cb()
+
+    def say(self, text, secs=4, error=False):
+        """A short message at the bottom right; error: in red, for something that couldn't be done."""
+        ctx = self.toast.get_style_context()
+        (ctx.add_class if error else ctx.remove_class)("error")
+        self.toast.set_text(text)
+        self.toast_rev.set_reveal_child(True)
+        if self._toast_id:
+            GLib.source_remove(self._toast_id)
+        self._toast_id = GLib.timeout_add_seconds(secs, self._hide_toast)
+        return False
+
+    def confirm(self, title, text, ok_label, on_ok, danger=False):
+        """Ask before doing something, inside the window and in its own style (not a system pop-up).
+        Esc, Cancel or a click outside the card leaves things as they are."""
+        ok = button(ok_label, lambda: (self._close_sheet(), on_ok()), primary=not danger,
+                    cls="dangerfill" if danger else None)
+        self.sheet(title, text, None, [ok])
+
+    def _count_workspaces(self):
+        """How many workspaces KWin has, for the Workspace icon's dots (asked every few seconds, without waiting)."""
+        from gi.repository import Gio
+
+        def got(bus, res):
+            try:
+                v = bus.call_finish(res).unpack()[0]
+                P.set_workspaces(len(v))
+            except (GLib.Error, TypeError):
+                pass
+        try:
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            bus.call("org.kde.KWin", "/VirtualDesktopManager", "org.freedesktop.DBus.Properties", "Get",
+                     GLib.Variant("(ss)", ("org.kde.KWin.VirtualDesktopManager", "desktops")), GLib.VariantType("(v)"),
+                     Gio.DBusCallFlags.NONE, 1500, None, got)
+        except GLib.Error:
+            pass
+        return True
+
+    def preview_colors(self, colors, style=""):
+        """Orb-it in these colours for now (the theme editor), without saving them: restyle() puts back the saved
+        ones. Light mode's version of them when Orb-it is light."""
+        if not TH:
+            return
+        TH.COLORS.clear()
+        TH.COLORS.update(TH.DEFAULT_COLORS)
+        TH.COLORS.update({k: v for k, v in colors.items() if k in TH.COLORS})
+        if getattr(TH, "LIGHT", False):
+            TH.COLORS.update(TH.light_palette(TH.COLORS, TH.LOOK, style))
+        self.restyle(reload=False)
+        P._redraw_pictures()
+
+    def restyle(self, reload=True):
+        """Take the style picked under Universe-all: colours, font, and the icons drawn in them."""
+        if reload:
+            reload_theme()
+        screen = self.get_screen()
+        prov = Gtk.CssProvider()
+        prov.load_from_data(styled_css())
+        if self._css is not None:
+            Gtk.StyleContext.remove_provider_for_screen(screen, self._css)
+        Gtk.StyleContext.add_provider_for_screen(screen, prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self._css = prov
+        self.queue_draw()
+
+    def sheet(self, title, text, content=None, buttons=()):
+        """A card over the dimmed window: title, text, anything else (content), then Cancel and the
+        given buttons. Cancel is focused, so a stray Enter does nothing."""
+        back = self.get_focus() if self._sheet is None else getattr(self, "_sheet_return", None)
+        self._close_sheet()
+        self._sheet_return = back                    # (the keyboard goes back there once it's closed)
+        scrim = Gtk.EventBox()
+        scrim.get_style_context().add_class("scrim")
+        scrim.connect("button-press-event", lambda *_: (self._nudge_sheet(), True)[1])   # only Cancel closes it
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        box.get_style_context().add_class("card")
+        box.get_style_context().add_class("sheet")
+        box.set_size_request(440, -1)
+        holder = Gtk.EventBox()                  # clicks on the card don't reach the scrim
+        holder.set_visible_window(False)
+        holder.connect("button-press-event", lambda *_: True)
+        holder.add(box)
+        holder.set_halign(Gtk.Align.CENTER)
+        holder.set_valign(Gtk.Align.CENTER)
+        box.pack_start(label(title, "big", wrap=True), False, False, 0)
+        if text:
+            body = label(text, "sheettext", wrap=True)
+            body.set_max_width_chars(52)
+            box.pack_start(body, False, False, 0)
+        if content is not None:
+            box.pack_start(content, False, False, 0)
+        btns = Gtk.Box(spacing=10)
+        btns.set_halign(Gtk.Align.END)
+        btns.set_margin_top(6)
+        cancel = button("Cancel", self._close_sheet)
+        self._sheet_cancel = cancel                  # a page can count down on it (close_sheet_soon)
+        btns.pack_start(cancel, False, False, 0)
+        for b in buttons:
+            btns.pack_start(b, False, False, 0)
+        for b in [cancel, *buttons]:                 # the button under the mouse is the one Enter presses
+            b.connect("enter-notify-event", lambda w, *_: (w.grab_focus() if w.get_sensitive() else None, False)[1])
+        # Enter answers yes: the confirm button starts focused (ringed), unless it does something that can't
+        # be undone (red), where Cancel does
+        first = next((b for b in buttons if b.get_style_context().has_class("pri")), None)
+        box.pack_start(btns, False, False, 0)
+        layer = Gtk.Overlay()
+        layer.add(scrim)
+        layer.add_overlay(holder)
+        self._overlay.add_overlay(layer)
+        layer.show_all()
+        self._sheet = layer
+        self._sheet_card = box
+        (first if first is not None and first.get_sensitive() else cancel).grab_focus()
+
+    def _nudge_sheet(self):
+        """A click beside the card: it stays open (a sign-in or install may be under way) and its border
+        lights up for a moment to show where it is."""
+        card = getattr(self, "_sheet_card", None)
+        if card is None or self._sheet is None:
+            return
+        if getattr(self, "_sheet_stop", None):
+            self._sheet_stop()
+        ctx = card.get_style_context()
+        ctx.add_class("nudge")
+        if getattr(self, "_nudge_id", 0):
+            GLib.source_remove(self._nudge_id)
+
+        def off():
+            self._nudge_id = 0
+            ctx.remove_class("nudge")
+            return False
+        self._nudge_id = GLib.timeout_add(450, off)
+
+    def close_sheet_soon(self, secs=5.0):
+        """Close the open card after secs unless you click or type in the window first. Cancel fills
+        with red from left to right as the time runs out."""
+        sheet, cancel = self._sheet, getattr(self, "_sheet_cancel", None)
+        if sheet is None or cancel is None:
+            return
+        css = Gtk.CssProvider()
+        cancel.get_style_context().add_provider(css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
+        start = time.monotonic()
+        state = {"tick": 0, "ids": []}
+
+        def paint(frac):
+            pct = max(0.0, min(100.0, frac * 100))
+            css.load_from_data((".btn { background-image: linear-gradient(to right, rgba(255, 90, 110, 0.75) "
+                                f"{pct:.1f}%, transparent {pct:.1f}%); }}").encode())
+
+        def stop(*_):
+            if state["tick"]:
+                GLib.source_remove(state["tick"])
+                state["tick"] = 0
+            for sid in state["ids"]:
+                try:
+                    self.disconnect(sid)
+                except TypeError:
+                    pass
+            state["ids"] = []
+            if cancel.get_realized():
+                paint(0)
+            return False
+
+        def tick():
+            if self._sheet is not sheet:              # closed or replaced meanwhile
+                state["tick"] = 0
+                stop()
+                return False
+            frac = (time.monotonic() - start) / secs
+            paint(frac)
+            if frac >= 1:
+                state["tick"] = 0
+                stop()
+                self._close_sheet()
+                return False
+            return True
+        state["ids"] = [self.connect("button-press-event", stop), self.connect("key-press-event", stop)]
+        self._sheet_stop = stop                       # a click beside the card stops it too
+        paint(0)
+        state["tick"] = GLib.timeout_add(40, tick)
+
+    def _close_sheet(self):
+        if self._sheet is not None:
+            self._sheet.destroy()
+            self._sheet = None
+            self._sheet_card = None
+            self._sheet_stop = None
+            back, self._sheet_return = getattr(self, "_sheet_return", None), None
+            if back is not None and back.get_mapped() and back.get_toplevel() is self:
+                back.grab_focus()
+
+    def _hide_toast(self):
+        self._toast_id = 0                    # it has fired: nothing left to remove
+        self.toast_rev.set_reveal_child(False)
+        return False
+
+    def _drag(self, w, ev):
+        if ev.button == 1:
+            self._moving_since = GLib.get_monotonic_time()
+            self.begin_move_drag(ev.button, int(ev.x_root), int(ev.y_root), ev.time)
+        return True
+
+    def _moving(self):
+        """Being dragged: from the press on the bar until the pointer comes back to the window (the compositor
+        has the pointer meanwhile), at most 10 seconds. The status updates wait meanwhile."""
+        t = getattr(self, "_moving_since", 0)
+        return bool(t) and GLib.get_monotonic_time() - t < 10_000_000
+
+    def _moved(self, *_):
+        if getattr(self, "_moving_since", 0):
+            self._moving_since = 0
+            if getattr(self.status, "_held", False):
+                self.status._tell()              # the updates that waited
+        return False
+
+    def _key(self, w, ev):
+        cap = getattr(self, "_key_capture", None)
+        if cap is not None:                      # typing a new shortcut: every key goes to it; Esc leaves it be
+            if ev.keyval == Gdk.KEY_Escape and capture_cancel() is not None:
+                capture_cancel()()
+                return True
+            return cap(ev)
+        if getattr(self, "_offer_cb", None) is not None and self.offer_rev.get_reveal_child():
+            if ev.keyval in (Gdk.KEY_Left, Gdk.KEY_Right, Gdk.KEY_Up, Gdk.KEY_Down, Gdk.KEY_KP_Left,
+                             Gdk.KEY_KP_Right, Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
+                if ev.keyval in (Gdk.KEY_Left, Gdk.KEY_KP_Left):
+                    self._offer_pick_set(False)  # Not now is on the left
+                elif ev.keyval in (Gdk.KEY_Right, Gdk.KEY_KP_Right):
+                    self._offer_pick_set(True)
+                else:
+                    self._offer_pick_set(not self._offer_pick)
+                return True
+            if ev.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_ISO_Enter, Gdk.KEY_space):
+                if self._offer_pick:             # an offer showing (restart the apps?): Enter presses the
+                    self._offer_taken()          # ringed button: the offer's, unless you moved to Not now
+                else:
+                    self._offer_declined()
+                return True
+            if ev.keyval == Gdk.KEY_Escape:
+                self._offer_declined()           # and Esc declines it (it doesn't close the window)
+                return True
+        if ev.keyval == Gdk.KEY_Escape:
+            pop = self._focus_popover()
+            if pop is not None:
+                pop.popdown()                    # a menu open: Esc closes the menu
+                return True
+            if self._sheet is not None:
+                self._close_sheet()              # Esc closes the question first, then the window
+            else:
+                self.close()
+            return True
+        if ev.state & Gdk.ModifierType.CONTROL_MASK and ev.keyval in (Gdk.KEY_q, Gdk.KEY_w):
+            self.close()
+            return True
+        return self._navigate(ev)
+
+    # -- the keyboard
+    PAGE_KEYS = ("all", "trajectory", "launchpad", "mission", "inbox", "system", "workspace", "time", "focus", "doctor")
+    MOVE_KEYS = {Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab, Gdk.KEY_Up, Gdk.KEY_Down, Gdk.KEY_Left, Gdk.KEY_Right,
+                 Gdk.KEY_KP_Up, Gdk.KEY_KP_Down, Gdk.KEY_KP_Left, Gdk.KEY_KP_Right, Gdk.KEY_Home, Gdk.KEY_End,
+                 Gdk.KEY_Page_Up, Gdk.KEY_Page_Down, Gdk.KEY_F6}
+
+    def keyboard_used(self, on=True):
+        """Focus rings show while the keyboard is in use; a click puts them away."""
+        ctx = self.get_style_context()
+        if on and not ctx.has_class("kbd"):
+            ctx.add_class("kbd")
+            f = self.get_focus()
+            if f is not None:
+                f.queue_draw()
+                self._show_focus(f)
+        elif not on and ctx.has_class("kbd"):
+            ctx.remove_class("kbd")
+
+    def _focus_popover(self):
+        w = self.get_focus()
+        while w is not None:
+            if isinstance(w, Gtk.Popover):
+                return w
+            w = w.get_parent()
+        return None
+
+    def _page_now(self):
+        return self.stack.get_visible_child_name() or "all"
+
+    def _to_page(self, key, focus_nav=True):
+        self.go(key)
+        if focus_nav and self.nav_buttons.get(key) is not None:
+            self.nav_buttons[key].grab_focus()
+
+    def _into_page(self):
+        """The keyboard to the first thing on this page."""
+        sw = self.stack.get_visible_child()
+        if sw is None:
+            return
+        self.set_focus(None)
+        sw.child_focus(Gtk.DirectionType.TAB_FORWARD)
+
+    def _navigate(self, ev):
+        kv, st = ev.keyval, ev.state
+        ctrl, alt, shift = (bool(st & Gdk.ModifierType.CONTROL_MASK), bool(st & Gdk.ModifierType.MOD1_MASK),
+                            bool(st & Gdk.ModifierType.SHIFT_MASK))
+        if kv in self.MOVE_KEYS:
+            self.keyboard_used(True)
+        f = self.get_focus()
+        typing = isinstance(f, (Gtk.Entry, Gtk.TextView))
+        pages = [k for k in self.PAGE_KEYS if k in self.nav_buttons]
+        now = self._page_now()
+        # a question (sheet) open: Tab goes round its buttons and boxes, not out to the page behind it
+        if self._sheet is not None and kv in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab) and not ctrl:
+            card = self._sheet_card
+            way = Gtk.DirectionType.TAB_BACKWARD if (kv == Gdk.KEY_ISO_Left_Tab or shift) else Gtk.DirectionType.TAB_FORWARD
+            if card is not None and not card.child_focus(way):
+                self.set_focus(None)
+                card.child_focus(way)                    # (round again from the other end)
+            return True
+        if self._sheet is not None:
+            return False
+        # pages: Ctrl+Page Down / Up or Ctrl+Tab, Alt+1 … Alt+0
+        step = {Gdk.KEY_Page_Down: 1, Gdk.KEY_Page_Up: -1}.get(kv) if ctrl else None
+        if ctrl and kv in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
+            step = -1 if (kv == Gdk.KEY_ISO_Left_Tab or shift) else 1
+        if step:
+            i = pages.index(now) if now in pages else 0
+            self._to_page(pages[(i + step) % len(pages)])
+            self.keyboard_used(True)
+            return True
+        if alt and Gdk.KEY_0 <= kv <= Gdk.KEY_9:
+            n = 9 if kv == Gdk.KEY_0 else kv - Gdk.KEY_1
+            if n < len(pages):
+                self._to_page(pages[n])
+                self.keyboard_used(True)
+            return True
+        # F6: between the sidebar and the page
+        if kv == Gdk.KEY_F6:
+            nb = self.nav_buttons.get(now)
+            if f is not None and f.is_ancestor(self.nav) and nb is not None:
+                self._into_page()
+            elif nb is not None:
+                nb.grab_focus()
+            return True
+        # the sidebar: up and down go from page to page
+        nav_now = next((k for k, b in self.nav_buttons.items() if b is f), None)
+        if nav_now is not None and kv in (Gdk.KEY_Up, Gdk.KEY_Down, Gdk.KEY_KP_Up, Gdk.KEY_KP_Down,
+                                          Gdk.KEY_Home, Gdk.KEY_End):
+            i = pages.index(nav_now)
+            j = {Gdk.KEY_Up: i - 1, Gdk.KEY_KP_Up: i - 1, Gdk.KEY_Down: i + 1, Gdk.KEY_KP_Down: i + 1,
+                 Gdk.KEY_Home: 0, Gdk.KEY_End: len(pages) - 1}[kv]
+            self._to_page(pages[max(0, min(len(pages) - 1, j))])
+            return True
+        if nav_now is not None and kv in (Gdk.KEY_Right, Gdk.KEY_KP_Right):
+            self._into_page()
+            return True
+        # the keys, listed: F1, or ? when not typing
+        if kv == Gdk.KEY_F1 or (kv == Gdk.KEY_question and not typing) or (ctrl and kv == Gdk.KEY_slash):
+            self.keys_help()
+            return True
+        return False
+
+    def keys_help(self):
+        rows = [("Tab / Shift+Tab", "Next / previous control"),
+                ("↑ ↓ in the sidebar", "Go from page to page (→ goes into the page)"),
+                ("Ctrl+Page Down / Up", "Next / previous page (Ctrl+Tab too)"),
+                ("Alt+1 … Alt+0", "Universe-all … Doctor"),
+                ("F6", "Between the sidebar and the page"),
+                ("Enter or Space", "Press the button, flip the switch, open the list"),
+                ("Arrows on the layout map", "From spot to spot; Enter opens the spot's menu"),
+                ("Ctrl+arrows on the layout map", "Move the orb (or Launchpad) that way"),
+                ("Esc", "Close the menu or question, then Orb-it"),
+                ("F1 or ?", "These keys")]
+        grid = Gtk.Grid(column_spacing=18, row_spacing=6)
+        grid.get_style_context().add_class("keys")
+        for i, (k, what) in enumerate(rows):
+            kl = label(k, "key")
+            kl.get_style_context().add_class("key")
+            grid.attach(kl, 0, i, 1, 1)
+            grid.attach(label(what, wrap=True), 1, i, 1, 1)
+        self.sheet("Keyboard", "Everything in Orb-it works from the keyboard.", grid)
+
+    def _show_focus(self, widget):
+        """While the keyboard is in use, the page (and any list) scrolls so the focused control is in view."""
+        if widget is None or not self.get_style_context().has_class("kbd"):
+            return
+        GLib.idle_add(lambda: (self._scroll_to(widget), False)[1])     # (once it's laid out)
+
+    def _scroll_to(self, widget):
+        if not widget.get_mapped():
+            return
+        w = widget.get_parent()
+        while w is not None:
+            if isinstance(w, Gtk.ScrolledWindow) and w.get_child() is not None:
+                inner = w.get_child()
+                xy = widget.translate_coordinates(inner, 0, 0)
+                if xy is not None:
+                    adj = w.get_vadjustment()
+                    top, h = xy[1], widget.get_allocated_height()
+                    m = 28
+                    if top - m < adj.get_value():
+                        adj.set_value(max(adj.get_lower(), top - m))
+                    elif top + h + m > adj.get_value() + adj.get_page_size():
+                        adj.set_value(min(adj.get_upper() - adj.get_page_size(), top + h + m - adj.get_page_size()))
+            w = w.get_parent()
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.customizations.OrbIt")
+        self.win = None
+
+    def do_startup(self):
+        Gtk.Application.do_startup(self)
+        go = Gio.SimpleAction.new("go", GLib.VariantType.new("s"))      # orb-it --page system (the System orb asks)
+        go.connect("activate", lambda a, v: self.show_page(v.get_string()))
+        self.add_action(go)
+
+    def show_page(self, page):
+        self.activate()
+        if self.win and page in getattr(self.win, "nav_buttons", {}):
+            self.win.go(page)
+
+    def do_activate(self):
+        if not self.win:
+            self.win = Window(self)
+        self.win.present()
+
+
+if __name__ == "__main__":
+    app = App()
+    page = sys.argv[sys.argv.index("--page") + 1] if "--page" in sys.argv[:-1] else None
+    if page:                                 # to the running Orb-it if there is one, else start on that page
+        app.register(None)
+        app.activate_action("go", GLib.Variant("s", page))
+        if app.get_is_remote():
+            sys.exit(0)
+    sys.exit(app.run(sys.argv[:1]))

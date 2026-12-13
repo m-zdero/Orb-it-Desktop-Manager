@@ -1,0 +1,1799 @@
+"""Orb-it's pages. Each function builds one page; controls that aren't built yet are faded."""
+import datetime
+import math
+import os
+import subprocess
+
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import GLib, Gtk  # noqa: E402
+
+import parts as P
+from parts import card, row, label, button, todo, dot
+
+M = __import__("__main__")            # orb-it.py: the orbs module, the settings files, constants
+O, C, THEME, INBOX, FOCUS = M.O, M.C, M.THEME, M.INBOX, M.FOCUS
+TIME, SYSTEM, WORKSPACE = M.TIME, M.SYSTEM, M.WORKSPACE
+HOOKS = os.path.join(C, "inbox-orb", "install_hooks.py")
+AGENT_TYPES = {      # the agents the inbox has hooks for
+    "claude": {"name": "Claude Code", "cmds": ["claude"], "trust": "", "answers": True,
+               "home": "~/.claude", "multi": True,                         # another account: its own folder
+               "link_args": ["--statusline"], "status": ["claude", "auth", "status"],
+               "signins": [("Claude subscription", "Pro or Max: sign in with your browser",
+                            "claude auth login --claudeai"),
+                           ("Anthropic Console", "An API account, billed by use: sign in with your browser",
+                            "claude auth login --console")]},
+    "codex": {"name": "Codex", "cmds": ["codex"], "trust": " · trust with /hooks", "answers": True,
+              "home": "~/.codex", "multi": True,
+              "link_args": [], "status": ["codex", "login", "status"],
+              "signins": [("ChatGPT account", "Sign in with your browser", "codex login"),
+                          ("OpenAI API key", "Paste a key: it goes straight to Codex", None)]},
+    "gemini": {"name": "Gemini", "cmds": ["agy", "gemini"], "trust": "", "answers": False, "link_args": [],
+               "home": "~/.agy", "multi": True, "account_cmd": "agy",      # another account: Antigravity CLI
+               "signins": [("Google account", "Antigravity CLI: sign in with your browser", "agy login", "agy"),
+                           ("Gemini CLI", "Signs in inside Gemini CLI: it opens in a terminal, then type /auth",
+                            "terminal:gemini", "gemini")]},
+    "opencode": {"name": "OpenCode", "cmds": ["opencode"], "trust": "", "answers": False, "link_args": [],
+                 "home": "~/.opencode", "multi": True,
+                 "own_accounts": True,             # OpenCode keeps any number of provider accounts itself
+                 "signins": [("Add a provider account", "OpenCode's own sign-in, right here: Anthropic, OpenAI, "
+                              "GitHub Copilot and more. Pick with the arrow buttons",
+                              "opencode auth login", "opencode")]},
+}
+# each agent's own official installer: user-level, into ~/.local/bin, no password needed
+INSTALLERS = {
+    "claude": ("claude.ai", "curl -fsSL https://claude.ai/install.sh | bash"),
+    "codex": ("chatgpt.com", "curl -fsSL https://chatgpt.com/codex/install.sh | sh"),
+    "gemini": ("antigravity.google", "curl -fsSL https://antigravity.google/cli/install.sh | bash"),
+    "opencode": ("opencode.ai", 'curl -fsSL https://opencode.ai/install | XDG_BIN_DIR="$HOME/.local/bin" bash'),
+}
+PROJECT_REPO = "m-zdero/customizations"      # where "Request another agent" sends its request
+REQUEST_TAGS = {"label": "request", "type": "Feature", "field": "Agent Support"}   # how each request is filed
+
+
+def send_request(title, body, agent):
+    """File the request as an issue with gh: its label and issue type, then the agent's name in the
+    Agent Support field. (ok, link or what went wrong, notes about anything that didn't take)."""
+    import json as _json
+    payload = {"title": title, "body": body, "labels": [REQUEST_TAGS["label"]], "type": REQUEST_TAGS["type"]}
+    cmd = ["gh", "api", "-X", "POST", f"repos/{PROJECT_REPO}/issues", "--input", "-"]
+    ok, out = P.run(cmd, timeout=60, input=_json.dumps(payload))
+    notes = []
+    if not ok and "type" in out.lower():          # an issue type the repository doesn't have: file it without
+        payload.pop("type")
+        ok, out = P.run(cmd, timeout=60, input=_json.dumps(payload))
+        notes.append("its type")
+    if not ok:
+        return False, (out.strip().splitlines() or ["no answer"])[-1][:120], notes
+    try:
+        issue = _json.loads(out)
+    except ValueError:
+        return True, "", notes
+    if [lb.get("name") for lb in issue.get("labels") or []] != [REQUEST_TAGS["label"]]:
+        notes.append("its label")
+    if "type" in payload and not (issue.get("type") or {}).get("name"):
+        notes.append("its type")
+    query = ("mutation($id: ID!, $v: String!) { updateIssue(input: {id: $id, issueFieldUpdates: "
+             f'[{{fieldName: "{REQUEST_TAGS["field"]}", operation: SET, value: $v}}]}}) {{ issue {{ number }} }} }}')
+    fok, fout = P.run(["gh", "api", "graphql", "-H", "GraphQL-Features: issue_fields", "-f", f"query={query}",
+                       "-f", f"id={issue.get('node_id', '')}", "-f", f"v={agent}"], timeout=60)
+    if not fok or '"errors"' in fout:
+        notes.append(f"the {REQUEST_TAGS['field']} field")
+    return True, issue.get("html_url", ""), notes
+
+
+def kind_of(aid):
+    return aid.split(":", 1)[0]
+
+
+def accounts():
+    a = INBOX.get("accounts")
+    return a if isinstance(a, dict) else {}
+
+
+def display(aid, acct=None):
+    """"Claude Code", or "Claude Code · Work" for another account of it."""
+    t = AGENT_TYPES[kind_of(aid)]
+    acc = acct or accounts().get(aid) or {}
+    return f"{t['name']} · {acc['label']}" if ":" in aid and acc.get("label") else t["name"]
+
+
+def account_env(aid, acct=None):
+    """The variables that point the agent at this account's own folder ({} for the first account).
+    Claude Code and Codex each have one. OpenCode keeps sign-ins and sessions in its data and state folders.
+    Antigravity has none, so it gets a home of its own (linked to your real one: see gemini_home) and
+    keeps its sign-in in a file there instead of the keyring."""
+    kind = kind_of(aid)
+    acc = acct or accounts().get(aid) or {}
+    home = acc.get("home")
+    if ":" not in aid or not home:
+        return {}
+    if kind == "claude":
+        return {"CLAUDE_CONFIG_DIR": home}
+    if kind == "codex":
+        return {"CODEX_HOME": home}
+    if kind == "gemini":
+        return {"HOME": home, "AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "1"}
+    if kind == "opencode":
+        return {"XDG_DATA_HOME": os.path.join(home, "data"), "XDG_STATE_HOME": os.path.join(home, "state"),
+                "ORBIT_AGENT_ID": aid}             # the inbox plugin tells the accounts apart by this
+    return {}
+
+
+def gemini_home(home):
+    """An Antigravity account's home: everything in your real home linked in (git, ssh, your shell…),
+    except .gemini, which is this account's own."""
+    real = os.path.expanduser("~")
+    os.makedirs(os.path.join(home, ".gemini"), exist_ok=True)
+    for name in os.listdir(real):
+        if name == ".gemini" or os.path.join(real, name) == home:
+            continue
+        link = os.path.join(home, name)
+        if not os.path.lexists(link):
+            try:
+                os.symlink(os.path.join(real, name), link)
+            except OSError:
+                pass
+
+
+def hooks_cmd(aid, remove=False, acct=None):
+    t = AGENT_TYPES[kind_of(aid)]
+    cmd = ["python3", HOOKS] + (["--remove"] if remove else [])
+    if ":" in aid:
+        acc = acct or accounts().get(aid) or {}
+        return cmd + [kind_of(aid), "--id", aid, "--home", acc.get("home", "")] + ([] if remove else t["link_args"])
+    return cmd + [aid] + ([] if remove else t["link_args"])
+
+
+def installed(kind):
+    import shutil
+    return next((c for c in AGENT_TYPES[kind]["cmds"] if P.which(c)), None)
+
+
+def signin_state(who, env=None):
+    """(signed in: True / False / None for unknown, a short line about it) from the agent's own CLI."""
+    import json as _json
+    import re as _re
+    import shutil
+    kind = kind_of(who)
+    t = AGENT_TYPES[kind]
+    if kind == "gemini":
+        if env and "HOME" in env and not P.which("agy"):
+            return None, "agy isn't installed on this computer"
+        if P.which("agy"):
+            ok, out = P.run(["agy", "login", "--status"], timeout=20, env=env)
+            low = out.lower()
+            if ok:
+                return True, "Signed in to Antigravity CLI"
+            if "unknown" in low or "not defined" in low or "usage:" in low:
+                return None, "This Antigravity CLI can't report its sign-in: update it with agy update"
+            return False, "Not signed in to Antigravity CLI"
+        if P.which("gemini"):
+            if os.path.exists(os.path.expanduser("~/.gemini/oauth_creds.json")) or os.environ.get("GEMINI_API_KEY"):
+                return True, "Gemini CLI is signed in"
+            return False, "Gemini CLI isn't signed in"
+        return None, "Neither agy nor gemini is installed on this computer"
+    if kind == "opencode":
+        if not P.which("opencode"):
+            return None, "opencode isn't installed on this computer"
+        ok, out = P.run(["opencode", "auth", "list"], timeout=20, env=env)
+        text = Login.CODES.sub("", out) if hasattr(Login, "CODES") else out
+        m = _re.search(r"(\d+)\s+(credentials?|accounts?|connections?)", text)
+        n = int(m.group(1)) if m else len([ln for ln in text.splitlines() if ln.strip().startswith("●")])
+        if n:
+            return True, f"{n} provider account{'s' if n != 1 else ''} connected"
+        return (False, "No provider accounts yet") if ok else (None, (text.strip().splitlines() or ["Couldn't tell"])[-1][:90])
+    if not P.which(t["cmds"][0]):
+        return None, f"{t['cmds'][0]} isn't installed on this computer"
+    ok, out = P.run(t["status"], timeout=20, env=env)
+    text = out.strip()
+    try:
+        d = _json.loads(text)
+        signed = bool(d.get("loggedIn", d.get("logged_in", d.get("authenticated"))))
+        who_ = d.get("email") or d.get("account") or d.get("authMethod") or d.get("subscriptionType") or ""
+        return signed, ("Signed in" + (f" · {who_}" if who_ else "")) if signed else "Not signed in"
+    except (ValueError, AttributeError):
+        pass
+    first = (text.splitlines() or [""])[0][:90]
+    low = text.lower()
+    if not ok or "not logged in" in low or "not authenticated" in low or "authenticated: no" in low:
+        return False, first or "Not signed in"
+    return (True if "logged in" in low or "authenticated" in low else None), first or "Couldn't tell"
+
+
+Login = P.Login
+GREEN, AMBER, RED = M.GREEN, M.AMBER, M.RED
+
+
+# ------------------------------------------------------------------ shared pieces
+def page_box():
+    b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+    b.set_name("page")
+    return b
+
+
+COLUMN_MIN = 400          # a card column is never narrower than this: below two of them, one column
+
+
+class Column(Gtk.Box):
+    """A column of cards that asks for no more than COLUMN_MIN of width, so two fit side by
+    side whenever there's room for two of COLUMN_MIN."""
+    def do_get_preferred_width(self):
+        mn, nat = Gtk.Box.do_get_preferred_width(self)
+        return mn, max(mn, COLUMN_MIN)
+
+
+def columns(*cols):
+    """Two columns of cards side by side, or one column (left's cards, then right's) when the
+    page is narrower than two columns of COLUMN_MIN. It wraps by itself: the window's smallest
+    size stays the same whichever way it's showing."""
+    flow = Gtk.FlowBox()
+    flow.set_selection_mode(Gtk.SelectionMode.NONE)
+    flow.set_homogeneous(True)
+    flow.set_min_children_per_line(1)
+    flow.set_max_children_per_line(len(cols) or 2)
+    flow.set_column_spacing(18)
+    flow.set_row_spacing(18)
+    flow.set_valign(Gtk.Align.START)
+    out = []
+    for _ in cols or (0, 0):
+        c = Column(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        c.set_valign(Gtk.Align.START)
+        child = Gtk.FlowBoxChild()
+        child.set_can_focus(False)
+        child.set_valign(Gtk.Align.START)
+        child.add(c)
+        flow.add(child)
+        out.append(c)
+    return flow, out
+
+
+def header(icon, title, blurb, buttons=()):
+    h = Gtk.Box(spacing=16)
+    h.pack_start(P.orb_icon(icon, 48), False, False, 0)
+    t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+    t.set_valign(Gtk.Align.CENTER)
+    t.pack_start(label(title, "title"), False, False, 0)
+    t.pack_start(label(blurb, "blurb", wrap=True), False, False, 0)
+    h.pack_start(t, True, True, 0)
+    bb = Gtk.Box(spacing=10)
+    bb.set_margin_end(44)                     # clear of the close ×
+    for b in buttons:
+        bb.pack_start(b, False, False, 0)
+    h.pack_end(bb, False, False, 0)
+    return h
+
+
+def orb_header(win, key):
+    o = O.orb(key)
+
+    def act(cmd, says):
+        win.say(says)
+        P.in_background(lambda: P.run(["orbs", cmd, key]),
+                        lambda r: (win.say(r[1].splitlines()[-1] if r[1] else "Done"), win.status.tick()))
+
+    def open_():
+        P.in_background(lambda: P.run([O.paths(o)["toggle"]]))
+    return header(key, f"{key.capitalize()} orb", M.BLURB[key],
+                  (button("Open", open_), button("Restart", lambda: act("restart", f"Restarting the {key} orb…")),
+                   button("Stop", lambda: act("stop", f"Stopping the {key} orb…"))))
+
+
+def status_strip(win, key):
+    """Running · memory · up · shortcut, kept current."""
+    o = O.orb(key)
+    box = Gtk.FlowBox()
+    box.set_selection_mode(Gtk.SelectionMode.NONE)
+    box.set_column_spacing(28)
+    box.set_row_spacing(8)
+    box.set_max_children_per_line(4)
+    box.get_style_context().add_class("card")
+    run_d = dot(GREEN)
+    run_l = label("…")
+    r = Gtk.Box(spacing=8)
+    r.pack_start(run_d, False, False, 0)
+    r.pack_start(run_l, False, False, 0)
+    box.add(r)
+    mem = label("", markup=True)
+    up = label("", markup=True)
+    box.add(mem)
+    box.add(up)
+    sc = Gtk.Box(spacing=10)
+    sc.pack_start(label("Shortcut", "sub"), False, False, 0)
+    kbd = label(o[3], "kbd")
+    sc.pack_start(kbd, False, False, 0)
+    sc.pack_start(todo(button("Change")), False, False, 0)
+    sc.set_halign(Gtk.Align.END)
+    box.add(sc)
+    for ch in box.get_children():
+        ch.set_can_focus(False)
+
+    def show():
+        pids, mb, secs = win.status.procs.get(key, ([], 0, 0))
+        run_d.set_color(GREEN if pids else RED)
+        run_l.set_text("Running" if pids else "Not running")
+        sub = '<span foreground="#93a1ac">{}</span> {}'
+        mem.set_markup(sub.format("Memory", f"{mb} MB" if pids else "—"))
+        up.set_markup(sub.format("Up", O.age(secs) if pids else "—"))
+        ok, note = win.status.row(f"{o[1]}: shortcut")
+        keys = M.strip_dim(note).split()[0] if note and ok else None
+        if keys and "+" in keys:
+            kbd.set_text(keys)
+    win.status.listeners.append(show)
+    show()
+    return box
+
+
+def check_row(ok, what, note):
+    """A doctor line: ✓ / ! / ✗, what, and the note."""
+    b = Gtk.Box(spacing=10)
+    b.get_style_context().add_class("row")
+    name = {True: "check", None: "warn", False: "cross"}[ok]
+    b.pack_start(P.Picture(P.icon_svg(name, width=2.6), 16), False, False, 0)
+    b.pack_start(label(what, "rowlabel"), False, False, 0)
+    n = label(note, "sub", wrap=True, xalign=1.0)
+    n.set_max_width_chars(48)
+    b.pack_end(n, False, False, 0)
+    return b
+
+
+# ------------------------------------------------------------------ Universe-all
+def universe(win):
+    pg = page_box()
+    pg.pack_start(header("all", "Universe-all", "Settings every orb shares. A change here applies to the whole ecosystem."),
+                  False, False, 0)
+    grid, (left, right) = columns(0, 0)
+    pg.pack_start(grid, False, False, 0)
+
+    # Style
+    st = card("Style")
+    st.pack_start(todo(row("Follow system theme", "Colours from your KDE colour scheme", Gtk.Switch())), False, False, 0)
+    flow = Gtk.FlowBox()
+    flow.set_selection_mode(Gtk.SelectionMode.NONE)
+    flow.set_max_children_per_line(3)
+    flow.set_min_children_per_line(3)
+    flow.set_column_spacing(8)
+    flow.set_row_spacing(8)
+    flow.set_homogeneous(True)
+    current = tuple(THEME.color(k, d) for k, d in zip(("teal", "blue", "heading", "card"),
+                                                       ("#3fd6d0", "#4fb3ff", "#8ec5fc", "#182127")))
+    group = None
+    busy = [False]
+    for name, cols in M.PRESETS:
+        rb = Gtk.RadioButton.new_from_widget(group)
+        group = group or rb
+        rb.set_mode(False)
+        rb.get_style_context().add_class("preset")
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        dots = Gtk.Box(spacing=0)
+        for c in cols:
+            d = dot(c, 14)
+            d.set_margin_end(2)
+            dots.pack_start(d, False, False, 0)
+        inner.pack_start(dots, False, False, 0)
+        inner.pack_start(label(name), False, False, 0)
+        rb.add(inner)
+        if tuple(c.lower() for c in cols) == tuple(c.lower() for c in current):
+            rb.set_active(True)
+
+        def chosen(w, cols=cols, name=name):
+            if not w.get_active() or busy[0]:
+                return
+            if name == "Teal and blue":
+                d = THEME.read()
+                colors = {k: v for k, v in (d.get("colors") or {}).items() if k not in M.PRESET_KEYS}
+                d["colors"] = colors
+                THEME._write(d)
+            else:
+                THEME.set_colors(dict(zip(M.PRESET_KEYS, (*cols, M._darker(cols[3])))))
+            win.say(f"Style: {name} · the orbs restart to show it (Orb-it at its next start)")
+        rb.connect("toggled", chosen)
+        flow.add(rb)
+    newt = Gtk.Button(label="New theme")
+    newt.get_style_context().add_class("preset")
+    flow.add(todo(newt))
+    st.pack_start(flow, False, False, 0)
+    ed = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+    ed.get_style_context().add_class("inner")
+    e = Gtk.Entry()
+    e.set_placeholder_text("Theme name")
+    ed.pack_start(row("Theme name", None, e), False, False, 0)
+    ed.pack_start(row("Colours", "17, starting from the current style", button("Edit")), False, False, 0)
+    ed.pack_start(row("Workspace colours", "One per workspace, in order", button("Edit")), False, False, 0)
+    ed.pack_start(button("Save theme", primary=True), False, False, 0)
+    todo(ed)
+    ed.set_no_show_all(True)                  # shown once "New theme" works
+    font = Gtk.ComboBoxText()
+    fams = sorted({f.get_name() for f in win.get_pango_context().list_families()})
+    pick = [f for f in ("Noto Sans", "Inter", "Fira Sans", "Ubuntu", "Cantarell", "Open Sans", "Source Sans 3",
+                        "Roboto", "Lato", "IBM Plex Sans", "DejaVu Sans") if f in fams] or ["Noto Sans"]
+    cur_font = THEME.get("font")
+    if cur_font not in pick:
+        pick.insert(0, cur_font)
+    for f in pick:
+        font.append_text(f)
+    font.set_active(pick.index(cur_font))
+    font.connect("changed", lambda w: THEME.set("font", w.get_active_text()))
+    st.pack_start(row("Font", None, font), False, False, 0)
+
+    def reset():
+        THEME.reset(["colors", "font"])
+        win.say("Style reset to the default · the orbs restart")
+    st.pack_start(row("Saved to ~/.config/orbs/theme.json", None, button("Reset to default", reset)), False, False, 0)
+    left.pack_start(st, False, False, 0)
+
+    # Size and spacing
+    sz = card("Size and spacing")
+    sz.pack_start(row("Orb size", None, P.number(THEME, "orb", 32, 64, unit="px")), False, False, 0)
+    sz.pack_start(row("Distance from the screen edge", "Where each open panel's corner sits",
+                      P.number(THEME, "margin", 0, 40, unit="px")), False, False, 0)
+    sz.pack_start(row("Orb inset", "How far inside its panel's corner an orb sits",
+                      P.number(THEME, "orb_inset", 0, 16, unit="px")), False, False, 0)
+    sz.pack_start(row("Gap between orbs", None, P.number(THEME, "gap", 4, 32, unit="px")), False, False, 0)
+    sz.pack_start(row("Moon size", "The small count and battery moons", P.number(THEME, "moon", 16, 40, unit="px")),
+                  False, False, 0)
+    left.pack_start(sz, False, False, 0)
+
+    # Behaviour
+    be = card("Behaviour")
+    be.pack_start(row("Pulse to get attention", "Off: a steady ring instead", P.switch(INBOX, "flash", (FOCUS,))),
+                  False, False, 0)
+    be.pack_start(row("Chime when something needs you", "Agents, meetings, and the focus timer when time is up",
+                      P.switch(INBOX, "chime", (FOCUS,))), False, False, 0)
+    quiet = Gtk.Switch()
+    quiet.set_active(bool(INBOX.get("hold_during_focus")))
+    quiet.connect("notify::active", lambda w, _: (INBOX.set("hold_during_focus", w.get_active()),
+                                                   FOCUS.set("dnd", w.get_active())))
+    be.pack_start(row("Quiet during focus sessions", "Do Not Disturb: only approvals get through", quiet), False, False, 0)
+    be.pack_start(row("Restart an orb frozen for", "The watchdog; the stack is kept in its frozen log",
+                      P.number(THEME, "watchdog_s", 10, 600, step=5, unit="s")), False, False, 0)
+    ca = Gtk.Box(spacing=10)
+    ca_k = label(O.CLOSE_ALL[3], "kbd")
+    ca.pack_start(ca_k, False, False, 0)
+    ca.pack_start(todo(button("Change")), False, False, 0)
+    be.pack_start(row("Close all orbs", None, ca), False, False, 0)
+    right.pack_start(be, False, False, 0)
+
+    # History and backup
+    hb = card("History and backup")
+    last_save = row("Last save", "…", label("", "sub"))
+    hb.pack_start(last_save, False, False, 0)
+    gh_btn = Gtk.Button()
+    gh_btn.get_style_context().add_class("iconbtn")
+    gh_pic = P.Picture(P.icon_svg("unlink"), 20)
+    gh_btn.add(gh_pic)
+    gh_state = Gtk.Box(spacing=6)
+    gh_dot = dot(GREEN, 7)
+    gh_txt = label("", "sub")
+    gh_state.pack_start(gh_dot, False, False, 0)
+    gh_state.pack_start(gh_txt, False, False, 0)
+    gh = row("GitHub", "…", gh_state, gh_btn)
+    hb.pack_start(gh, False, False, 0)
+    full = row("Last full backup", "/customizations/backups", label("", "sub"))
+    hb.pack_start(full, False, False, 0)
+    hb.pack_start(row("Health check every", "Alerts in the inbox if something's wrong",
+                      P.number(INBOX, "health_hours", 0, 48, unit="h")), False, False, 0)
+    btns = Gtk.Box(spacing=10)
+
+    def save_now():
+        win.say("Saving…")
+        P.in_background(lambda: P.run(["orbs", "save", "Saved from Orb-it"]),
+                        lambda r: (win.say(r[1].splitlines()[0] if r[1] else "Saved"), refresh_history()))
+
+    def backup_now():
+        win.say("Backing up… (this can take a minute)", 60)
+        P.in_background(lambda: P.run(["orbs", "backup"], timeout=900),
+                        lambda r: (win.say("Backed up" if r[0] else "Backup didn't finish: " + (r[1].splitlines() or ["?"])[-1], 8),
+                                   win.status.report()))
+    btns.pack_start(button("Save now", save_now), False, False, 0)
+    btns.pack_start(button("Back up now", backup_now), False, False, 0)
+    btns.pack_start(button("History", lambda: P.in_terminal("orbs history | less -R", "Orb history")), False, False, 0)
+    hb.pack_start(btns, False, False, 0)
+    right.pack_start(hb, False, False, 0)
+
+    def github_toggle():
+        if O.has_remote():
+            def disconnect():
+                O.git("remote", "remove", O.REMOTE)
+                win.say("GitHub disconnected")
+                refresh_history()
+                win.status.report()
+            win.confirm("Stop copying saves to GitHub?",
+                        "The repository on GitHub stays as it is; new saves just stay on this computer. "
+                        "You can connect again any time.", "Disconnect", disconnect, danger=True)
+        else:
+            P.in_terminal("orbs github", "Connect GitHub")
+            win.say("Finish connecting in the terminal window")
+
+    gh_btn.connect("clicked", lambda *_: github_toggle())
+
+    def refresh_history():
+        def get():
+            r = O.git("log", "-1", "--format=%s\t%cr")
+            return r.stdout.strip() if r.returncode == 0 else ""
+        P.in_background(get, lambda out: (
+            last_save.sub_label.set_text(out.split("\t")[0] if out else "No history yet"),
+            last_save.get_children()[-1].set_text(out.split("\t")[1] if "\t" in out else "")))
+
+    def show():
+        connected = O.has_remote()
+        url = O.git("remote", "get-url", O.REMOTE).stdout.strip() if connected else ""
+        m = __import__("re").search(r"github\.com[:/](.+?)(\.git)?$", url)
+        gh.sub_label.set_text((m.group(1) + " · private") if m else
+                              ("Not connected · saves stay on this computer" if not connected else url))
+        ok, note = win.status.row("GitHub copy")
+        gh_state.set_visible(connected)
+        gh_dot.set_color(GREEN if ok else (AMBER if ok is None else RED))
+        gh_txt.set_text(M.strip_dim(note).split("  ")[0].capitalize() if note else "")
+        gh_pic.set_svg(P.icon_svg("unlink" if connected else "link"))
+        gh_btn.set_tooltip_text("Disconnect GitHub" if connected else "Connect GitHub")
+        ok, note = win.status.row("last full backup")
+        full.get_children()[-1].set_text(M.strip_dim(note).split("  ")[0].capitalize() if note else "")
+        ok, note = win.status.row(f"{O.CLOSE_ALL[1]}: shortcut")
+        k = M.strip_dim(note).split()[0] if note and ok else ""
+        if "+" in k:
+            ca_k.set_text(k)
+    win.status.listeners.append(show)
+    refresh_history()
+
+    # Placement (drawn; not built yet)
+    pl = card("Placement")
+    pl.pack_start(label("Click a spot on the screen, then pick the orb that goes there. A spot holds one orb: "
+                        "picking one that's taken swaps the two.", "sub", wrap=True), False, False, 0)
+    scr = Gtk.DrawingArea()
+    scr.set_size_request(280, 315)
+    scr.set_hexpand(True)
+    where = {"b1": "inbox", "t1": "system", "t3": "workspace", "t5": "time", "b5": "focus"}
+
+    def draw(w, cr):
+        W, H, S, IN = 560, 315, 36, 10
+        k = min(1.0, w.get_allocated_width() / W)       # shrinks with a narrow window
+        cr.scale(k, k)
+        cr.set_source_rgb(0x0b / 255, 0x10 / 255, 0x13 / 255)
+        cr.rectangle(0, 0, W, H)
+        cr.fill()
+        spots = {}
+        for k in range(5):
+            x = IN + round(k * (W - 2 * IN - S) / 4)
+            spots[f"t{k + 1}"], spots[f"b{k + 1}"] = (x, IN), (x, H - IN - S)
+        for k, y in enumerate([IN + round(i * (H - 2 * IN - S) / 4) for i in (1, 2, 3)]):
+            spots[f"l{k + 1}"], spots[f"r{k + 1}"] = (IN, y), (W - IN - S, y)
+        for k, (x, y) in spots.items():
+            cx, cy = x + S / 2, y + S / 2
+            cr.arc(cx, cy, S / 2, 0, 2 * math.pi)
+            if k in where:
+                c = P.ICONS[where[k]][0]
+                cr.set_source_rgb(0x11 / 255, 0x18 / 255, 0x1c / 255)
+                cr.fill_preserve()
+                cr.set_source_rgb(*(int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)))
+                cr.set_line_width(2)
+                cr.stroke()
+            else:
+                cr.set_source_rgba(1, 1, 1, 0.06)
+                cr.set_dash([4, 3])
+                cr.set_line_width(1.5)
+                cr.stroke()
+                cr.set_dash([])
+        return False
+    scr.connect("draw", draw)
+    pl.pack_start(scr, False, False, 0)
+    pg.pack_start(todo(pl, "Not built yet: the orbs can't move from their corners yet"), False, False, 0)
+    return pg
+
+
+# ------------------------------------------------------------------ Inbox
+def inbox(win):
+    pg = page_box()
+    pg.pack_start(orb_header(win, "inbox"), False, False, 0)
+    pg.pack_start(status_strip(win, "inbox"), False, False, 0)
+    grid, (left, right) = columns(0, 0)
+    pg.pack_start(grid, False, False, 0)
+
+    ag = card("Agents")
+    agents_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+    ag.pack_start(agents_box, False, False, 0)
+    panels = []                               # (who, panel's subtitle row, its Link/Unlink button)
+    add_btn = button("Add agent")
+    ag.pack_start(add_btn, False, False, 0)
+    ag.pack_start(row("Hide sessions quiet for", "For every agent", P.number(INBOX, "stale_hours", 1, 72, unit="h")),
+                  False, False, 0)
+
+    def linked():
+        return [a for a in INBOX.get("agents") if kind_of(a) in AGENT_TYPES]
+
+    def run_hooks(cmd, doing, done_msg, then=None):
+        win.say(doing)
+
+        def finish(r):
+            win.say(done_msg if r[0] else f"Didn't work: {r[1][-140:]}", 6)
+            if r[0] and then:
+                then()
+            win.status.report()
+        P.in_background(lambda: P.run(cmd), finish)
+
+    def launcher_path(acc):
+        return os.path.expanduser(f"~/.local/bin/{acc['launcher']}")
+
+    def write_launcher(aid, acc):
+        """A command of its own (claude-work, codex-work…) that starts the agent with this account."""
+        t = AGENT_TYPES[kind_of(aid)]
+        path = launcher_path(acc)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        import shlex
+        lines = ["#!/bin/sh", f"# Orb-it: starts {display(aid, acc)} (Unlink in Orb-it takes this away)"]
+        if kind_of(aid) == "gemini":              # its own home: link in anything new from your real one first
+            gemini_home(acc["home"])
+            lines += [f"REAL={shlex.quote(os.path.expanduser('~'))}; ME={shlex.quote(acc['home'])}",
+                      'for f in "$REAL"/.[!.]* "$REAL"/..?* "$REAL"/*; do n=${f##*/}; [ -e "$f" ] || continue; '
+                      '[ "$n" = .gemini ] && continue; [ "$f" = "$ME" ] && continue; '
+                      '[ -e "$ME/$n" ] || [ -L "$ME/$n" ] || ln -s "$f" "$ME/$n"; done']
+        lines += [f"export {k}={shlex.quote(v)}" for k, v in account_env(aid, acc).items()]
+        lines.append(f"exec {t.get('account_cmd') or t['cmds'][0]} \"$@\"")
+        with open(path, "w") as f:
+            f.write("\n".join(lines) + "\n")
+        os.chmod(path, 0o755)
+
+    def remove_launcher(acc):
+        path = launcher_path(acc)
+        try:
+            if "# Orb-it:" in open(path).read(400):
+                os.remove(path)
+        except OSError:
+            pass
+
+    def unlink(who):
+        t = AGENT_TYPES[kind_of(who)]
+        name = display(who)
+        acc = accounts().get(who) or {}
+        extra = ""
+        if kind_of(who) == "claude":
+            extra = " Its status line goes back to how it was."
+        if ":" in who:
+            extra += (f" The {acc.get('launcher', '')} command goes too. Its sign-in stays in {acc.get('home', '')}: "
+                      "delete that folder to remove it completely.")
+        win.confirm(f"Unlink {name}?",
+                    f"{name} is taken out of the inbox entirely: its sessions, requests, questions and plan "
+                    f"usage stop showing, and its hooks are removed.{extra} Add agent brings it back.", "Unlink",
+                    lambda: run_hooks(unlink_cmd(who), f"Unlinking {name}…", f"{name} unlinked",
+                                      lambda: forget(who)), danger=True)
+
+    def unlink_cmd(who):
+        """OpenCode's accounts share one plugin: it goes only with the last of them."""
+        if kind_of(who) == "opencode":
+            others = [a for a in linked() if a != who and kind_of(a) == "opencode"]
+            return ["true"] if others else ["python3", HOOKS, "--remove", "opencode"]
+        return hooks_cmd(who, remove=True)
+
+    def forget(who):
+        acc = accounts().get(who)
+        INBOX.set("agents", [a for a in linked() if a != who])
+        if acc:
+            remove_launcher(acc)
+            rest = dict(accounts())
+            rest.pop(who, None)
+            INBOX.set("accounts", rest)
+        build()
+
+    def add(who, acct=None):
+        name = display(who, acct)
+
+        def done():
+            if acct:
+                write_launcher(who, acct)
+            INBOX.set("agents", linked() + [who])
+            build()
+        if acct:                                   # named before its hooks go in, so the inbox shows its name
+            INBOX.set("accounts", {**accounts(), who: acct})
+        run_hooks(hooks_cmd(who, acct=acct), f"Adding {name}…",
+                  f"{name} added" + (": start it with " + acct["launcher"] if acct else "")
+                  + (" · trust its hooks in Codex with /hooks" if kind_of(who) == "codex" else ""), done)
+
+    def choice(title, sub, cb=None, faded=False):
+        b = Gtk.Button()
+        b.get_style_context().add_class("choice")
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        inner.pack_start(label(title, "rowlabel"), False, False, 0)
+        inner.pack_start(label(sub, "sub", wrap=True), False, False, 0)
+        b.add(inner)
+        if cb:
+            b.connect("clicked", lambda *_: cb())
+        return todo(b) if faded else b
+
+    def choose():
+        """Step 1: which agent (or another account of one already linked)."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        mine = linked()
+        for kind, t in AGENT_TYPES.items():
+            found = installed(kind)
+            where = "Installed" if found else "Not on this computer yet: Orb-it can install it for you"
+            if kind not in mine:
+                box.pack_start(choice(t["name"], where, lambda k=kind: sign_in(k)), False, False, 0)
+                continue
+            if t.get("multi"):
+                sub = "Its own sign-in, settings and history, started with a command of its own"
+                if kind == "gemini":
+                    sub = "Antigravity CLI with its own sign-in, started with a command of its own"
+                box.pack_start(choice(f"{t['name']}: another account", sub, lambda k=kind: name_account(k)),
+                               False, False, 0)
+            if t.get("own_accounts"):
+                box.pack_start(choice(f"{t['name']}: another provider account", "Adds a provider to your OpenCode, "
+                                      "which switches between them itself", lambda k=kind: sign_in(k, more=True)),
+                               False, False, 0)
+        box.pack_start(choice("Request another agent", "Ask for an agent Orb-it doesn't know yet: it goes to the "
+                              "project on GitHub", request_agent), False, False, 0)
+        win.sheet("Add an agent", "Its sessions, requests, questions and plan usage show in the inbox.", box)
+    add_btn.connect("clicked", lambda *_: choose())
+
+    def name_account(kind):
+        """Another account of Claude Code or Codex: a name, its own folder and its own command."""
+        import re as _re
+        t = AGENT_TYPES[kind]
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        ent = Gtk.Entry()
+        ent.set_placeholder_text("Work, Personal, Client…")
+        ent.get_style_context().add_class("txt")
+        box.pack_start(ent, False, False, 0)
+        info = label("", "sub", wrap=True)
+        box.pack_start(info, False, False, 0)
+        nxt = button("Next", primary=True)
+
+        def plan():
+            lbl = ent.get_text().strip()[:30]
+            slug = _re.sub(r"[^a-z0-9]+", "-", lbl.lower()).strip("-")[:20]
+            if not slug:
+                return None
+            aid = f"{kind}:{slug}"
+            if aid in accounts() or aid in linked():
+                return {"error": f"There's already a {t['name']} account called {lbl}"}
+            home = os.path.expanduser(f"{t['home']}-{slug}")
+            base = t.get("account_cmd") or t["cmds"][0]
+            cmd = f"{base}-{slug}"
+            path = os.path.expanduser(f"~/.local/bin/{cmd}")
+            n = 2
+            while os.path.exists(path) and "# Orb-it:" not in open(path, errors="replace").read(400):
+                cmd = f"{base}-{slug}{n}"
+                path = os.path.expanduser(f"~/.local/bin/{cmd}")
+                n += 1
+            return {"id": aid, "label": lbl, "home": home, "launcher": cmd}
+
+        def update(*_):
+            p = plan()
+            nxt.set_sensitive(bool(p) and "error" not in p)
+            if not p:
+                info.set_text("Name it to see where it lives.")
+            elif "error" in p:
+                info.set_text(p["error"])
+            else:
+                short = p["home"].replace(os.path.expanduser("~"), "~", 1)
+                reuse = " (already there: a sign-in in it is used)" if os.path.isdir(p["home"]) else ""
+                info.set_text(f"Its own folder: {short}{reuse}\nStart it with: {p['launcher']}")
+        ent.connect("changed", update)
+
+        def go(*_):
+            p = plan()
+            if p and "error" not in p:
+                sign_in(kind, acct=p)
+        nxt.connect("clicked", go)
+        ent.connect("activate", go)
+        update()
+        win.sheet(f"Another {t['name']} account", f"Each {t['name']} account keeps its own sign-in, settings and "
+                  "history in a folder of its own, so they can all be signed in at once.", box, [nxt])
+        ent.grab_focus()
+
+    def request_agent():
+        """Ask for an agent Orb-it doesn't support yet: an issue on the project's GitHub."""
+        import shutil
+        import urllib.parse
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        name = Gtk.Entry()
+        name.set_placeholder_text("e.g. Aider, Kiro, Goose")
+        link = Gtk.Entry()
+        link.set_placeholder_text("https://…")
+        for e, head in ((name, "Which agent?"), (link, "Where to find it (a link, optional)")):
+            e.get_style_context().add_class("txt")
+            box.pack_start(label(head, "sub"), False, False, 0)
+            box.pack_start(e, False, False, 0)
+        notes = Gtk.TextView()
+        notes.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        notes.get_style_context().add_class("txt")
+        sc = Gtk.ScrolledWindow()
+        sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        sc.set_size_request(-1, 90)
+        sc.add(notes)
+        box.pack_start(label("Anything else? (what you'd like the inbox to show for it, optional)", "sub", wrap=True),
+                       False, False, 0)
+        box.pack_start(sc, False, False, 0)
+        result = label("", "sub", wrap=True)
+        box.pack_start(result, False, False, 0)
+        send = button("Send request", primary=True)
+        send.set_sensitive(False)
+        name.connect("changed", lambda *_: send.set_sensitive(bool(name.get_text().strip())))
+
+        def body():
+            b = notes.get_buffer()
+            more = b.get_text(b.get_start_iter(), b.get_end_iter(), False).strip()
+            return (f"**Agent:** {name.get_text().strip()}\n\n**Where to find it:** {link.get_text().strip() or '-'}"
+                    f"\n\n**Anything else:** {more or '-'}\n\n_Sent from Orb-it's Add agent._\n")
+
+        def in_browser(why):
+            title = f"Agent support request: {name.get_text().strip()}"
+            url = (f"https://github.com/{PROJECT_REPO}/issues/new?" +
+                   urllib.parse.urlencode({"title": title, "body": body(), "labels": REQUEST_TAGS["label"],
+                                           "type": REQUEST_TAGS["type"]}))
+            from gi.repository import Gio
+            try:
+                Gio.AppInfo.launch_default_for_uri(url, None)
+            except GLib.Error:
+                P.in_background(lambda: P.run(["xdg-open", url], timeout=20))
+            result.set_text(f"{why} Opened it in your browser instead: press Submit new issue there.")
+
+        def sent(r):
+            send.set_sensitive(True)
+            if isinstance(r, Exception):
+                r = (False, str(r), [])
+            ok, out, missed = r
+            if ok:
+                result.set_text("Sent. Thank you!" + (f" (GitHub didn't take {' or '.join(missed)}: you can "
+                                                       "set it on the issue)" if missed else ""))
+                send.set_label("Send another")
+                for e in (name, link):
+                    e.set_text("")
+                notes.get_buffer().set_text("")
+                if not missed:                           # something to read: it stays open
+                    win.close_sheet_soon(5)              # unless you click or type: Cancel shows the time left
+            else:
+                in_browser(f"GitHub didn't take it from here ({out[:90]}).")
+
+        def do_send(*_):
+            title = name.get_text().strip()
+            if not title:
+                return
+            if not P.which("gh"):
+                in_browser("The GitHub command (gh) isn't installed.")
+                return
+            send.set_sensitive(False)
+            result.set_text("Sending…")
+            text = body()
+            P.in_background(lambda: send_request(f"Agent support request: {title}", text, title), sent)
+        send.connect("clicked", do_send)
+        win.sheet("Request another agent", f"It goes to the project on GitHub ({PROJECT_REPO}) as an issue, from "
+                  "your GitHub account.", box, [send])
+        name.grab_focus()
+
+    def sign_in(kind, acct=None, more=False):
+        """Step 2: sign in to the agent with its own login, then add it. acct: another account of it, in its
+        own folder. more: another provider account for an agent that's linked already (OpenCode)."""
+        import shutil
+        t = AGENT_TYPES[kind]
+        who = acct["id"] if acct else kind
+        env = account_env(who, acct) or None
+        tname = display(who, acct)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        state = Gtk.Box(spacing=8)
+        sd = dot(M.GREY if hasattr(M, "GREY") else "#6b7682", 8)
+        sl = label("Checking…", "sub", wrap=True)
+        state.pack_start(sd, False, False, 0)
+        state.pack_start(sl, True, True, 0)
+        again = Gtk.Button(label="Check again")
+        again.get_style_context().add_class("btn")
+        state.pack_end(again, False, False, 0)
+        box.pack_start(state, False, False, 0)
+
+        def signed_in(yes):
+            """Add only once the agent's own login says you're signed in."""
+            if more:                               # Done is always fine: it adds nothing itself
+                yes = True
+            go.set_sensitive(yes)
+            go.set_tooltip_text(None if yes else "Sign in first")
+
+        def check(after=None):
+            sl.set_text("Checking…")
+
+            def shown(r):
+                if isinstance(r, Exception):
+                    sl.set_text("Couldn't tell")
+                    r = (None, "")
+                else:
+                    sd.set_color(GREEN if r[0] else (AMBER if r[0] is None else M.RED))
+                    sl.set_text(r[1])
+                signed_in(r[0] is True)
+                if after:
+                    after(r[0])
+            P.in_background(lambda: signin_state(who, env), shown)
+        again.connect("clicked", lambda *_: check())
+
+        # the sign-in runs right here: what it says, its link, and a place for a code if the browser gives one
+        prog = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        prog.get_style_context().add_class("inner")
+        ptop = Gtk.Box(spacing=10)
+        spin = Gtk.Spinner()
+        ptitle = label("", "rowlabel", wrap=True)
+        okdot = dot(GREEN, 10)
+        ptop.pack_start(spin, False, False, 0)
+        ptop.pack_start(okdot, False, False, 0)
+        ptop.pack_start(ptitle, True, True, 0)
+        prog.pack_start(ptop, False, False, 0)
+        ptext = label("", "sub", wrap=True)
+        prog.pack_start(ptext, False, False, 0)
+        links = Gtk.Box(spacing=8)
+        opener = button("Open the sign-in page")
+        copier = button("Copy link")
+        links.pack_start(opener, False, False, 0)
+        links.pack_start(copier, False, False, 0)
+        prog.pack_start(links, False, False, 0)
+        coderow = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        coderow.pack_start(label("Did the browser show you a code instead? Paste it here.", "sub", wrap=True),
+                           False, False, 0)
+        cline = Gtk.Box(spacing=8)
+        code = Gtk.Entry()
+        code.set_visibility(False)
+        code.set_placeholder_text("Code from the browser")
+        code.get_style_context().add_class("txt")
+        cline.pack_start(code, True, True, 0)
+        sendc = button("Send code")
+        cline.pack_start(sendc, False, False, 0)
+        coderow.pack_start(cline, False, False, 0)
+        prog.pack_start(coderow, False, False, 0)
+        # a picker (OpenCode's provider list…): its keys, and a box to type into it
+        keyrow = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        kb_line = Gtk.Box(spacing=6)
+        for title, k in (("↑", "up"), ("↓", "down"), ("Enter", "enter"), ("Space", "space"), ("Esc", "esc")):
+            kbtn = button(title)
+            kbtn.set_tooltip_text({"up": "Move up", "down": "Move down", "enter": "Choose",
+                                   "space": "Tick or untick", "esc": "Go back or cancel"}[k])
+            kbtn.connect("clicked", lambda _b, k=k: cur["login"] and cur["login"].key(k))
+            kb_line.pack_start(kbtn, False, False, 0)
+        keyrow.pack_start(kb_line, False, False, 0)
+        tline = Gtk.Box(spacing=8)
+        typed = Gtk.Entry()
+        typed.set_placeholder_text("Type here, then Send")
+        typed.set_tooltip_text("A key or password you paste here stays hidden")
+        typed.get_style_context().add_class("txt")
+        tline.pack_start(typed, True, True, 0)
+        tsend = button("Send")
+        tline.pack_start(tsend, False, False, 0)
+        keyrow.pack_start(tline, False, False, 0)
+
+        def send_typed(*_):
+            text = typed.get_text()
+            typed.set_text("")
+            if cur["login"]:
+                cur["login"].send(text + "\r")
+        tsend.connect("clicked", send_typed)
+        typed.connect("activate", send_typed)
+        PICKER = __import__("re").compile(r"^[│|┃]?\s*[●○◆◇◻◼■□▲]", __import__("re").M)
+        said = Gtk.Expander(label="What it says")
+        said.get_style_context().add_class("sub")
+        saidl = label("", "mono", wrap=True)
+        saidl.set_selectable(True)
+        saidl.set_max_width_chars(60)
+        saidl.set_valign(Gtk.Align.END)
+        said_box = Gtk.ScrolledWindow()            # a fixed height: the card doesn't grow with what it says
+        said_box.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        said_box.set_size_request(-1, 130)
+        said_box.add(saidl)
+        said.add(said_box)
+
+        def to_end():                               # follow the newest line, like a terminal
+            adj = said_box.get_vadjustment()
+            adj.set_value(adj.get_upper() - adj.get_page_size())
+            return False
+
+        def said_set(text):
+            if text != saidl.get_text():
+                saidl.set_text(text)
+                GLib.timeout_add(60, to_end)        # once it has been laid out
+        prog.pack_start(said, False, False, 0)
+        prog.pack_start(keyrow, False, False, 0)          # the keys under the screen they work
+        box.pack_start(prog, False, False, 0)
+        cur = {"login": None, "url": None, "name": ""}
+        choices = []                                   # the ways to sign in: hidden once one is picked
+        other = button("Choose another way")
+        other.set_halign(Gtk.Align.START)
+        prog.pack_start(other, False, False, 0)
+
+        def show_choices(on):
+            for c in choices:
+                (c.show_all if on else c.hide)()
+            other.set_visible(not on)
+
+        def choose_again():
+            stop_login()
+            prog.hide()
+            show_choices(True)
+            check()
+        other.connect("clicked", lambda *_: choose_again())
+
+        def stop_login():
+            if cur["login"]:
+                cur["login"].stop()
+                cur["login"] = None
+            if cur.get("poll"):
+                GLib.source_remove(cur["poll"])
+                cur["poll"] = 0
+        box.connect("destroy", lambda *_: stop_login())      # the sheet closed: end a sign-in still waiting
+
+        def open_url():
+            if cur["url"]:
+                from gi.repository import Gio
+                try:
+                    Gio.AppInfo.launch_default_for_uri(cur["url"], None)
+                except GLib.Error:
+                    P.in_background(lambda: P.run(["xdg-open", cur["url"]], timeout=20))
+        opener.connect("clicked", lambda *_: open_url())
+
+        def copy_url():
+            if cur["url"]:
+                from gi.repository import Gdk
+                Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(cur["url"], -1)
+                copier.set_label("Copied")
+                GLib.timeout_add(1800, lambda: (copier.get_realized() and copier.set_label("Copy link"), False)[1])
+        copier.connect("clicked", lambda *_: copy_url())
+
+        def send_code(*_):
+            c = code.get_text().strip()
+            code.set_text("")
+            if c and cur["login"]:
+                cur["login"].send(c + "\r")
+                ptext.set_text("Code sent. Checking it…")
+        sendc.connect("clicked", send_code)
+        code.connect("activate", send_code)
+
+        def shown_text(text, urls):
+            lines = [ln.rstrip() for ln in text.splitlines() if ln.strip()]
+            said_set("\n".join(lines[-40:]))
+            if PICKER.search(text) and not keyrow.get_visible():     # it's asking: show its screen and keys
+                keyrow.show_all()
+                said.set_label("What it shows")
+                said.set_expanded(True)
+                ptext.set_text("Choose with the buttons below, as you would with the keys.")
+                sl.set_text("Waiting for you to choose")
+            if keyrow.get_visible():
+                tail = " ".join(lines[-4:]).lower()
+                typed.set_visibility(not any(w in tail for w in ("key", "token", "password", "secret")))
+            from urllib.parse import urlparse
+            sign = [u for u in urls if (urlparse(u).hostname or "") not in ("localhost", "127.0.0.1", "::1")]
+            sign.sort(key=lambda u: 0 if ("auth" in u or "login" in u) else 1)
+            if sign and cur["url"] != sign[0]:
+                cur["url"] = sign[0]
+                links.show_all()
+                ptext.set_text("Your browser should have opened the sign-in page. Finish signing in there; "
+                               "this updates by itself. No page? Open it from here.")
+            if __import__("re").search(r"(paste|enter)[^\n]{0,40}code", text.lower()) and not coderow.get_visible():
+                coderow.show_all()
+            low = text.lower()
+            if "login successful" in low or "successfully logged in" in low:
+                ptitle.set_text("Signed in. Checking…")
+
+        def finished(rc):
+            cur["login"] = None
+            spin.stop()
+            spin.hide()
+            other.hide()
+            links.hide()
+            coderow.hide()
+            keyrow.hide()
+
+            def result(signed):
+                if more and sl.get_text() == cur.get("before"):
+                    show_choices(True)
+                    ptitle.set_text("Nothing was added")
+                    ptext.set_text("Pick a way to sign in to try again, or press Done.")
+                elif signed:
+                    okdot.show()
+                    ptitle.set_text("Account added" if more else f"Signed in to {tname}")
+                    ptext.set_text("Press Done." if more else f"Press Add {tname} to finish.")
+                    go.grab_focus()
+                else:
+                    show_choices(True)
+                    ptitle.set_text("Sign-in didn't finish")
+                    lines = [ln.strip() for ln in saidl.get_text().splitlines() if ln.strip()]
+                    ptext.set_text((lines[-1][:160] + "\n" if lines and rc else "") + "Pick a way to sign in to try again.")
+                    if rc and saidl.get_text():
+                        said.show_all()
+                        said.set_expanded(True)
+            check(result)
+
+        def in_terminal(cmd, name):
+            """A sign-in that needs a real terminal (arrow-key menus): it opens in one, and this card
+            watches the agent's own status until it changes."""
+            stop_login()
+            prog.show()
+            ptop.show_all()
+            okdot.hide()
+            ptext.show()
+            links.hide()
+            coderow.hide()
+            said.hide()
+            show_choices(False)
+            argv0 = cmd.split()[0]
+            if not P.which(argv0):
+                ptitle.set_text(f"{argv0} isn't installed on this computer")
+                ptext.set_text("Install it, then pick a way to sign in again.")
+                spin.stop()
+                spin.hide()
+                return
+            import tempfile
+            run_dir = os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()
+            done = os.path.join(run_dir, f"orb-it-signin-{os.getpid()}-{int(GLib.get_monotonic_time())}")
+            cur["before"] = sl.get_text()
+            P.in_terminal(cmd, f"Sign in to {tname}", env=env, done_file=done)
+            ptitle.set_text(f"Signing in: {name}")
+            ptext.set_text("Finish in the terminal window that opened; this updates by itself when you're done.")
+            spin.start()
+
+            def wait():                          # nothing touches the agent until its sign-in has ended
+                if not os.path.exists(done):
+                    return True
+                cur["poll"] = 0
+                try:
+                    rc = int(open(done).read().strip() or 1)
+                    os.remove(done)
+                except (OSError, ValueError):
+                    rc = 1
+                finished(rc)
+                return False
+            cur["poll"] = GLib.timeout_add(700, wait)
+
+        def start(cmd, name):
+            import shlex
+            if cmd.startswith("terminal:"):
+                return in_terminal(cmd[len("terminal:"):], name)
+            stop_login()
+            argv = shlex.split(cmd)
+            prog.show()
+            ptop.show_all()
+            okdot.hide()
+            ptext.show()
+            said.show_all()
+            said.set_expanded(False)
+            links.hide()
+            coderow.hide()
+            keyrow.hide()
+            said.set_label("What it says")
+            show_choices(False)
+            saidl.set_text("")
+            cur["before"] = sl.get_text()
+            cur["url"] = None
+            if not P.which(argv[0]):
+                ptitle.set_text(f"{argv[0]} isn't installed on this computer")
+                ptext.set_text("Install it, then pick a way to sign in again.")
+                spin.stop()
+                spin.hide()
+                return
+            ptitle.set_text(f"Signing in: {name}")
+            ptext.set_text("Opening your browser to sign in…")
+            sd.set_color(AMBER)
+            sl.set_text("Waiting for you to finish in the browser")
+            spin.start()
+            try:
+                cur["login"] = P.Login(argv, shown_text, finished, env=env)
+            except OSError as e:
+                spin.stop()
+                spin.hide()
+                ptitle.set_text("Couldn't start the sign-in")
+                ptext.set_text(str(e)[:160])
+
+        # not installed: the agent's own installer, run right here, before any way to sign in
+        host, install_cmd = INSTALLERS[kind]
+        inst = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        inst.get_style_context().add_class("inner")
+        inst.pack_start(label(f"{t['name']} isn't on this computer yet", "rowlabel"), False, False, 0)
+        inst.pack_start(label(f"Orb-it can install it for you with its official installer from {host}. It goes in "
+                              "your home folder, so no password is needed. It runs:", "sub", wrap=True), False, False, 0)
+        icmd = label(install_cmd, "mono", wrap=True)
+        icmd.set_selectable(True)
+        inst.pack_start(icmd, False, False, 0)
+        ibtn = button(f"Install {t['name']}", primary=True)
+        ibtn.set_halign(Gtk.Align.START)
+        inst.pack_start(ibtn, False, False, 0)
+        box.pack_start(inst, False, False, 0)
+
+        def install_text(text, _urls):
+            lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+            said_set("\n".join(lines[-40:]))
+            if lines:
+                ptext.set_text(lines[-1][:160])
+
+        def install_done(rc):
+            cur["login"] = None
+            spin.stop()
+            spin.hide()
+            if installed(kind):
+                okdot.show()
+                ptitle.set_text(f"{t['name']} is installed")
+                ptext.set_text("Now pick a way to sign in.")
+                said.set_expanded(False)
+                show_choices(True)
+                for c in choices:                 # a way that needs a program installed just now
+                    c.show_all()
+                check()
+            else:
+                ptitle.set_text("The install didn't finish")
+                lines = [ln.strip() for ln in saidl.get_text().splitlines() if ln.strip()]
+                ptext.set_text((lines[-1][:160] if lines else "It stopped without saying why") +
+                               "\nYou can try again, or run the command yourself in a terminal.")
+                said.show_all()
+                said.set_expanded(True)
+                inst.show_all()
+
+        def install():
+            stop_login()
+            inst.hide()
+            prog.show()
+            ptop.show_all()
+            okdot.hide()
+            ptext.show()
+            links.hide()
+            coderow.hide()
+            said.show_all()
+            said.set_expanded(True)
+            other.hide()
+            saidl.set_text("")
+            ptitle.set_text(f"Installing {t['name']}…")
+            ptext.set_text("Downloading…")
+            spin.start()
+            try:
+                cur["login"] = P.Login(["bash", "-c", install_cmd], install_text, install_done)
+            except OSError as e:
+                install_done(1)
+                ptext.set_text(str(e)[:160])
+        ibtn.connect("clicked", lambda *_: install())
+
+        ways = [w for w in t["signins"] if len(w) < 4 or P.which(w[3])] or [t["signins"][0]]
+        if acct and kind == "gemini":              # another Gemini account is an Antigravity one
+            ways = [w for w in t["signins"] if len(w) > 3 and w[3] == "agy"]
+        for way in ways:
+            name, sub, cmd = way[:3]
+            if cmd:
+                b = Gtk.Button()
+                b.get_style_context().add_class("choice")
+                inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+                inner.pack_start(label(name, "rowlabel"), False, False, 0)
+                inner.pack_start(label(sub, "sub", wrap=True), False, False, 0)
+                b.add(inner)
+                b.connect("clicked", lambda _b, c=cmd, n=name: start(c, n))
+                box.pack_start(b, False, False, 0)
+                choices.append(b)
+            else:                                     # a key: typed here, handed to the agent's login on stdin
+                kb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+                kb.get_style_context().add_class("inner")
+                kb.pack_start(label(name, "rowlabel"), False, False, 0)
+                kb.pack_start(label(sub + "; Orb-it doesn't keep it.", "sub", wrap=True), False, False, 0)
+                line = Gtk.Box(spacing=8)
+                key = Gtk.Entry()
+                key.set_visibility(False)
+                key.set_placeholder_text("sk-…")
+                key.get_style_context().add_class("txt")
+                use = button("Use key")
+
+                def use_key(_w=None, key=key, name=name):
+                    k = key.get_text().strip()
+                    key.set_text("")
+                    if not k:
+                        return
+                    stop_login()
+                    prog.show()
+                    ptop.show_all()
+                    okdot.hide()
+                    ptext.show()
+                    links.hide()
+                    coderow.hide()
+                    said.hide()
+                    show_choices(False)
+                    other.hide()
+                    ptitle.set_text(f"Signing in: {name}")
+                    ptext.set_text("Handing the key to Codex…")
+                    spin.start()
+
+                    def keyed(r):
+                        if isinstance(r, Exception):
+                            r = (False, str(r))
+                        said_set("\n".join(r[1].splitlines()[-40:]))
+                        finished(0 if r[0] else 1)
+                    P.in_background(lambda: P.run(["codex", "login", "--with-api-key"], timeout=60, input=k + "\n",
+                                                  env=env), keyed)
+                use.connect("clicked", use_key)
+                key.connect("activate", use_key)
+                line.pack_start(key, True, True, 0)
+                line.pack_start(use, False, False, 0)
+                kb.pack_start(line, False, False, 0)
+                box.pack_start(kb, False, False, 0)
+                choices.append(kb)
+        if more:
+            go = button("Done", lambda: (win._close_sheet(), win.status.report()), primary=True)
+            intro = (f"{t['name']} signs in with its own login; your password or key goes to it, not to Orb-it. "
+                     "Each provider account you add shows up in OpenCode.")
+        else:
+            go = button(f"Add {tname}", lambda: (win._close_sheet(), add(who, acct)), primary=True)
+            intro = (f"{tname} signs in with its own login; your password or key goes to it, not to Orb-it. "
+                     f"Add {tname} unlocks once you're signed in.")
+        win.sheet(f"Sign in to {tname}", intro, box, [go])
+        signed_in(False)
+        prog.hide()
+        keyrow.hide()
+        if installed(kind):
+            inst.hide()
+        else:
+            show_choices(False)
+        check()
+
+    def build():
+        for ch in agents_box.get_children():
+            ch.destroy()
+        panels.clear()
+        whos = linked()
+        if not whos:
+            agents_box.pack_start(label("No agents linked. Add one to see its sessions, requests and plan usage "
+                                        "in the inbox.", "sub", wrap=True), False, False, 0)
+        for who in whos:
+            t = AGENT_TYPES[kind_of(who)]
+            acc = accounts().get(who) or {}
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+            box.get_style_context().add_class("inner")
+            btn = Gtk.Button()                   # the same broken-link icon as GitHub's Unlink
+            btn.get_style_context().add_class("iconbtn")
+            btn.add(P.Picture(P.icon_svg("unlink"), 20))
+            btn.set_tooltip_text(f"Unlink {display(who)}")
+            btn.set_valign(Gtk.Align.CENTER)
+            btn.connect("clicked", lambda _b, w=who: unlink(w))
+            top = row(display(who), "…", btn)
+            top.get_children()[0].get_children()[0].get_style_context().add_class("big")
+            box.pack_start(top, False, False, 0)
+            if ":" in who and acc:
+                cmd = label(acc.get("launcher", ""), "mono")
+                cmd.set_selectable(True)
+                box.pack_start(row("Start it with", acc.get("home", "").replace(os.path.expanduser("~"), "~", 1), cmd),
+                               False, False, 0)
+            if t["answers"]:
+                box.pack_start(row("Answer requests here", "Approve, deny or answer questions from the inbox",
+                                   P.switch(INBOX, "approve_from_inbox")), False, False, 0)
+                box.pack_start(row("Permission requests wait", "Then they ask in the terminal instead",
+                                   P.number(INBOX, "approval_wait", 10, 600, unit="s")), False, False, 0)
+                box.pack_start(row("Questions wait", None, P.number(INBOX, "question_wait", 10, 900, unit="s")),
+                               False, False, 0)
+                box.pack_start(row("Plan usage alerts", "When this much is left, once at each step",
+                                   P.int_list(INBOX, "usage_warn_pct")), False, False, 0)
+            else:
+                box.pack_start(label(f"The inbox shows what {t['name']} is doing and when it wants your permission; "
+                                     "you answer it in its own terminal.", "sub", wrap=True), False, False, 0)
+            bb = Gtk.Box(spacing=10)
+            bb.pack_start(button("Reinstall hooks", lambda w=who: run_hooks(
+                hooks_cmd(w), f"Reinstalling {display(w)}'s hooks…", f"{display(w)}: hooks reinstalled")),
+                False, False, 0)
+            if t["answers"]:
+                bb.pack_start(todo(button("Test a request")), False, False, 0)
+            box.pack_start(bb, False, False, 0)
+            agents_box.pack_start(box, False, False, 0)
+            panels.append((who, top))
+        if len([w for w in whos if AGENT_TYPES[kind_of(w)]["answers"]]) > 1:
+            agents_box.pack_start(label("For now the agents share these settings: a change to one changes them all.",
+                                        "sub", wrap=True), False, False, 0)
+        add_btn.set_sensitive(True)
+        add_btn.set_tooltip_text(None)
+        agents_box.show_all()
+        M.line_up(ag)
+        show_agents()
+
+    def show_agents():
+        for who, top in panels:
+            t = AGENT_TYPES[kind_of(who)]
+            ok, note = win.status.row(f"{display(who)} hooks")
+            n = __import__("re").search(r"(\d+) inbox hooks?", M.strip_dim(note))
+            top.sub_label.set_text(f"Linked · {n.group(1)} hooks installed{t['trust']}" if n and ok
+                                   else "Linked · its hooks are missing: Reinstall hooks")
+    win.status.listeners.append(show_agents)
+    build()
+    left.pack_start(ag, False, False, 0)
+
+    al = card("Alerts")
+    al.pack_start(row("Inbox's own alerts", None, P.switch(INBOX, "alerts")), False, False, 0)
+    al.pack_start(row("Low disk space", "Less free than this", P.number(INBOX, "disk_free_pct", 1, 50, unit="%")),
+                  False, False, 0)
+    al.pack_start(row("CPU Overheating", "At the System orb's hot limit for a minute", P.switch(INBOX, "cpu_alert")),
+                  False, False, 0)
+    al.pack_start(row("Virtual Machine stopping", None, P.switch(INBOX, "winboat_alerts")), False, False, 0)
+    al.pack_start(row("Meetings heads-up", "Before a calendar event starts (0: off)",
+                      P.number(INBOX, "meeting_heads_up_min", 0, 60, unit="min")), False, False, 0)
+    right.pack_start(al, False, False, 0)
+
+    no = card("Notifications")
+    no.pack_start(row("This is your notification service", "Apps' notifications land here instead of pop-ups"),
+                  False, False, 0)
+    no.pack_start(row("Keep the newest", None, P.number(INBOX, "keep", 5, 500)), False, False, 0)
+    no.pack_start(row("Tidy away after", None, P.number(INBOX, "note_hours", 1, 168, unit="h")), False, False, 0)
+    no.pack_start(row("Chime for every new one", "Off: only when an agent needs you or a meeting is near",
+                      P.switch(INBOX, "chime_all")), False, False, 0)
+    no.pack_start(row("Don't collect from", "Their notifications are dropped"), False, False, 0)
+    no.pack_start(P.chips(INBOX, "ignore_apps"), False, False, 0)
+    right.pack_start(no, False, False, 0)
+    return pg
+
+
+# ------------------------------------------------------------------ System
+def system(win):
+    pg = page_box()
+    pg.pack_start(orb_header(win, "system"), False, False, 0)
+    pg.pack_start(status_strip(win, "system"), False, False, 0)
+    grid, (left, right) = columns(0, 0)
+    pg.pack_start(grid, False, False, 0)
+    ri = card("Rings on the orb")
+    ri.pack_start(label("Outer to inner. Drag to reorder. Colours come from Universe-all's Style.", "sub", wrap=True),
+                  False, False, 0)
+    for name, sub, on in (("CPU", "Use across all cores", True), ("Memory", None, True),
+                          ("GPU", "Use of the graphics card", False), ("Disk", "The fullest drive", False),
+                          ("Temperature", "The hottest sensor", True)):
+        sw = Gtk.Switch()
+        sw.set_active(on)
+        ri.pack_start(row(name, sub, sw), False, False, 0)
+    left.pack_start(todo(ri), False, False, 0)
+    pa = card("Panel")
+    hot = P.number(SYSTEM, "hot_c", 50, 110, unit="°C")
+    hot.spin.connect("value-changed", lambda w: INBOX.set("cpu_hot_c", int(w.get_value())))   # the inbox's warning too
+    pa.pack_start(row("Hot at", "The temperature turns red, and the inbox warns after a minute", hot), False, False, 0)
+    pa.pack_start(row("Refresh while open", None, P.number(SYSTEM, "refresh_open_s", 1, 10, unit="s")), False, False, 0)
+    pa.pack_start(row("Refresh while closed", "The rings on the orb", P.number(SYSTEM, "refresh_closed_s", 1, 30, unit="s")),
+                  False, False, 0)
+    import shutil
+    apps = [a for a in ("plasma-systemmonitor", "gnome-system-monitor", "missioncenter", "resources", "htop")
+            if shutil.which(a)]
+    cur = SYSTEM.get("monitor_app")
+    if cur not in apps:
+        apps.insert(0, cur)
+    cb = Gtk.ComboBoxText()
+    for a in apps:
+        cb.append_text(a + (" (in Konsole)" if a == "htop" else ""))
+    cb.set_active(apps.index(cur))
+    cb.connect("changed", lambda w: SYSTEM.set("monitor_app", apps[w.get_active()]))
+    pa.pack_start(row("System monitor app", "Opened from the panel's header", cb), False, False, 0)
+    left.pack_start(pa, False, False, 0)
+    vm = card("Virtual machines")
+    sw = Gtk.Switch()
+    sw.set_active(True)
+    vm.pack_start(row("Show the virtual machine column", "Each machine's state and a quick way in", sw), False, False, 0)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+    box.get_style_context().add_class("inner")
+    box.pack_start(row("WinBoat", "Windows in a container", button("Remove")), False, False, 0)
+    cb2 = Gtk.ComboBoxText()
+    cb2.append_text("Its tray menu, then the app")
+    cb2.set_active(0)
+    box.pack_start(row("Open it by", None, cb2), False, False, 0)
+    vm.pack_start(box, False, False, 0)
+    vm.pack_start(button("Add virtual machine"), False, False, 0)
+    right.pack_start(todo(vm, "Not built yet: the System orb shows WinBoat only, as it does now"), False, False, 0)
+    return pg
+
+
+# ------------------------------------------------------------------ Workspace
+def workspace(win):
+    pg = page_box()
+    pg.pack_start(orb_header(win, "workspace"), False, False, 0)
+    pg.pack_start(status_strip(win, "workspace"), False, False, 0)
+    grid, (left, right) = columns(0, 0)
+    pg.pack_start(grid, False, False, 0)
+    pv = card("Previews")
+    fake = P.Memory({"n": 4})
+    pv.pack_start(row("Preview width", "Two rows once one row doesn't fit; they only shrink after that",
+                      P.number(WORKSPACE, "preview_w", 120, 400, step=10, unit="px")), False, False, 0)
+    pv.pack_start(row("Minimised windows strip", "Along the bottom of each preview", P.switch(WORKSPACE, "min_strip")),
+                  False, False, 0)
+    pv.pack_start(row("App icons from Lines", "Off: each app's own icon", P.switch(WORKSPACE, "lines_icons")),
+                  False, False, 0)
+    left.pack_start(pv, False, False, 0)
+    ws = card("Workspaces")
+    count = P.number(fake, "n", 1, 9)
+    count_row = row("Number of workspaces", "If only 1 is selected, the orb is hidden.", count)
+    ws.pack_start(todo(count_row, "Not built yet: change the number in Desktop settings for now"), False, False, 0)
+    helper_state = Gtk.Box(spacing=6)
+    hd = dot(GREEN, 7)
+    hl = label("…", "sub")
+    helper_state.pack_start(hd, False, False, 0)
+    helper_state.pack_start(hl, False, False, 0)
+    ws.pack_start(row("KWin helper script", None, helper_state), False, False, 0)
+    bb = Gtk.Box(spacing=10)
+    bb.pack_start(button("Desktop settings", lambda: P.in_background(
+        lambda: subprocess.Popen(["systemsettings", "kcm_kwin_virtualdesktops"], start_new_session=True))), False, False, 0)
+
+    def reload():
+        win.say("Reloading the helper (restarting the workspace orb)…")
+        P.in_background(lambda: P.run(["orbs", "restart", "workspace"]),
+                        lambda r: (win.say("Workspace orb restarted"), check()))
+    bb.pack_start(button("Reload helper", reload), False, False, 0)
+    ws.pack_start(bb, False, False, 0)
+    right.pack_start(ws, False, False, 0)
+
+    def check():
+        def get():
+            from gi.repository import Gio
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            out = {}
+            try:
+                out["loaded"] = bus.call_sync("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "isScriptLoaded",
+                                              GLib.Variant("(s)", ("workspace-orb",)), GLib.VariantType("(b)"),
+                                              Gio.DBusCallFlags.NONE, 1500, None).unpack()[0]
+            except GLib.Error:
+                out["loaded"] = None
+            try:
+                v = bus.call_sync("org.kde.KWin", "/VirtualDesktopManager", "org.freedesktop.DBus.Properties", "Get",
+                                  GLib.Variant("(ss)", ("org.kde.KWin.VirtualDesktopManager", "count")),
+                                  GLib.VariantType("(v)"), Gio.DBusCallFlags.NONE, 1500, None).unpack()[0]
+                out["count"] = int(v)
+            except (GLib.Error, TypeError, ValueError):
+                out["count"] = None
+            return out
+
+        def done(r):
+            if isinstance(r, Exception):
+                return
+            hd.set_color(GREEN if r["loaded"] else (AMBER if r["loaded"] is None else RED))
+            hl.set_text("Loaded" if r["loaded"] else ("Unknown (KWin didn't answer)" if r["loaded"] is None else "Not loaded"))
+            if r["count"]:
+                count.spin.set_value(r["count"])
+        P.in_background(get, done)
+        return True
+    check()
+    GLib.timeout_add_seconds(20, check)
+    return pg
+
+
+# ------------------------------------------------------------------ Time (all still to build)
+def time_(win):
+    pg = page_box()
+    pg.pack_start(orb_header(win, "time"), False, False, 0)
+    pg.pack_start(status_strip(win, "time"), False, False, 0)
+    grid, (left, right) = columns(0, 0)
+    pg.pack_start(grid, False, False, 0)
+
+    def sw(on=True):
+        s = Gtk.Switch()
+        s.set_active(on)
+        return s
+
+    def combo(*items):
+        c = Gtk.ComboBoxText()
+        for i in items:
+            c.append_text(i)
+        c.set_active(0)
+        return c
+    ck = card("Clock")
+    ck.pack_start(row("Show seconds", "In the open panel's header", P.switch(TIME, "seconds")), False, False, 0)
+    ck.pack_start(row("24-hour time", "Off: 12-hour, with AM and PM", P.switch(TIME, "clock_24h")), False, False, 0)
+    ck.pack_start(todo(row("Show on the orb", None, combo("Moon phase", "Current weather"))), False, False, 0)
+    left.pack_start(ck, False, False, 0)
+    bt = card("Battery")
+    bt.pack_start(todo(row("Battery moon beside the orb", "Dynamic: only while charging or low",
+                           combo("Dynamic", "On", "Off"))), False, False, 0)
+    bt.pack_start(row("Low below", "The icon turns red when not charging", P.number(TIME, "battery_low", 5, 50, unit="%")),
+                  False, False, 0)
+    left.pack_start(bt, False, False, 0)
+    sk = card("Sky report")
+    sk.pack_start(row("Moon phase in the panel", "Shown when the orb is open", sw()), False, False, 0)
+    sk.pack_start(row("Weather in the panel", "Shown when the orb is open", sw(False)), False, False, 0)
+    left.pack_start(todo(sk), False, False, 0)
+    me = card("Media")
+    me.pack_start(row("Media controls", "Play, pause and skip. Dynamic: only while playing", combo("Dynamic", "On", "Off")),
+                  False, False, 0)
+    right.pack_start(todo(me), False, False, 0)
+    ca = card("Calendar")
+    ca.pack_start(todo(row("Calendar app", None, combo("Merkuro (Akonadi)", "KOrganizer (Akonadi)", "Thunderbird",
+                                                       "GNOME Calendar", "Evolution"))), False, False, 0)
+    ca.pack_start(row("Today's events under the calendar", "As soon as it opens; off: click a day to see them",
+                      P.switch(TIME, "todays_events")), False, False, 0)
+    ca.pack_start(row("Week numbers", None, P.switch(TIME, "week_numbers")), False, False, 0)
+    right.pack_start(ca, False, False, 0)
+    tr = card("Tray")
+    tr.pack_start(todo(row("Show app tray icons", None, sw())), False, False, 0)
+    tr.pack_start(row("Hidden apps", "Their tray icons never show"), False, False, 0)
+    tr.pack_start(P.chips(TIME, "hidden_tray"), False, False, 0)
+    tr.pack_start(todo(row("Quick controls row", "Volume, brightness, Wi-Fi, Bluetooth, airplane mode", sw())),
+                  False, False, 0)
+    right.pack_start(tr, False, False, 0)
+    return pg
+
+
+# ------------------------------------------------------------------ Focus
+def focus(win):
+    pg = page_box()
+    pg.pack_start(orb_header(win, "focus"), False, False, 0)
+    pg.pack_start(status_strip(win, "focus"), False, False, 0)
+    grid, (left, right) = columns(0, 0)
+    pg.pack_start(grid, False, False, 0)
+    ti = card("Timer")
+    ti.pack_start(row("Focus", None, P.number(FOCUS, "focus_min", 5, 120, unit="min")), False, False, 0)
+    ti.pack_start(row("Short break", None, P.number(FOCUS, "short_min", 1, 30, unit="min")), False, False, 0)
+    ti.pack_start(row("Long break", None, P.number(FOCUS, "long_min", 5, 60, unit="min")), False, False, 0)
+    ti.pack_start(row("A long break after every", None, P.number(FOCUS, "long_every", 2, 8, unit="sessions")),
+                  False, False, 0)
+    left.pack_start(ti, False, False, 0)
+    pl = card("Plan the day")
+    pl.pack_start(row("Plan around your calendar", "Focus blocks fill the gaps between events and start on time",
+                      P.switch(FOCUS, "calendar")), False, False, 0)
+    pl.pack_start(row("Workday starts", None, P.clock_entry(FOCUS, "work_start")), False, False, 0)
+    pl.pack_start(row("Workday ends", None, P.clock_entry(FOCUS, "work_end")), False, False, 0)
+    pl.pack_start(row("End a session before an event", None, P.number(FOCUS, "buffer_min", 0, 30, unit="min")),
+                  False, False, 0)
+    pl.pack_start(row("Shortest session to plan", None, P.number(FOCUS, "min_focus", 5, 60, unit="min")),
+                  False, False, 0)
+    right.pack_start(pl, False, False, 0)
+    return pg
+
+
+# ------------------------------------------------------------------ Doctor
+FIXLOG = os.path.join(P.STATE, "orb-it-fixes.log")
+
+
+def doctor(win):
+    pg = page_box()
+
+    def run_doctor():
+        fixes = list(win.status.fixes)
+        if not fixes:
+            win.say("Checking…")
+            win.status.report(lambda: win.say("Nothing to fix" if not win.status.fixes else
+                                              f"{len(win.status.fixes)} thing(s) to fix: press Run doctor again"))
+            return
+        win.say(f"Fixing {len(fixes)} thing{'s' if len(fixes) != 1 else ''}…")
+
+        def work():
+            done = []
+            for what, fn in fixes:
+                try:
+                    fn()
+                    done.append((True, what, ""))
+                except Exception as e:
+                    done.append((False, what, str(e)))
+            os.makedirs(P.STATE, exist_ok=True)
+            with open(FIXLOG, "a") as f:
+                for ok, what, err in done:
+                    f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M}\t{'fixed' if ok else 'failed'}\t{what}\t{err}\n")
+            return done
+        P.in_background(work, lambda d: (win.say(f"Fixed {sum(1 for x in d if x[0])} of {len(d)}"),
+                                         win.status.report(), show_fixes()))
+
+    def restart_all():
+        win.say("Restarting all orbs…")
+        P.in_background(lambda: P.run(["orbs", "restart"]), lambda r: (win.say("All orbs restarted"), win.status.tick()))
+    pg.pack_start(header("doctor", "Doctor", "Checks every orb and everything they rely on, and fixes what it can.",
+                         (button("Run doctor", run_doctor), button("Restart all", restart_all, primary=True))),
+                  False, False, 0)
+
+    sm = Gtk.Box(spacing=18)
+    sm.get_style_context().add_class("card")
+    big = P.Picture(P.icon_svg("check", width=2.4), 26)
+    sm.pack_start(big, False, False, 0)
+    st = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+    head = label("Checking…", "big")
+    when = label("", "sub")
+    st.pack_start(head, False, False, 0)
+    st.pack_start(when, False, False, 0)
+    sm.pack_start(st, True, True, 0)
+    count = label("", xalign=1.0)
+    sm.pack_end(count, False, False, 0)
+    pg.pack_start(sm, False, False, 0)
+
+    orbs_card = card("Orbs")
+    orb_lines = {}
+    for key, o in M.ORBS.items():
+        line = Gtk.Box(spacing=12)
+        line.pack_start(P.orb_icon(key, 28), False, False, 0)
+        nm = label(key.capitalize(), "rowlabel")
+        nm.set_width_chars(11)
+        line.pack_start(nm, False, False, 0)
+        pills = Gtk.FlowBox()
+        pills.set_selection_mode(Gtk.SelectionMode.NONE)
+        pills.set_max_children_per_line(6)
+        pills.set_column_spacing(8)
+        pills.set_row_spacing(6)
+        line.pack_start(pills, True, True, 0)
+        orbs_card.pack_start(line, False, False, 0)
+        orb_lines[key] = pills
+    pg.pack_start(orbs_card, False, False, 0)
+    grid, (left, right) = columns(0, 0)
+    pg.pack_start(grid, False, False, 0)
+    groups = {}
+    for title, col in (("Shared", left), ("Agents", left), ("History and backup", right)):
+        c = card(title)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        c.pack_start(body, False, False, 0)
+        col.pack_start(c, False, False, 0)
+        groups[title] = body
+    lf = card("Last fixes")
+    fix_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+    lf.pack_start(fix_body, False, False, 0)
+    right.pack_start(lf, False, False, 0)
+
+    def pill(ok, text):
+        b = Gtk.Box(spacing=6)
+        b.get_style_context().add_class("pill")
+        b.pack_start(P.Picture(P.icon_svg({True: "check", None: "warn", False: "cross"}[ok], width=2.6), 14),
+                     False, False, 0)
+        b.pack_start(label(text), False, False, 0)
+        return b
+
+    def group_of(what):
+        w = what.lower()
+        if any(s in w for s in ("claude", "codex", "gemini", "opencode", "hooks", "usage")):
+            return "Agents"
+        if any(s in w for s in ("backup", "history", "github", "git")):
+            return "History and backup"
+        return "Shared"
+
+    def show():
+        rows = win.status.rows
+        if not win.status.when:
+            return
+        bad, warn = win.status.problems(), win.status.warnings()
+        total = len(rows)
+        head.set_text("All good" if not bad and not warn else
+                      (f"{bad} problem{'s' if bad != 1 else ''}" if bad else f"{warn} thing{'s' if warn != 1 else ''} to look at"))
+        big.set_svg(P.icon_svg("check" if not bad and not warn else ("cross" if bad else "warn"), width=2.4))
+        fixable = len(win.status.fixes)
+        when.set_text(f"Checked {win.status.when:%-I:%M %p}" +
+                      (f" · Run doctor can fix {fixable}" if fixable else " · nothing to fix"))
+        count.set_text(f"{total - bad - warn} of {total} checks passed")
+        labels = {o[1]: k for k, o in M.ORBS.items()}
+        per = {k: [] for k in M.ORBS}
+        other = {k: [] for k in groups}
+        for ok, what, note in rows:
+            note = M.strip_dim(note)
+            head_, _, rest = what.partition(": ")
+            if head_ in labels and rest:
+                k = labels[head_]
+                if rest == "running":
+                    m = __import__("re").search(r"(\d+ MB), up (.+)$", note)
+                    text = f"Running · {m.group(1)}, up {m.group(2)}" if (ok and m) else ("Running" if ok else note.capitalize())
+                elif rest == "shortcut":
+                    text = (note.split()[0] if note else "Shortcut") if ok else f"Shortcut: {note}"
+                elif rest == "starts at login":
+                    text = "Starts at login" if ok else "Doesn't start at login"
+                elif rest == "stalled":
+                    text = note.split(";")[0].replace("x (3 s or more)", " stalls")
+                elif rest == "froze":
+                    text = "Froze " + note.split(",")[0]
+                else:
+                    text = f"{rest.capitalize()}: {note}" if note else rest.capitalize()
+                per[k].append((ok, text))
+            else:
+                other[group_of(what)].append((ok, what[:1].upper() + what[1:], note))
+        for k, pills in orb_lines.items():
+            for ch in pills.get_children():
+                pills.remove(ch)
+            items = per[k]
+            if not any("stall" in t.lower() for _, t in items):
+                items.append((True, "No stalls today"))
+            for ok, text in items:
+                pills.add(pill(ok, text))
+            pills.show_all()
+        for g, body in groups.items():
+            for ch in body.get_children():
+                body.remove(ch)
+            for ok, what, note in other[g] or [(True, "Nothing to check", "")]:
+                body.pack_start(check_row(ok, what, note), False, False, 0)
+            body.show_all()
+
+    def show_fixes():
+        for ch in fix_body.get_children():
+            fix_body.remove(ch)
+        try:
+            lines = open(FIXLOG).read().strip().splitlines()[-4:]
+        except OSError:
+            lines = []
+        if not lines:
+            fix_body.pack_start(label("None yet. Fixes made with Run doctor are listed here.", "sub", wrap=True),
+                                False, False, 0)
+        for ln in reversed(lines):
+            parts = ln.split("\t")
+            if len(parts) < 3:
+                continue
+            ts, res, what = parts[:3]
+            try:
+                t = datetime.datetime.strptime(ts, "%Y-%m-%d %H:%M").strftime("%a %-I:%M %p")
+            except ValueError:
+                t = ts
+            fix_body.pack_start(row(what[:1].upper() + what[1:], f"{'Fixed' if res == 'fixed' else 'Failed'} · {t}"),
+                                False, False, 0)
+        fix_body.show_all()
+    win.status.listeners.append(show)
+    show_fixes()
+    return pg

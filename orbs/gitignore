@@ -1,0 +1,10 @@
+# /customizations history: what isn't kept in it
+backups/*
+!backups/backup-all
+__pycache__/
+*.pyc
+*.bak
+*.bak-*
+*.tar.gz
+*.zip
+node_modules/

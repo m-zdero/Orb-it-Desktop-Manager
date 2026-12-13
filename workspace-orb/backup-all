@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Back up everything: Mission Control, the time orb, the system orb, the workspace orb, the focus orb,
+# the inbox orb, the orbs command and the split dock.
+# Each part keeps its own snapshots (newest 5). The newest snapshot of each, plus your
+# Lines icons, also goes into one bundle (only the newest is kept). Everything lives in /customizations/backups;
+# the single file to copy to another computer.
+set -uo pipefail
+C="/customizations"
+STAMP="$(date +%Y-%m-%d_%H-%M-%S)"
+
+# Save the history of $C first (orbs save), so every backup has a matching point in it.
+if [ -d "$C/.git" ] && command -v git >/dev/null 2>&1; then
+    git -C "$C" add -A && git -C "$C" commit -q -m "Before backup-all $STAMP" 2>/dev/null \
+        && echo "History saved." || true
+fi
+BUNDLE_DIR="$C/backups"
+BUNDLE="$BUNDLE_DIR/all-backup-$STAMP.tar.gz"
+
+#        name         backup command                                   its file name prefix in /customizations/backups
+PARTS=(
+    "Mission Control|$C/mission-control/backup-launcher|mission-control-backup-"
+    "Time orb|$C/time-orb/backup-time-orb|time-orb-backup-"
+    "System orb|$C/system-orb/backup-system-orb|system-orb-backup-"
+    "Workspace orb|$C/workspace-orb/backup-workspace-orb|workspace-orb-backup-"
+    "Focus orb|$C/focus-orb/backup-focus-orb|focus-orb-backup-"
+    "Inbox orb|$C/inbox-orb/backup-inbox-orb|inbox-orb-backup-"
+    "Orbs command|$C/orbs/backup-orbs|orbs-backup-"
+    "Split dock|$C/fancytasksng-custom-backup/backup-split-dock|split-dock-backup-"
+)
+
+STAGING="$(mktemp -d)"
+trap 'rm -rf "$STAGING"' EXIT
+ok=0; failed=()
+for part in "${PARTS[@]}"; do
+    IFS='|' read -r name cmd prefix <<<"$part"
+    printf '%-14s ' "$name"
+    if [ ! -x "$cmd" ]; then
+        echo "skipped (no $cmd)"; failed+=("$name"); continue
+    fi
+    if out=$("$cmd" 2>&1); then
+        newest=$(ls -1t "$BUNDLE_DIR/$prefix"*.tar.gz 2>/dev/null | head -1)
+        echo "ok  -> ${newest:-?}"
+        [ -n "$newest" ] && cp "$newest" "$STAGING/"
+        ok=$((ok + 1))
+    else
+        echo "FAILED"; echo "$out" | tail -3 | sed 's/^/             /'; failed+=("$name")
+    fi
+done
+
+# Lines icons (icon pack, its updater and your hand-made icons)
+if [ -d "$C/lines-icons" ] || [ -d "$HOME/.local/share/icons/Lines" ]; then
+    tar -czf "$STAGING/lines-icons-$STAMP.tar.gz" -C / \
+        $( [ -d "$C/lines-icons" ] && echo "${C#/}/lines-icons" ) \
+        $( [ -d "$HOME/.local/share/icons/Lines" ] && echo "${HOME#/}/.local/share/icons/Lines" ) \
+        $( [ -d "$HOME/.config/lines-icons" ] && echo "${HOME#/}/.config/lines-icons" ) 2>/dev/null \
+        && printf '%-14s ok  -> included in the bundle\n' "Lines icons"
+fi
+
+cat > "$STAGING/README.txt" << 'TXT'
+Everything bundle. To set up a computer, extract this, then extract each part
+and run its restore.sh, in this order:
+  1. mission-control-backup-*.tar.gz -> restore.sh
+  2. time-orb-backup-*.tar.gz        -> restore.sh
+  3. system-orb-backup-*.tar.gz      -> restore.sh
+  4. workspace-orb-backup-*.tar.gz   -> restore.sh
+  5. focus-orb-backup-*.tar.gz       -> restore.sh
+  6. inbox-orb-backup-*.tar.gz       -> restore.sh
+  7. orbs-backup-*.tar.gz            -> restore.sh
+  8. split-dock-backup-*.tar.gz      -> restore.sh   (add --layout for your panels and pinned apps)
+Lines icons: tar -xzf lines-icons-*.tar.gz -C /   then run /customizations/lines-icons/install.sh
+Each restore checks for missing packages and offers to install them.
+TXT
+
+mkdir -p "$BUNDLE_DIR"
+tar -czf "$BUNDLE" -C "$STAGING" .
+ls -1t "$BUNDLE_DIR"/all-backup-*.tar.gz 2>/dev/null | tail -n +2 | xargs -r rm -f    # keep only the newest bundle
+echo
+echo "Bundle: $BUNDLE ($(du -h "$BUNDLE" | cut -f1))"
+if [ ${#failed[@]} -gt 0 ]; then
+    echo "Not backed up: ${failed[*]}"; exit 1
+fi
+echo "All $ok parts backed up."

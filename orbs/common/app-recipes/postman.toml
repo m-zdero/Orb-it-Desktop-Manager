@@ -1,0 +1,7 @@
+id = "postman"
+name = "Postman"
+cannot = "only light or dark"
+order = 99
+
+[detect]
+flatpaks = ["com.getpostman.Postman"]

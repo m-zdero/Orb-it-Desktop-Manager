@@ -1,0 +1,62 @@
+#!/usr/bin/python3 -I
+"""Claude Code's status line command, put in place by install_hooks.py --statusline.
+
+Claude Code hands its status line command a JSON description of the session, including how
+much of the plan's limits are used (rate_limits). This saves that part for the inbox orb, then
+runs your own status line command (saved in ~/.config/inbox-orb/claude-statusline.json when this
+was put in place) with exactly the same input and prints what it prints, so your status line
+looks as it did. Without one, it prints nothing, like having no status line.
+
+For another Claude account (Orb-it's Add agent), it's called with that account's id, e.g.
+`claude-statusline-tap claude:work`, and keeps that account's usage and status line apart."""
+import json
+import os
+import subprocess
+import sys
+import time
+
+STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "inbox-orb")
+AID = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1].startswith("claude:") else "claude"
+SLUG = "".join(c for c in AID.split(":", 1)[1] if c.isalnum() or c in "-_") if ":" in AID else ""
+ORIGINAL = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "inbox-orb",
+                        f"claude-statusline-{SLUG}.json" if SLUG else "claude-statusline.json")
+
+
+def save(raw):
+    try:
+        d = json.loads(raw)
+    except ValueError:
+        return
+    rl = d.get("rate_limits")
+    if not isinstance(rl, dict) or not rl:
+        return
+    os.makedirs(STATE, exist_ok=True)
+    path = os.path.join(STATE, f"claude-usage-{SLUG}.json" if SLUG else "claude-usage.json")
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump({"rate_limits": rl, "saved": time.time()}, f)
+    os.replace(tmp, path)
+
+
+def main():
+    raw = sys.stdin.read()
+    try:
+        save(raw)
+    except Exception:
+        pass
+    try:
+        with open(ORIGINAL) as f:
+            orig = json.load(f)
+        cmd = orig.get("command") if isinstance(orig, dict) else None
+    except (OSError, ValueError):
+        cmd = None
+    if cmd:
+        try:
+            p = subprocess.run(["/bin/sh", "-c", cmd], input=raw, capture_output=True, text=True, timeout=10)
+            sys.stdout.write(p.stdout)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+
+if __name__ == "__main__":
+    main()

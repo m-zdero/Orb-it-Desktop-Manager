@@ -1,0 +1,67 @@
+--- a/contents/ui/Indicators.qml
++++ b/contents/ui/Indicators.qml
+@@ -74,7 +74,7 @@
+             }
+             return Math.min((indicatorsFlow.taskCount === 0) ? 1 : indicatorsFlow.taskCount, maxStates);
+         }
+-        readonly property int maxStates: indicatorsFlow.config.indicatorMaxLimit
++        readonly property int maxStates: Math.max(indicatorsFlow.config.indicatorMaxLimit, 5)
+         
+         Item {
+             id: segmentWrapper
+@@ -87,7 +87,7 @@
+                 return false;
+             }
+             readonly property color decoColor: indicatorsFlow.frameSvgItem.indicatorColor
+-            readonly property int maxStates: indicatorsFlow.config.indicatorMaxLimit
++            readonly property int maxStates: Math.max(indicatorsFlow.config.indicatorMaxLimit, 5)
+             readonly property bool isFirst: index === 0
+             readonly property int adjust: indicatorsFlow.config.indicatorShrink
+             readonly property int indicatorLength: indicatorsFlow.config.indicatorLength
+@@ -159,15 +159,19 @@
+ 
+                 if(isFirst){
+                     let mainSize = (parentSize + parentSpacingAdjust);
+-                    switch(indicatorsFlow.config.indicatorStyle){
+-                        case 0: // Line
+-                        indicatorComputedSize = mainSize - (Math.min(indicatorsFlow.taskCount, maxStates === 1 ? 0 : maxStates)  * (spacing + segLength)) - adjust
+-                        break
+-                        case 1: // Dashes
+-                        indicatorComputedSize = segLength
+-                        break
+-                        default:
+-                        break
++                    if (indicatorsFlow.taskCount > 1) {
++                        indicatorComputedSize = segLength;
++                    } else {
++                        switch(indicatorsFlow.config.indicatorStyle){
++                            case 0: // Line
++                            indicatorComputedSize = mainSize - (Math.min(indicatorsFlow.taskCount, maxStates === 1 ? 0 : maxStates)  * (spacing + segLength)) - adjust
++                            break
++                            case 1: // Dashes
++                            indicatorComputedSize = segLength
++                            break
++                            default:
++                            break
++                        }
+                     }
+                 }
+                 else {
+@@ -243,7 +247,16 @@
+                     return a === 0 ? 0 : a === 1 ? diff / 2 : diff;
+                 }
+ 
+-                color: (indicatorsFlow.config.indicatorShowPlus && (segmentWrapper.index === (segmentWrapper.maxStates - 1)) && (indicatorsFlow.taskCount > segmentWrapper.maxStates)) ? "transparent" : segmentWrapper.computedVar.colorCalc
++                readonly property bool isPlusSlot: indicatorsFlow.config.indicatorShowPlus && (segmentWrapper.index === (segmentWrapper.maxStates - 1)) && (indicatorsFlow.taskCount > segmentWrapper.maxStates)
++                color: isPlusSlot ? "transparent" : segmentWrapper.computedVar.colorCalc
++                gradient: (!isPlusSlot && segmentWrapper.isActiveWindow) ? activeIndicatorGradient : null
++
++                Gradient {
++                    id: activeIndicatorGradient
++                    orientation: segmentWrapper.isVertical ? Gradient.Vertical : Gradient.Horizontal
++                    GradientStop { position: 0.0; color: "#8ec5fc" }
++                    GradientStop { position: 1.0; color: "#6ab0f3" }
++                }
+                 radius: Math.min(width, height) * (indicatorsFlow.config.indicatorRadius / 200)
+ 
+                 Item {

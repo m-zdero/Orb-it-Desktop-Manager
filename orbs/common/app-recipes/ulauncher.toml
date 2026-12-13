@@ -1,0 +1,147 @@
+# Ulauncher (Mission Control's launcher bar): an Orb-it theme, chosen in Ulauncher's settings. Ulauncher reads its
+# theme when it starts, so the launcher is started again in the background (about a second) to take it in.
+# Switched off, Ulauncher gets back the theme it had (Mission Control → Look → Theme can pick another).
+id = "ulauncher"
+name = "Mission Control (Ulauncher)"
+when = "live"
+order = 30
+about = "The launcher bar and its orb. In Mission Control → Look it's the theme called Orb-it."
+
+[detect]
+commands = ["ulauncher"]
+
+[vars]
+theme = "{config}/ulauncher/user-themes/orb-it"
+
+[[files]]
+path = "{theme}/manifest.json"
+template = '''
+{
+  "manifest_version": "1",
+  "name": "orb-it",
+  "display_name": "Orb-it",
+  "css_file": "theme.css",
+  "css_file_gtk_3.20+": "theme.css",
+  "matched_text_hl_colors": {
+    "when_selected": "{{accent}}",
+    "when_not_selected": "{{accent}}"
+  }
+}
+'''
+
+[[files]]
+path = "{theme}/theme.css"
+template = '''
+/* Orb-it: the orbs' style for the launcher bar (written by Orb-it; switch it off in Universe-all to go back) */
+@define-color bg_color {{bg}};
+@define-color window_bg {{bg}};
+@define-color window_border_color {{border}};
+@define-color prefs_backgroud {{accent}};
+@define-color input_color {{fg}};
+@define-color caret_color {{accent}};
+@define-color item_name {{fg}};
+@define-color item_text {{muted}};
+@define-color item_box_selected {{sel}};
+@define-color item_text_selected {{fg}};
+@define-color item_name_selected {{accent}};
+@define-color item_shortcut_color {{second}};
+@define-color item_shortcut_shadow darker(@bg_color);
+@define-color item_shortcut_color_sel {{accent}};
+@define-color item_shortcut_shadow_sel darker(@bg_color);
+
+window, window.background, window.csd, decoration, .window-frame {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    outline: none;
+    box-shadow: none;
+    margin: 0px;
+    padding: 0px;
+}
+
+.no-window-shadow {
+    margin: -20px;
+}
+
+/* the bar (and its orb): the orbs' background, with the edge their open panels have */
+.app {
+    background-color: @window_bg;
+    border: none;
+    border-radius: 10px;
+    box-shadow: inset 0 0 0 1.5px {{edge}};
+    margin: 0px;
+    padding: 0px;
+}
+
+.input {
+    color: @input_color;
+    caret-color: @caret_color;
+    background-color: transparent;
+    border: none;
+    outline: none;
+    box-shadow: none;
+    margin: 0px;
+    padding: 12px 16px;
+}
+
+.input selection {
+    background-color: {{selection}};
+    color: @input_color;
+}
+
+.prefs-btn {
+    opacity: 0;
+    min-width: 0px;
+    min-height: 0px;
+    padding: 0px;
+    margin: 0px;
+    border: none;
+}
+
+.prefs-btn image {
+    opacity: 0;
+}
+
+.input placeholder {
+    color: alpha(@input_color, 0.38);
+    font-style: italic;
+}
+
+.input.empty-bar {
+    caret-color: transparent;
+}
+
+.item-box {
+    border: none;
+    border-radius: 8px;
+}
+
+.selected.item-box {
+    background-color: @item_box_selected;
+}
+
+.item-name {
+    color: @item_name;
+}
+
+.item-text {
+    color: @item_text;
+}
+
+.selected.item-box .item-name {
+    color: @item_name_selected;
+}
+
+.selected.item-box .item-text {
+    color: @item_text_selected;
+}
+'''
+
+[[json]]
+file = "{config}/ulauncher/settings.json"
+key = "theme-name"
+value = "orb-it"
+
+# started again (only when it's running) so it takes in the theme
+[[reload]]
+run = ["bash", "-c", '''if pgrep -f "ulauncher\.main" >/dev/null 2>&1; then pkill -TERM -f "ulauncher\.main"; for i in $(seq 1 30); do pgrep -f "ulauncher\.main" >/dev/null 2>&1 || break; sleep 0.1; done; [ -x "$HOME/.local/bin/ulauncher-clean" ] && setsid -f "$HOME/.local/bin/ulauncher-clean" --hide-window >/dev/null 2>&1 </dev/null; fi; exit 0''']

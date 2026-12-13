@@ -1,0 +1,533 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<kcfg
+    xmlns="http://www.kde.org/standards/kcfg/1.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+      http://www.kde.org/standards/kcfg/1.0/kcfg.xsd"
+>
+  <kcfgfile name="" />
+
+  <group name="General">
+    <entry name="showOnlyCurrentScreen" type="Bool">
+      <label
+            >Whether to show only window tasks that are on the same screen as the widget.</label>
+      <default>false</default>
+    </entry>
+    <entry name="showOnlyCurrentDesktop" type="Bool">
+      <label
+            >Whether to only show tasks that are on the current virtual desktop.</label>
+      <default>true</default>
+    </entry>
+    <entry name="showOnlyCurrentActivity" type="Bool">
+      <label
+            >Whether to show only tasks that are on the current activity.</label>
+      <default>true</default>
+    </entry>
+    <entry name="reverseFilters" type="Bool">
+      <label>Whether to invert desktop, screen and activity filters (hide instead of show).</label>
+      <default>false</default>
+    </entry>
+    <entry name="minimizedFilter" type="Enum">
+      <label>Filter tasks by minimized state: 0 = All, 1 = Only Minimized, 2 = Only Not Minimized</label>
+      <default>0</default>
+    </entry>
+    <entry name="unhideOnAttention" type="Bool">
+      <label>Whether to unhide if a window wants attention.</label>
+      <default>true</default>
+    </entry>
+    <entry name="animateAttentionStatus" type="Bool">
+      <label>Animate jumping icon when requesting attention</label>
+      <default>true</default>
+    </entry>
+    <entry name="attentionCustomColorEnabled" type="Bool">
+      <label>Whether to use a custom color for the "needs attention" highlight instead of the Plasma theme's own color.</label>
+      <default>false</default>
+    </entry>
+    <entry name="attentionCustomColor" type="Color">
+      <label>Custom color for the "needs attention" highlight.</label>
+      <default>#ff9800</default>
+    </entry>
+    <entry name="groupingStrategy" type="Enum">
+      <label
+            >How tasks are grouped: 0 = Do Not Group, 1 = By Program Name</label>
+      <default>1</default>
+    </entry>
+    <entry name="iconOnly" type="Enum">
+      <label
+            >How tasks are display: 0 = Classic Panel, 1 = Show Icons Only</label>
+      <default>1</default>
+    </entry>
+    <entry name="previewSize" type="Int">
+      <default>48</default>
+      <label>Size of the mock panel in the preview.</label>
+    </entry>
+    <entry name="showLivePreview" type="Bool">
+      <default>true</default>
+      <label>Whether to show the interactive preview at the top of configuration pages.</label>
+    </entry>
+    <entry name="groupedTaskVisualization" type="Enum">
+      <label
+            >What happens when clicking on a grouped task: 0 = cycle through grouped tasks, 1 = try to show tooltips, 2 = try to show present Windows effect, 3 = show textual list (AKA group dialog)</label>
+      <default>0</default>
+    </entry>
+    <entry name="groupPopups" type="Bool">
+      <label
+            >Whether groups are to be reduced to a single task button and expand into a popup or task buttons are grouped on the widget itself.</label>
+      <default>true</default>
+    </entry>
+
+    <entry name="groupingAppIdBlacklist" type="StringList">
+      <label
+            >The id's (usually .desktop file names) of applications that should not have their tasks grouped.</label>
+      <default />
+    </entry>
+    <entry name="groupingLauncherUrlBlacklist" type="StringList">
+      <label
+            >The launcher URLs (usually .desktop file or executable URLs) of applications that should not have their tasks grouped.</label>
+      <default />
+    </entry>
+    <entry name="sortingStrategy" type="Int">
+      <label>How to sort tasks: 0 = Manually with launchers kept separate (windows open in pinned slots, no drag-and-drop), 1 = Manually, 2 = Alphabetically, 3 = By desktop, 4 = By activity, 5 = By horizontal window position</label>
+      <default>0</default>
+    </entry>
+
+    <entry name="maxStripes" type="Int">
+      <label
+            >The maximum number of rows (in a horizontal-orientation containment, i.e. panel) or columns (in a vertical-orientation containment) to layout task buttons in.</label>
+      <default>1</default>
+      <min>1</min>
+    </entry>
+    <entry name="maxButtonLength" type="Int">
+      <label>The max length of a task button.</label>
+      <default>200</default>
+      <min>40</min>
+      <max>1000</max>
+    </entry>
+    <entry name="fitButtonToText" type="Bool">
+      <label>Whether a task button is as wide as its icon and title (between minFitButtonLength and maxButtonLength) instead of always maxButtonLength.</label>
+      <default>false</default>
+    </entry>
+    <entry name="minFitButtonLength" type="Int">
+      <label>The min length of a task button when fitButtonToText is enabled.</label>
+      <default>80</default>
+      <min>40</min>
+      <max>1000</max>
+    </entry>
+    <entry name="forceStripes" type="Bool">
+      <label
+            >Whether to try and always layout task buttons in as many rows/columns as set via maxStripes.</label>
+      <default>false</default>
+    </entry>
+    <entry name="enableToolTips" type="Bool">
+      <label>Show tooltips when hovering over task buttons</label>
+      <default>true</default>
+    </entry>
+    <entry name="showToolTips" type="Bool">
+      <label>Show window thumbnails in tooltips</label>
+      <default>true</default>
+    </entry>
+    <entry name="tooltipMatchWindowAspectRatio" type="Bool">
+      <label>Size tooltip thumbnails from window geometry instead of the screen aspect ratio</label>
+      <default>false</default>
+    </entry>
+    <entry name="showMediaControls" type="Bool">
+      <label>Media controls on thumbnails</label>
+      <default>true</default>
+    </entry>
+    <entry name="wheelAction" type="Enum">
+      <choices>
+        <choice name="None" />
+        <choice name="CycleTasks" />
+        <choice name="CycleTasksSkipMinimized" />
+        <choice name="CycleGroupTasks" />
+        <choice name="CycleGroupTasksSkipMinimized" />
+        <choice name="AdjustVolume" />
+      </choices>
+      <default>2</default>
+    </entry>
+    <entry name="wheelCtrlAction" type="Enum">
+      <choices>
+        <choice name="None" />
+        <choice name="CycleTasks" />
+        <choice name="CycleTasksSkipMinimized" />
+        <choice name="CycleGroupTasks" />
+        <choice name="CycleGroupTasksSkipMinimized" />
+        <choice name="AdjustVolume" />
+      </choices>
+      <default>5</default>
+    </entry>
+    <entry name="wheelCtrlActionEnabled" type="Bool">
+      <label>Enable separate mouse wheel action with Ctrl key</label>
+      <default>true</default>
+    </entry>
+    <entry name="wheelShiftSystemVolumeEnabled" type="Bool">
+      <label>Allow adjusting system volume with Shift key</label>
+      <default>true</default>
+    </entry>
+
+
+    <entry name="highlightWindows" type="Bool">
+      <label
+            >Whether to request the window manager highlight windows when hovering corresponding task thumbnails.</label>
+      <default>true</default>
+    </entry>
+    <entry name="launchers" type="StringList">
+      <label
+            >The list of launcher tasks on the widget. Usually .desktop file or executable URLs. Special URLs such as preferred://browser that expand to default applications are supported.</label>
+      <default
+            >applications:systemsettings.desktop,applications:org.kde.discover.desktop,preferred://filemanager,preferred://browser</default>
+    </entry>
+    <entry name="middleClickAction" type="Enum">
+      <label>What to do on middle-mouse click on a task button.</label>
+      <choices>
+            <choice name="None" />
+            <choice name="Close" />
+            <choice name="NewInstance" />
+            <choice name="ToggleMinimized" />
+            <choice name="ToggleGrouping" />
+            <choice name="BringToCurrentDesktop" />
+      </choices>
+      <default>2</default>
+    </entry>
+    <entry name="indicateAudioStreams" type="Bool">
+      <label
+            >Whether to indicate applications that are playing audio including an option to mute them.</label>
+      <default>true</default>
+    </entry>
+    <entry name="iconScale" type="Int">
+      <label>Scale of taskbar icons.</label>
+      <default>100</default>
+    </entry>
+    <entry name="iconSizePx" type="Int">
+      <label>Size of taskbar icons in pixels.</label>
+      <default>32</default>
+    </entry>
+    <entry name="iconSizeOverride" type="Bool">
+      <label>Use icon size instead of scale.</label>
+      <default>false</default>
+    </entry>
+    <entry name="iconScaleFromEdge" type="Bool">
+      <label>Scale icons from panel edge instead of center.</label>
+      <default>true</default>
+    </entry>
+    <entry name="iconEdgeOffset" type="Int">
+      <label>Distance from panel edge in pixels.</label>
+      <default>0</default>
+    </entry>
+    <entry name="fill" type="Bool">
+      <label>Whether task manager should occupy all available space.</label>
+      <default>true</default>
+    </entry>
+    <entry name="fillAlignment" type="Int">
+      <label>Alignment of tasks when fill is enabled: 0 = Edge, 1 = Center</label>
+      <default>0</default>
+    </entry>
+    <entry name="taskHoverEffect" type="Bool">
+      <label
+            >Whether task buttons should change in appearance when the mouse pointer is above them.</label>
+      <default>true</default>
+    </entry>
+    <entry name="taskHoverEffectStyle" type="Int">
+      <label>The style of hover zoom effect: 0 = Simple Zoom, 1 = Parabolic Zoom</label>
+      <default>0</default>
+    </entry>
+    <entry name="maxTextLines" type="Int">
+      <label
+            >The maximum number of text lines to show in a task button. 0 means no limit.</label>
+      <default>0</default>
+    </entry>
+    <entry name="minimizeActiveTaskOnClick" type="Bool">
+      <label
+            >Whether to minimize the currently-active task when clicked. If false, clicking on the currently-active task will do nothing.</label>
+      <default>true</default>
+    </entry>
+    <entry name="reverseMode" type="Bool">
+      <label
+            >Whether to grow the tasks in according to system configuration or opposite to system configuration.</label>
+      <default>false</default>
+    </entry>
+    <entry name="iconSpacing" type="Int">
+      <label
+            > Spacing between icons in task manager. Margin is multiplied by this value.</label>
+      <default>1</default>
+    </entry>
+    <entry name="indicatorsEnabled" type="Int">
+      <label>Enable taskbar indicator effect. 0 = Off, 1 = On</label>
+      <default>0</default>
+    </entry>
+    <entry name="indicatorProgressStyle" type="Int">
+      <label>Display progress: 0:Disabled, 1:Fill L-R, 2:Fill B-T, 3:Top, 4:Bottom, 5:Left, 6:Right</label>
+      <default>1</default>
+    </entry>
+    <entry name="indicatorProgressColor" type="String">
+      <label>Set a custom color for the task button.</label>
+      <default>#00FF00</default>
+    </entry>
+    <entry name="indicatorProgressThickness" type="Int">
+      <label>Thickness of the progress indicator line</label>
+      <default>2</default>
+    </entry>
+    <entry name="indicatorProgressOpacity" type="Int">
+      <label>Opacity of the progress indicator line (%)</label>
+      <default>100</default>
+    </entry>
+    <entry name="indicatorsAnimated" type="Bool">
+      <label>Enable animating indicators</label>
+      <default>true</default>
+    </entry>
+    <entry name="groupIconEnabled" type="Int">
+      <label>Enable taskbar group overlay effect. 0 = Off, 1 = On</label>
+      <default>1</default>
+    </entry>
+    <entry name="indicatorLocation" type="Int">
+      <label
+            >Sets where the indicator should be. 0 = Top, 1 = Bottom, 2 = Left, 3 = Right</label>
+      <default>0</default>
+    </entry>
+    <entry name="indicatorStyle" type="Int">
+      <label>Indicator style. 0 = Line, 1 = Dashes</label>
+      <default>0</default>
+    </entry>
+    <entry name="indicatorMaxLimit" type="Int">
+      <label>Set the maximum number of running indicators to display.</label>
+      <default>4</default>
+    </entry>
+    <entry name="indicatorDesaturate" type="Bool">
+      <label>Desaturate the indicator when minimized</label>
+      <default>false</default>
+    </entry>
+
+    <entry name="indicatorEdgeOffset" type="Int">
+      <label>Sets how many pixels offset from the edge the indicator is</label>
+      <default>0</default>
+    </entry>
+    <entry name="indicatorSize" type="Int">
+      <label>Set the size of the indicator in pixels</label>
+      <default>4</default>
+    </entry>
+    <entry name="indicatorLength" type="Int">
+      <label>Set the length of the indicator in pixels</label>
+      <default>8</default>
+    </entry>
+    <entry name="indicatorRadius" type="Int">
+      <label>Set the roundness of the indicator in percentage</label>
+      <default>0</default>
+    </entry>
+    <entry name="indicatorShrink" type="Int">
+      <label>Set the indicator margins in pixels</label>
+      <default>4</default>
+    </entry>
+    <entry name="indicatorActiveLength" type="Int">
+      <label>Set the length of the active indicator in pixels</label>
+      <default>12</default>
+    </entry>
+    <entry name="indicatorActiveSize" type="Int">
+      <label>Set the thickness of the active indicator in pixels</label>
+      <default>5</default>
+    </entry>
+    <entry name="indicatorHoverLength" type="Int">
+      <label>Set the length of the hovered indicator in pixels</label>
+      <default>14</default>
+    </entry>
+    <entry name="indicatorHoverSize" type="Int">
+      <label>Set the thickness of the hovered indicator in pixels</label>
+      <default>5</default>
+    </entry>
+    <entry name="indicatorResize" type="Bool">
+      <label>Enable resizing of indicators on activation and hover</label>
+      <default>true</default>
+    </entry>
+    <entry name="indicatorHoverSeparate" type="Bool">
+      <label>Use separate settings for hovered indicators</label>
+      <default>false</default>
+    </entry>
+    <entry name="indicatorGroupSeparate" type="Bool">
+      <label>Use separate settings for group indicators</label>
+      <default>false</default>
+    </entry>
+    <entry name="indicatorGroupLength" type="Int">
+      <label>Length of group indicators</label>
+      <default>10</default>
+    </entry>
+    <entry name="indicatorGroupSize" type="Int">
+      <label>Thickness of group indicators</label>
+      <default>3</default>
+    </entry>
+    <entry name="indicatorShowPlus" type="Bool">
+      <label>Show a plus badge when open windows count exceeds maximum visible indicators</label>
+      <default>true</default>
+    </entry>
+    <entry name="indicatorHighlightActive" type="Bool">
+      <label>Highlight active window indicator in groups</label>
+      <default>true</default>
+    </entry>
+    <entry name="indicatorDimInactive" type="Bool">
+      <label>Dim inactive window indicators</label>
+      <default>false</default>
+    </entry>
+    <entry name="indicatorInactiveOpacity" type="Int">
+      <label>Opacity of inactive window indicators (%)</label>
+      <default>40</default>
+    </entry>
+    <entry name="indicatorAlignment" type="Int">
+      <label>Cross-axis alignment of indicator segments (0=edge, 1=center, 2=inner)</label>
+      <default>0</default>
+    </entry>
+    <entry name="indicatorDominantColor" type="Bool">
+      <label>Make the indicator the dominant Icon Color</label>
+      <default>false</default>
+    </entry>
+    <entry name="indicatorAccentColor" type="Bool">
+      <label>Make the icon the plasma accent color.</label>
+      <default>true</default>
+    </entry>
+    <entry name="indicatorCustomColor" type="String">
+      <label>Set the indicator to a custom color.</label>
+      <default>white</default>
+    </entry>
+    <entry name="useBorders" type="Bool">
+      <label>Enable plasma borders.</label>
+      <default>True</default>
+    </entry>
+    <entry name="taskSpacingSize" type="Int">
+      <label>Size in pixels of space between taskbar items.</label>
+      <default>0</default>
+    </entry>
+    <entry name="buttonColorize" type="Bool">
+      <label>Colorize task buttons</label>
+      <default>false</default>
+    </entry>
+    <entry name="buttonColorizeInactive" type="Bool">
+      <label>Colorize inactive task buttons</label>
+      <default>false</default>
+    </entry>
+    <entry name="buttonColorizeDominant" type="Bool">
+      <label>Make the task button use the icon's dominant color</label>
+      <default>true</default>
+    </entry>
+    <entry name="buttonColorizeCustom" type="String">
+      <label>Set a custom color for the task button.</label>
+      <default>#FFFFFF</default>
+    </entry>
+    <entry name="disableButtonSvg" type="Bool">
+      <label>Disables the decoration SVG</label>
+      <default>false</default>
+    </entry>
+    <entry name="disableButtonInactiveSvg" type="Bool">
+      <label>Disables the decoration SVG for inactive windows</label>
+      <default>false</default>
+    </entry>
+    <entry name="clipIconToShape" type="Bool">
+      <label>Enable clipping of icons to a custom shape</label>
+      <default>false</default>
+    </entry>
+    <entry name="iconClipRadius" type="Int">
+      <label>Corner radius for the icon clipping mask, in percent of icon size (0=square, 100=circle)</label>
+      <default>50</default>
+    </entry>
+    <entry name="clipIconBackgroundEnabled" type="Bool">
+      <label>Enable background under clipped icons</label>
+      <default>false</default>
+    </entry>
+    <entry name="clipIconBackgroundColor" type="String">
+      <label>Color of the icon background card</label>
+      <default>#000000</default>
+    </entry>
+    <entry name="clipIconBackgroundOpacity" type="Int">
+      <label>Opacity of the icon background card (0-100)</label>
+      <default>20</default>
+    </entry>
+    <entry name="clipIconBackgroundColorMode" type="Int">
+      <label>Background color mode under clipped icons (0: Custom, 1: Dominant, 2: Average, 3: Accent)</label>
+      <default>0</default>
+    </entry>
+
+    <entry name="overridePlasmaButtonDirection" type="Bool">
+      <label>Override the plasma button direction </label>
+      <default>false</default>
+    </entry>
+    <entry name="plasmaButtonDirection" type="Int">
+      <label
+            >Direction of the plasma button SVG: 0 = North, 1 = West, 2 = South, 3 = East</label>
+      <default>0</default>
+    </entry>
+    <entry name="indicatorOverride" type="Bool">
+      <label>Enable override the indicator's shown side.</label>
+      <default>false</default>
+    </entry>
+    <entry name="iconZoomFactor" type="Int">
+        <default>20</default>
+        <label>Icon zoom factor</label>
+        <tooltip>How much the icon should grow when hovered</tooltip>
+    </entry>
+    <entry name="iconZoomDuration" type="Int">
+        <default>250</default>
+        <label>Icon zoom animation duration</label>
+        <tooltip>Duration of the zoom animation in milliseconds</tooltip>
+    </entry>
+    <entry name="showBadges" type="Bool">
+      <label i18n-label="Show notification badges">Whether to show notification badges on task icons and in tooltips.</label>
+      <default>true</default>
+    </entry>
+    <entry name="hideMoveToDesktopMenuWithOneDesktop" type="Bool">
+      <label>Hide the 'Move to Desktop' context menu item when only one virtual desktop is used.</label>
+      <default>true</default>
+    </entry>
+    <entry name="smokeExplosionOnClose" type="Bool">
+      <label>Enable smoke explosion animation when closing a task via middle-click (Icons Only mode only).</label>
+      <default>false</default>
+    </entry>
+    <entry name="badgeHighlightNew" type="Bool">
+      <label>Highlight the badge color when the notification count increases.</label>
+      <default>true</default>
+    </entry>
+    <entry name="showBadgesOnLaunchers" type="Bool">
+      <label>Show notification badges on pinned application icons.</label>
+      <default>true</default>
+    </entry>
+    <entry name="badgeColorMode" type="Enum">
+      <label>Notification badge background color mode: 0 = Theme background, 1 = Fixed red, 2 = System accent color, 3 = Custom color</label>
+      <default>0</default>
+    </entry>
+    <entry name="badgeCustomColor" type="Color">
+      <label>Custom background color for notification badges.</label>
+      <default>#ff3b30</default>
+    </entry>
+    <entry name="showBrowserHistory" type="Bool">
+      <label>Show browsing history in the context menu of web browsers.</label>
+      <default>false</default>
+    </entry>
+    <entry name="browserHistoryLimit" type="Int">
+      <label>Number of browser history items to show.</label>
+      <default>10</default>
+      <min>1</min>
+      <max>50</max>
+    </entry>
+    <entry name="unpinByDrag" type="Bool">
+      <label>Remove pinned launcher when dragging its icon outside the panel.</label>
+      <default>false</default>
+    </entry>
+    <entry name="unpinByDragExplosion" type="Bool">
+      <label>Play removal animation when unpinning by drag (icons-only mode).</label>
+      <default>false</default>
+    </entry>
+    <entry name="cursorGlow" type="Bool">
+      <label>Draw a glow on the panel that follows the cursor over task buttons.</label>
+      <default>false</default>
+    </entry>
+    <entry name="mediaControlsLocation" type="Int">
+      <label>Location of media controls on thumbnails: 0 = On thumbnails (Overlay), 1 = Under thumbnails</label>
+      <default>0</default>
+    </entry>
+    <entry name="groupMediaControls" type="Int">
+      <label>Media controls for an app whose windows share one process (browsers) in group tooltips: 0 = One panel below the previews, 1 = Hidden</label>
+      <default>0</default>
+    </entry>
+    <entry name="splitRules" type="String">
+      <label>Split dock layout rules (JSON, set by Orb-it: Launchpad, Dock): which side running apps go to</label>
+      <default></default>
+    </entry>
+  </group>
+
+
+</kcfg>

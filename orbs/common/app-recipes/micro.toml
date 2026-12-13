@@ -1,0 +1,7 @@
+id = "micro"
+name = "micro"
+cannot = "colour schemes are fixed files; its \"simple\" one follows the terminal"
+order = 99
+
+[detect]
+commands = ["micro"]

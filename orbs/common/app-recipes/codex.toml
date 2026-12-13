@@ -1,0 +1,7 @@
+id = "codex"
+name = "Codex"
+cannot = "uses your terminal's colours already"
+order = 99
+
+[detect]
+commands = ["codex"]

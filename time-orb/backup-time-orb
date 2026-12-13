@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Snapshot the current pill (whatever is in /customizations/time-orb right now)
+# into a tarball with its own restore.sh. Replaces the old restore-time-orb.sh,
+# which carried hand-copied files that drifted out of date.
+set -euo pipefail
+
+SRC="/customizations/time-orb"
+BACKUP_DIR="/customizations/backups"
+ARCHIVE="$BACKUP_DIR/time-orb-backup-$(date +%Y-%m-%d_%H-%M-%S).tar.gz"
+STAGING="$(mktemp -d)"
+trap 'rm -rf "$STAGING"' EXIT
+mkdir -p "$BACKUP_DIR" "$STAGING/time-orb" "$STAGING/home"
+
+( cd "$SRC" && tar -cf - --exclude=__pycache__ --exclude='*.pyc' . ) | tar -xf - -C "$STAGING/time-orb"
+[ -d /customizations/orbs/common ] && cp -a /customizations/orbs/common "$STAGING/orbs-common"   # shared orb code, so this restores on its own
+
+for rel in .config/autostart/time-orb.desktop .config/kglobalshortcutsrc; do
+    if [ -e "$HOME/$rel" ]; then
+        mkdir -p "$STAGING/home/$(dirname "$rel")"
+        cp -a "$HOME/$rel" "$STAGING/home/$rel"
+    fi
+done
+# Plasma 6 keeps custom command shortcuts (like Meta+F11 -> toggle-time-orb.sh) as launchers
+for f in "$HOME"/.local/share/applications/*.desktop; do
+    if [ -f "$f" ] && grep -q "toggle-time-orb.sh\|start-time-orb.sh" "$f"; then
+        mkdir -p "$STAGING/home/.local/share/applications"
+        cp -a "$f" "$STAGING/home/.local/share/applications/"
+    fi
+done
+
+cat << 'RESTORE' > "$STAGING/restore.sh"
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DEST="/customizations/time-orb"
+
+# Keep the current versions of everything this restore will overwrite.
+SAFETY="$HOME/.cache/time-orb-pre-restore-$(date +%Y-%m-%d_%H-%M-%S).tar.gz"
+mkdir -p "$HOME/.cache"
+LIST="$(mktemp)"
+( cd "$HERE/home" && find . \( -type f -o -type l \) 2>/dev/null || true ) | while read -r rel; do
+    if [ -e "$HOME/$rel" ]; then printf '%s\n' "$rel"; fi
+done > "$LIST"
+tar -czf "$SAFETY" -C "$HOME" -T "$LIST" 2>/dev/null || true
+if [ -d "$DEST" ]; then tar -czf "${SAFETY%.tar.gz}-scripts.tar.gz" -C "$DEST" --exclude=__pycache__ . 2>/dev/null || true; fi
+rm -f "$LIST"
+echo "Saved your current files to $HOME/.cache (time-orb-pre-restore-*)."
+
+mkdir -p "$DEST"
+cp -a "$HERE/time-orb/." "$DEST/"
+cp -a "$HERE/home/." "$HOME/"
+if [ ! -d /customizations/orbs/common ] && [ -d "$HERE/orbs-common" ]; then
+    mkdir -p /customizations/orbs && cp -a "$HERE/orbs-common" /customizations/orbs/common
+fi
+bash "$DEST/install.sh"
+echo "Time orb restored and restarted."
+RESTORE
+chmod +x "$STAGING/restore.sh"
+
+tar -czf "$ARCHIVE" -C "$STAGING" .
+echo "Saved: $ARCHIVE"
+ls -1t "$BACKUP_DIR"/time-orb-backup-*.tar.gz 2>/dev/null | tail -n +6 | xargs -r rm -f

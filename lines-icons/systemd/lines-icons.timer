@@ -1,0 +1,10 @@
+[Unit]
+Description=Periodic safety-net sync for the Lines icon theme
+
+[Timer]
+OnStartupSec=2min
+OnUnitActiveSec=6h
+Unit=lines-icons.service
+
+[Install]
+WantedBy=timers.target

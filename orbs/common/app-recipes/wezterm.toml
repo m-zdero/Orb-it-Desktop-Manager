@@ -1,0 +1,7 @@
+id = "wezterm"
+name = "WezTerm"
+cannot = "no recipe yet"
+order = 99
+
+[detect]
+commands = ["wezterm"]

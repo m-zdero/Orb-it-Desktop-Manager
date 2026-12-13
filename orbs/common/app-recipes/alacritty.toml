@@ -1,0 +1,7 @@
+id = "alacritty"
+name = "Alacritty"
+cannot = "no recipe yet"
+order = 99
+
+[detect]
+commands = ["alacritty"]

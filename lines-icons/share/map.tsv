@@ -1,0 +1,129 @@
+# Curated glyphs: <desktop file id OR original icon name><TAB><lucide icon name>
+# Browse names at https://lucide.dev/icons. Your own overrides go in
+# ~/.config/lines-icons/map.tsv (same format, takes priority).
+
+# --- Crestron / AV (WinBoat) ---
+winboat-1-beyond-camera-manager.desktop	cctv
+winboat-ch5-contract-editor.desktop	file-code
+winboat-construct.desktop	blocks
+winboat-virtual-panel.desktop	tablet-smartphone
+winboat-xpanel.desktop	monitor-smartphone
+winboat-dante-controller.desktop	audio-waveform
+winboat-dante-updater.desktop	hard-drive-download
+winboat-dm-nvx-tool.desktop	waypoints
+winboat-informationtool.desktop	clipboard-list
+winboat-simpl-windows.desktop	workflow
+winboat-simpl+.desktop	square-plus
+winboat-tesira.desktop	sliders-vertical
+winboat-toolbox.desktop	toolbox
+winboat-visiontools-pro-e.desktop	panels-top-left
+winboat-internet-explorer.desktop	earth
+winboat-notepad.desktop	notepad-text
+winboat-notepad-plusplus.desktop	notebook-tabs
+winboat-windows-photo-viewer.desktop	image
+winboat.desktop	sailboat
+winboat-launcher-management.desktop	layout-grid
+regroup-winboat-taskbar.desktop	refresh-ccw
+
+# --- Network / dev ---
+org.angryip.ipscan.desktop	radar
+cc.arduino.IDE2.desktop	circuit-board
+com.axosoft.GitKraken.desktop	git-branch
+com.getpostman.Postman.desktop	send
+dev.zed.Zed.desktop	code
+org.filezillaproject.Filezilla.desktop	folder-sync
+com.digitalgex.RustDiff.desktop	diff
+qt6-designer.desktop	layout-template
+qt6-linguist.desktop	speech
+org.kde.kate.desktop	file-pen-line
+com.mitchellh.ghostty.desktop	ghost
+org.kde.konsole.desktop	terminal
+
+# --- Web / comms ---
+org.mozilla.firefox.desktop	globe
+zen-twilight.desktop	sunset
+FFPWA-01M9436GMDTSY734BF28ZBPY6W.desktop	mail
+FFPWA-01M7XJNV7XVA6RB8SNBTWYGVVT.desktop	pen-tool
+FFPWA-01M7XHWKP1TSMENS23A4302TX3.desktop	sticky-note
+FFPWA-01M96HARB44F8MQE29PMQQKP8W.desktop	sun-dim
+webapp-manager.desktop	app-window
+kdeconnect	smartphone
+org.kde.kaddressbook.desktop	contact
+org.kde.akonadiimportwizard.desktop	import
+org.kde.merkuro.calendar	calendar-days
+org.kde.merkuro.contact	users
+org.kde.merkuro.mail	mail-open
+
+# --- Creative / media ---
+blender.desktop	orbit
+org.inkscape.Inkscape.desktop	spline
+ai.storyteller.artcraft-launcher.desktop	palette
+ai.storyteller.photocraft.desktop	wand-sparkles
+com.jeffser.Pigment.desktop	pipette
+org.kde.kdenlive.desktop	film
+fr.handbrake.ghb.desktop	clapperboard
+org.videolan.VLC.desktop	traffic-cone
+org.jellyfin.JellyfinDesktop.desktop	tv
+gpu-screen-recorder.desktop	video
+org.kde.spectacle.desktop	scan
+org.gnome.Snapshot.desktop	camera
+com.github.ryonakano.reco.desktop	mic
+pavucontrol-qt.desktop	volume-2
+org.qbittorrent.qBittorrent.desktop	magnet
+
+# --- Games ---
+org.godotengine.Godot.desktop	gamepad-2
+com.heroicgameslauncher.hgl.desktop	swords
+net.lutris.Lutris.desktop	joystick
+opengamepadui.desktop	gamepad
+org.prismlauncher.PrismLauncher.desktop	pickaxe
+com.vysp3r.ProtonPlus.desktop	atom
+com.moonlight_stream.Moonlight.desktop	moon
+dev.lizardbyte.app.Sunshine.desktop	sun
+io.github.benjamimgois.goverlay.desktop	layers
+winetricks.desktop	wine
+
+# --- Office / notes ---
+md.obsidian.Obsidian.desktop	gem
+org.onlyoffice.desktopeditors.desktop	files
+org.kde.okular.desktop	file-text
+de.hummdudel.Libellus.desktop	book-open-text
+org.gnome.Todo.desktop	list-checks
+org.kde.kcalc.desktop	calculator
+org.kde.kcharselect.desktop	type
+io.github.johnfactotum.Runemaster.desktop	omega
+org.kde.plasma.emojier.desktop	smile
+
+# --- System ---
+org.kde.dolphin.desktop	folder
+org.kde.ark.desktop	archive
+org.kde.filelight.desktop	chart-pie
+org.kde.kfind.desktop	file-search
+org.kde.partitionmanager.desktop	hard-drive
+nobara-drive-mount-manager.desktop	folder-input
+com.github.nobara-project.nobaradrivermanager.desktop	cpu
+com.github.cosmicfusion.nobara-kernel-manager.desktop	nut
+nobara-update-recovery.desktop	shield-alert
+com.github.nobaraproject.nobarawelcome.desktop	hand
+snap-store_snap-store.desktop	store
+org.dnf.AppCenter.desktop	package
+io.github.kolunmi.Bazaar.desktop	shopping-bag
+com.github.tchx84.Flatseal.desktop	shield-check
+firewall-config.desktop	brick-wall
+org.fedoraproject.MediaWriter.desktop	usb
+timeshift-gtk.desktop	history
+com.pikaos.falcondgui.desktop	gauge
+io.github.ilya_zlobintsev.LACT.desktop	fan
+org.openrgb.OpenRGB.desktop	rainbow
+org.kde.plasma-systemmonitor.desktop	activity
+org.kde.kinfocenter.desktop	info
+org.kde.khelpcenter.desktop	life-buoy
+org.kde.kjournaldbrowser.desktop	scroll-text
+org.kde.drkonqi.coredump.gui.desktop	bug
+org.kde.kdebugsettings.desktop	bug-play
+org.kde.kwalletmanager.desktop	wallet
+org.kde.kmenuedit.desktop	square-menu
+kdesystemsettings.desktop	settings
+systemsettings.desktop	settings
+system-config-language.desktop	languages
+ulauncher.desktop	rocket

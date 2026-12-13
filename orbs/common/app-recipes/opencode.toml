@@ -1,0 +1,7 @@
+id = "opencode"
+name = "OpenCode"
+cannot = "pick its \"system\" theme once and it follows the terminal"
+order = 99
+
+[detect]
+commands = ["opencode"]

@@ -1,0 +1,41 @@
+# tmux: a file of colours, sourced at the end of your tmux config; applied to running sessions at once.
+id = "tmux"
+name = "tmux"
+when = "live"
+order = 11
+
+[detect]
+commands = ["tmux"]
+
+[vars]
+conf = ["{home}/.tmux.conf", "{config}/tmux/tmux.conf"]
+ours = "{orbs}/tmux.conf"
+
+[[files]]
+path = "{ours}"
+template = '''
+# Orb-it: the orbs' style for tmux (written by Orb-it)
+set -g status-style "bg={{panel}},fg={{fg}}"
+set -g status-left-style "fg={{accent}},bold"
+set -g status-right-style "fg={{muted}}"
+set -g window-status-style "fg={{muted}}"
+set -g window-status-current-style "bg={{accent}},fg={{on_accent}},bold"
+set -g pane-border-style "fg={{border}}"
+set -g pane-active-border-style "fg={{accent}}"
+set -g message-style "bg={{panel}},fg={{accent}}"
+set -g message-command-style "bg={{panel}},fg={{second}}"
+set -g mode-style "bg={{accent}},fg={{on_accent}}"
+set -g clock-mode-colour "{{accent}}"
+'''
+
+[[lines]]
+file = "{conf}"
+comment = "# Orb-it: the orbs' style (switch it off in Orb-it to take these two lines out)"
+line = 'source-file -q "{ours}"'
+
+[[reload]]
+run = ["tmux", "source-file", "{ours}"]
+
+# taking it out: tmux's own colours again, then your config
+[[restore_run]]
+run = ["sh", "-c", "for o in status-style window-status-style window-status-current-style pane-border-style pane-active-border-style message-style message-command-style mode-style status-left-style status-right-style clock-mode-colour; do tmux set -gu $o; done 2>/dev/null; [ -f '{conf}' ] && tmux source-file '{conf}'; true"]

@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Snapshot the split dock into a tarball with its own restore.sh. Keeps the newest 5.
+# It holds:
+#   - setup-fancy-split-dock.sh (the installer: dock files, launcher icon, Meta+D script)
+#   - fancytasksng-custom-backup (your patched files, .patch files, icon, these tools)
+#   - fancytasksng.orig.bak (untouched Fancy Tasks NG 2.3.0, so a new computer needs no store copy)
+#   - your panel layout and pinned apps (Plasma's panel config), restored only if you ask
+set -euo pipefail
+
+C="/customizations"
+BACKUP_DIR="$C/backups"
+ARCHIVE="$BACKUP_DIR/split-dock-backup-$(date +%Y-%m-%d_%H-%M-%S).tar.gz"
+STAGING="$(mktemp -d)"
+trap 'rm -rf "$STAGING"' EXIT
+mkdir -p "$BACKUP_DIR" "$STAGING/customizations" "$STAGING/home/.config"
+
+for item in setup-fancy-split-dock.sh fancytasksng-custom-backup fancytasksng.orig.bak; do
+    if [ -e "$C/$item" ]; then cp -a "$C/$item" "$STAGING/customizations/"; fi
+done
+for rc in plasma-org.kde.plasma.desktop-appletsrc plasmashellrc; do
+    if [ -f "$HOME/.config/$rc" ]; then cp -a "$HOME/.config/$rc" "$STAGING/home/.config/"; fi
+done
+
+cat << 'RESTORE' > "$STAGING/restore.sh"
+#!/usr/bin/env bash
+# Restore the split dock from this snapshot.
+#   ./restore.sh            dock files, icon and Meta+D script (keeps your current panels)
+#   ./restore.sh --layout   also put back the panel layout and pinned apps from the snapshot
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+C="/customizations"
+LAYOUT=0; [ "${1:-}" = "--layout" ] && LAYOUT=1
+
+# Keep a copy of everything this restore can overwrite.
+mkdir -p "$HOME/.cache"
+SAFETY="$HOME/.cache/split-dock-pre-restore-$(date +%Y-%m-%d_%H-%M-%S).tar.gz"
+items=()
+for p in ".local/share/plasma/plasmoids/io.github.daydve.fancytasksng" ".local/share/kwin/scripts/split-dock-peek" \
+         ".config/plasma-org.kde.plasma.desktop-appletsrc" ".config/plasmashellrc"; do
+    if [ -e "$HOME/$p" ]; then items+=("$p"); fi
+done
+if [ ${#items[@]} -gt 0 ]; then tar -czf "$SAFETY" -C "$HOME" "${items[@]}" 2>/dev/null || true; fi
+if [ -d "$C/fancytasksng-custom-backup" ]; then
+    tar -czf "${SAFETY%.tar.gz}-customizations.tar.gz" -C "$C" fancytasksng-custom-backup setup-fancy-split-dock.sh 2>/dev/null || true
+fi
+echo "Saved your current dock files to $HOME/.cache (split-dock-pre-restore-*)."
+
+mkdir -p "$C"
+cp -a "$HERE/customizations/." "$C/"
+chmod +x "$C/setup-fancy-split-dock.sh" "$C"/fancytasksng-custom-backup/*-split-dock 2>/dev/null || true
+
+if [ "$LAYOUT" = 1 ]; then
+    # Plasma writes its panel config when it stops, so swap the files while it is stopped.
+    systemctl --user stop plasma-plasmashell.service || true
+    for rc in plasma-org.kde.plasma.desktop-appletsrc plasmashellrc; do
+        if [ -f "$HERE/home/.config/$rc" ]; then cp -a "$HERE/home/.config/$rc" "$HOME/.config/$rc"; fi
+    done
+    systemctl --user start plasma-plasmashell.service || true
+    sleep 4
+    echo "Panel layout and pinned apps restored."
+fi
+
+bash "$C/setup-fancy-split-dock.sh"
+echo "Split dock restored."
+RESTORE
+chmod +x "$STAGING/restore.sh"
+
+tar -czf "$ARCHIVE" -C "$STAGING" .
+echo "Saved: $ARCHIVE"
+ls -1t "$BACKUP_DIR"/split-dock-backup-*.tar.gz 2>/dev/null | tail -n +6 | xargs -r rm -f

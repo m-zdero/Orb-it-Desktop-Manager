@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Mission Control's "apps", "applications", "app launcher" and "application dashboard": opens the app launcher
+# that's already in your panels (Plasma's own Alt+F1 menu). It no longer makes a hidden panel of its own at
+# the bottom edge (that showed an extra launcher when the pointer touched the middle of the bottom edge).
+QDBUS=$(command -v qdbus-qt6 || command -v qdbus6 || command -v qdbus) || { notify-send -a "Mission Control" "qdbus is not installed"; exit 1; }
+HAS=$("$QDBUS" org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript '
+var types = ["org.kde.plasma.kickoff", "org.kde.plasma.kicker", "org.kde.plasma.kickerdash"];
+var found = 0;
+var ps = panels();
+for (var i = 0; i < ps.length; i++) {
+    var ws = ps[i].widgets();
+    for (var j = 0; j < ws.length; j++) {
+        if (types.indexOf(ws[j].type) !== -1) { found = 1; }
+    }
+}
+print(found);
+' 2>/dev/null | tr -d '[:space:]')
+if [ "$HAS" = "1" ]; then
+    "$QDBUS" org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.activateLauncherMenu >/dev/null 2>&1
+elif [ "$HAS" = "0" ]; then
+    notify-send -a "Mission Control" "No app launcher in your panels" "Add Application Launcher or Application Dashboard to a panel, or type an app's name in Mission Control."
+else
+    notify-send -a "Mission Control" "Plasma didn't answer" "The app launcher couldn't be opened."
+fi

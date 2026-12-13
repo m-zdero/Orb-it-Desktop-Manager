@@ -1,0 +1,66 @@
+# btop: an Orb-it theme, chosen in btop.conf; it shows the next time btop starts.
+id = "btop"
+name = "btop"
+when = "next"
+order = 30
+
+[detect]
+commands = ["btop"]
+
+[vars]
+conf = "{config}/btop/btop.conf"
+theme = "{config}/btop/themes/orbit.theme"
+
+[[files]]
+path = "{theme}"
+template = '''
+# Orb-it: the orbs' style
+theme[main_bg]="{{bg}}"
+theme[main_fg]="{{fg}}"
+theme[title]="{{fg}}"
+theme[hi_fg]="{{accent}}"
+theme[selected_bg]="{{sel}}"
+theme[selected_fg]="{{fg}}"
+theme[inactive_fg]="{{muted}}"
+theme[graph_text]="{{subtle}}"
+theme[meter_bg]="{{border}}"
+theme[proc_misc]="{{accent}}"
+theme[cpu_box]="{{accent}}"
+theme[mem_box]="{{second}}"
+theme[net_box]="{{cyan}}"
+theme[proc_box]="{{accent}}"
+theme[div_line]="{{border}}"
+theme[temp_start]="{{green}}"
+theme[temp_mid]="{{yellow}}"
+theme[temp_end]="{{red}}"
+theme[cpu_start]="{{accent}}"
+theme[cpu_mid]="{{second}}"
+theme[cpu_end]="{{red}}"
+theme[free_start]="{{green}}"
+theme[free_mid]="{{green}}"
+theme[free_end]="{{green}}"
+theme[cached_start]="{{cyan}}"
+theme[cached_mid]="{{cyan}}"
+theme[cached_end]="{{cyan}}"
+theme[available_start]="{{yellow}}"
+theme[available_mid]="{{yellow}}"
+theme[available_end]="{{yellow}}"
+theme[used_start]="{{red}}"
+theme[used_mid]="{{red}}"
+theme[used_end]="{{red}}"
+theme[download_start]="{{second}}"
+theme[download_mid]="{{accent}}"
+theme[download_end]="{{accent}}"
+theme[upload_start]="{{magenta}}"
+theme[upload_mid]="{{pink}}"
+theme[upload_end]="{{pink}}"
+theme[process_start]="{{accent}}"
+theme[process_mid]="{{second}}"
+theme[process_end]="{{red}}"
+'''
+
+[[lines]]
+file = "{conf}"
+only_if_exists = true
+match = '^\s*color_theme\s*='
+line = 'color_theme = "orbit"'

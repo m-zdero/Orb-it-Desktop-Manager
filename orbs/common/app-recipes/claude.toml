@@ -1,0 +1,14 @@
+# Claude Code: its terminal-colour theme, so it follows your terminal (and so the orbs' style); new sessions.
+id = "claude"
+name = "Claude Code"
+when = "new"
+order = 50
+
+[detect]
+commands = ["claude"]
+paths = ["{home}/.claude.json"]
+
+[[json]]
+file = "{home}/.claude.json"
+key = "theme"
+value = "{{mode}}-ansi"

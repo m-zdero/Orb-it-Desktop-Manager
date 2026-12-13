@@ -1,0 +1,7 @@
+id = "gitkraken"
+name = "GitKraken"
+cannot = "only offers its own themes"
+order = 99
+
+[detect]
+flatpaks = ["com.axosoft.GitKraken"]

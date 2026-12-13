@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Snapshot the inbox orb (whatever is in /customizations/inbox-orb right now), plus
+# its settings, into a tarball with its own restore.sh. Keeps the newest 5.
+set -euo pipefail
+
+SRC="/customizations/inbox-orb"
+BACKUP_DIR="/customizations/backups"
+ARCHIVE="$BACKUP_DIR/inbox-orb-backup-$(date +%Y-%m-%d_%H-%M-%S).tar.gz"
+SETTINGS="${XDG_CONFIG_HOME:-$HOME/.config}/inbox-orb/settings.json"
+STAGING="$(mktemp -d)"
+trap 'rm -rf "$STAGING"' EXIT
+mkdir -p "$BACKUP_DIR" "$STAGING/inbox-orb"
+
+( cd "$SRC" && tar -cf - --exclude=__pycache__ --exclude='*.pyc' . ) | tar -xf - -C "$STAGING/inbox-orb"
+[ -d /customizations/orbs/common ] && cp -a /customizations/orbs/common "$STAGING/orbs-common"   # shared orb code, so this restores on its own
+[ -f "$SETTINGS" ] && cp "$SETTINGS" "$STAGING/settings.json"
+
+cat << 'RESTORE' > "$STAGING/restore.sh"
+#!/usr/bin/env bash
+# Put the inbox back and run its install.sh, which checks dependencies, sets up
+# autostart and the Meta+F8 shortcut, and starts it. Your inbox settings come back too.
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DEST="/customizations/inbox-orb"
+SETTINGS="${XDG_CONFIG_HOME:-$HOME/.config}/inbox-orb/settings.json"
+
+if [ -d "$DEST" ]; then
+    mkdir -p "$HOME/.cache"
+    SAFETY="$HOME/.cache/inbox-orb-pre-restore-$(date +%Y-%m-%d_%H-%M-%S).tar.gz"
+    tar -czf "$SAFETY" -C "$DEST" --exclude=__pycache__ . 2>/dev/null || true
+    echo "Saved your current inbox files to $SAFETY"
+fi
+
+mkdir -p "$DEST"
+cp -a "$HERE/inbox-orb/." "$DEST/"
+if [ -f "$HERE/settings.json" ] && [ ! -f "$SETTINGS" ]; then
+    mkdir -p "$(dirname "$SETTINGS")"
+    cp "$HERE/settings.json" "$SETTINGS"
+fi
+if [ ! -d /customizations/orbs/common ] && [ -d "$HERE/orbs-common" ]; then
+    mkdir -p /customizations/orbs && cp -a "$HERE/orbs-common" /customizations/orbs/common
+fi
+bash "$DEST/install.sh"
+echo "Inbox restored."
+RESTORE
+chmod +x "$STAGING/restore.sh"
+
+tar -czf "$ARCHIVE" -C "$STAGING" .
+echo "Saved: $ARCHIVE"
+ls -1t "$BACKUP_DIR"/inbox-orb-backup-*.tar.gz 2>/dev/null | tail -n +6 | xargs -r rm -f

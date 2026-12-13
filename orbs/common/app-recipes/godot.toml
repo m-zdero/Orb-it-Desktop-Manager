@@ -1,0 +1,8 @@
+id = "godot"
+name = "Godot"
+cannot = "keeps its editor theme in its own settings"
+order = 99
+
+[detect]
+commands = ["godot"]
+flatpaks = ["org.godotengine.Godot"]

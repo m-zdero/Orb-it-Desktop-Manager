@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Snapshot the workspace orb (whatever is in /customizations/workspace-orb right now)
+# into a tarball with its own restore.sh. Keeps the newest 5.
+set -euo pipefail
+
+SRC="/customizations/workspace-orb"
+BACKUP_DIR="/customizations/backups"
+ARCHIVE="$BACKUP_DIR/workspace-orb-backup-$(date +%Y-%m-%d_%H-%M-%S).tar.gz"
+STAGING="$(mktemp -d)"
+trap 'rm -rf "$STAGING"' EXIT
+mkdir -p "$BACKUP_DIR" "$STAGING/workspace-orb"
+
+( cd "$SRC" && tar -cf - --exclude=__pycache__ --exclude='*.pyc' . ) | tar -xf - -C "$STAGING/workspace-orb"
+[ -d /customizations/orbs/common ] && cp -a /customizations/orbs/common "$STAGING/orbs-common"   # shared orb code, so this restores on its own
+
+cat << 'RESTORE' > "$STAGING/restore.sh"
+#!/usr/bin/env bash
+# Put the orb back and run its install.sh, which checks dependencies, sets up
+# autostart and the Meta+F10 shortcut and its KWin helper, and starts it.
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DEST="/customizations/workspace-orb"
+
+if [ -d "$DEST" ]; then
+    mkdir -p "$HOME/.cache"
+    SAFETY="$HOME/.cache/workspace-orb-pre-restore-$(date +%Y-%m-%d_%H-%M-%S).tar.gz"
+    tar -czf "$SAFETY" -C "$DEST" --exclude=__pycache__ . 2>/dev/null || true
+    echo "Saved your current workspace orb files to $SAFETY"
+fi
+
+mkdir -p "$DEST"
+cp -a "$HERE/workspace-orb/." "$DEST/"
+if [ ! -d /customizations/orbs/common ] && [ -d "$HERE/orbs-common" ]; then
+    mkdir -p /customizations/orbs && cp -a "$HERE/orbs-common" /customizations/orbs/common
+fi
+bash "$DEST/install.sh"
+echo "Workspace orb restored."
+RESTORE
+chmod +x "$STAGING/restore.sh"
+
+tar -czf "$ARCHIVE" -C "$STAGING" .
+echo "Saved: $ARCHIVE"
+ls -1t "$BACKUP_DIR"/workspace-orb-backup-*.tar.gz 2>/dev/null | tail -n +6 | xargs -r rm -f

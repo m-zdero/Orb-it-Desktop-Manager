@@ -1,0 +1,14 @@
+# bat: its terminal-colour theme (ansi), so it follows your terminal; the next time it runs.
+id = "bat"
+name = "bat"
+when = "next"
+order = 51
+
+[detect]
+commands = ["bat", "batcat"]
+
+[[lines]]
+file = "{config}/bat/config"
+match = '^\s*--theme[= ]'
+comment = "# Orb-it: your terminal's colours, so the orbs' style (switch it off in Orb-it to go back)"
+line = '--theme="ansi"'

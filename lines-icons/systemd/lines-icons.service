@@ -1,0 +1,9 @@
+[Unit]
+Description=Generate Lines line icons for newly installed apps
+
+[Service]
+Type=oneshot
+# let installers finish writing their .desktop files first
+ExecStartPre=/bin/sleep 4
+ExecStart=%h/.local/bin/lines-icons-update
+Nice=10

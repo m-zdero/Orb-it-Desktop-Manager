@@ -1,0 +1,193 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+BACKUP_DIR="/customizations/backups"
+TIMESTAMP="$(date +%Y-%m-%d_%H-%M-%S)"
+ARCHIVE="$BACKUP_DIR/mission-control-backup-$TIMESTAMP.tar.gz"
+STAGING="$(mktemp -d)"
+trap 'rm -rf "$STAGING"' EXIT
+
+mkdir -p "$BACKUP_DIR"
+
+ITEMS=(
+    ".local/bin/mission-control"
+    ".local/bin/open-dashboard"
+    ".local/bin/ulauncher-clean"
+    ".local/bin/backup-launcher"
+    ".local/bin/mission_control_math.py"
+    ".local/share/applications"
+    ".local/share/kwin/scripts/hyprkwin/contents/code/rules.js"
+    ".local/share/kwin/scripts/hyprkwin/contents/code/driver.js"
+    ".config/ulauncher"
+    ".config/mission-control"
+    ".config/autostart/ulauncher.desktop"
+    ".config/kwinrulesrc"
+    ".config/kglobalshortcutsrc"
+    ".config/kwinrc"
+    ".config/ghostty"
+)
+
+for rel in "${ITEMS[@]}"; do
+    src="$HOME/$rel"
+    if [ -e "$src" ]; then
+        mkdir -p "$STAGING/$(dirname "$rel")"
+        cp -a "$src" "$STAGING/$rel"
+    fi
+done
+
+mkdir -p "$STAGING/customizations-mission-control"
+for f in /customizations/mission-control/*; do
+    case "$f" in *.pyc) continue ;; esac
+    [ -f "$f" ] && cp -a "$f" "$STAGING/customizations-mission-control/"
+done
+
+cat << 'RESTORE' > "$STAGING/restore.sh"
+#!/usr/bin/env bash
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# ---- dependency check -------------------------------------------------------
+# Each entry: "required|optional" | test | dnf package (or "manual") | what it's for
+#   tests: cmd:NAME, anycmd:"A B C" (any of them on PATH), py:CODE (python3 -c CODE works), path:FILE
+#   package: a dnf package name or a file path (dnf installs whatever provides it)
+# Lists what's missing, offers to install the packages with dnf, and explains
+# anything that has to be installed by hand.
+_dep_ok() {
+    local test="$1" c
+    case "$test" in
+        cmd:*)    command -v "${test#cmd:}" >/dev/null 2>&1 ;;
+        anycmd:*) for c in ${test#anycmd:}; do command -v "$c" >/dev/null 2>&1 && return 0; done; return 1 ;;
+        py:*)     python3 -c "${test#py:}" >/dev/null 2>&1 ;;
+        path:*)   [ -e "${test#path:}" ] ;;
+        *)        return 1 ;;
+    esac
+}
+check_deps() {
+    local d level test pkg desc ok
+    local -a miss_req=() miss_opt=() pkgs=() manual=()
+    for d in "$@"; do
+        IFS='|' read -r level test pkg desc <<<"$d"
+        ok=0
+        _dep_ok "$test" && ok=1
+        [ "$ok" = 1 ] && continue
+        if [ "$level" = required ]; then miss_req+=("$desc"); else miss_opt+=("$desc"); fi
+        if [ "$pkg" = manual ]; then
+            manual+=("$desc")
+        elif [[ " ${pkgs[*]} " != *" $pkg "* ]]; then
+            pkgs+=("$pkg")
+        fi
+    done
+    [ ${#miss_req[@]} -eq 0 ] && [ ${#miss_opt[@]} -eq 0 ] && return 0
+
+    echo
+    if [ ${#miss_req[@]} -gt 0 ]; then
+        echo "Missing (needed):"
+        printf '  - %s\n' "${miss_req[@]}"
+    fi
+    if [ ${#miss_opt[@]} -gt 0 ]; then
+        echo "Missing (optional, some features won't work without them):"
+        printf '  - %s\n' "${miss_opt[@]}"
+    fi
+
+    if [ ${#pkgs[@]} -gt 0 ]; then
+        if ! command -v dnf >/dev/null 2>&1; then
+            echo "Install these with your package manager: ${pkgs[*]}"
+        elif [ -t 0 ]; then
+            read -r -p "Install ${pkgs[*]} with dnf now? [Y/n] " ans
+            if [[ ! "$ans" =~ ^[Nn] ]]; then
+                # skip packages your repos don't have instead of failing the whole install
+                sudo dnf install -y --skip-unavailable "${pkgs[@]}" 2>/dev/null \
+                    || sudo dnf install -y --skip-broken "${pkgs[@]}" \
+                    || echo "dnf could not install everything; see the messages above."
+            fi
+        else
+            echo "To install them: sudo dnf install ${pkgs[*]}"
+        fi
+    fi
+    if [ ${#manual[@]} -gt 0 ]; then
+        echo "Install these by hand:"
+        printf '  - %s\n' "${manual[@]}"
+    fi
+
+    # re-check what's needed after the install attempt
+    local -a still=()
+    for d in "$@"; do
+        IFS='|' read -r level test pkg desc <<<"$d"
+        [ "$level" = required ] || continue
+        ok=0
+        _dep_ok "$test" && ok=1
+        [ "$ok" = 1 ] || still+=("$desc")
+    done
+    if [ ${#still[@]} -gt 0 ]; then
+        echo
+        echo "Still missing something this needs:"
+        printf '  - %s\n' "${still[@]}"
+        if [ -t 0 ]; then
+            read -r -p "Continue anyway? [y/N] " ans
+            [[ "$ans" =~ ^[Yy] ]] || exit 1
+        else
+            exit 1
+        fi
+    fi
+    echo
+}
+# -----------------------------------------------------------------------------
+
+check_deps \
+    'required|cmd:python3|python3|Python 3' \
+    'required|cmd:ulauncher|ulauncher|Ulauncher (the Mission Control window)' \
+    'required|py:import gi; gi.require_version("Gtk", "3.0"); from gi.repository import Gtk|gtk3|GTK 3 for Python' \
+    'optional|cmd:ghostty|ghostty|Ghostty (runs “$” commands; Konsole is used if it is missing)' \
+    'optional|cmd:wl-copy|wl-clipboard|wl-copy (copies calculator answers)' \
+    'optional|cmd:notify-send|libnotify|notify-send (Mission Control notifications)' \
+    'optional|anycmd:kstart kioclient|/usr/bin/kioclient|kioclient (opens apps the way the app menu does)' \
+    'optional|anycmd:qdbus-qt6 qdbus6 qdbus|/usr/bin/qdbus-qt6|qdbus-qt6 (log out / restart / shut down, clipboard, app dashboard)' \
+    'optional|cmd:rg|ripgrep|ripgrep (faster search inside files)' \
+    "optional|path:$HOME/.local/bin/zen-twilight|manual|Zen Twilight (web searches; your default browser is used without it): download from zen-browser.app and link it to ~/.local/bin/zen-twilight"
+
+# Keep a copy of everything this restore is about to overwrite.
+SAFETY="$HOME/.cache/mission-control-pre-restore-$(date +%Y-%m-%d_%H-%M-%S).tar.gz"
+( cd "$SCRIPT_DIR" && find .local .config \( -type f -o -type l \) 2>/dev/null || true ) | while read -r rel; do
+    if [ -e "$HOME/$rel" ]; then printf '%s\n' "$rel"; fi
+done > "$SCRIPT_DIR/.overwrite-list"
+if [ -s "$SCRIPT_DIR/.overwrite-list" ]; then
+    mkdir -p "$HOME/.cache"
+    tar -czf "$SAFETY" -C "$HOME" -T "$SCRIPT_DIR/.overwrite-list" 2>/dev/null || true
+    echo "Saved your current versions of the restored files to: $SAFETY"
+fi
+
+mkdir -p "$HOME/.local" "$HOME/.config"
+if [ -d "$SCRIPT_DIR/.local" ]; then cp -a "$SCRIPT_DIR/.local/." "$HOME/.local/"; fi
+if [ -d "$SCRIPT_DIR/.config" ]; then cp -a "$SCRIPT_DIR/.config/." "$HOME/.config/"; fi
+
+if [ -d "$SCRIPT_DIR/customizations-mission-control" ]; then
+    mkdir -p /customizations/mission-control
+    cp -a "$SCRIPT_DIR/customizations-mission-control/." /customizations/mission-control/
+    chmod +x /customizations/mission-control/*
+    ln -sf /customizations/mission-control/mission-control "$HOME/.local/bin/mission-control"
+    ln -sf /customizations/mission-control/ulauncher-clean "$HOME/.local/bin/ulauncher-clean"
+    ln -sf /customizations/mission-control/open-dashboard "$HOME/.local/bin/open-dashboard"
+    ln -sf /customizations/mission-control/backup-launcher "$HOME/.local/bin/backup-launcher"
+    ln -sf /customizations/mission-control/mission_control_math.py "$HOME/.local/bin/mission_control_math.py"
+fi
+for b in mission-control open-dashboard ulauncher-clean backup-launcher; do
+    if [ -e "$HOME/.local/bin/$b" ]; then chmod +x "$HOME/.local/bin/$b"; fi
+done
+QDBUS=$(command -v qdbus-qt6 || command -v qdbus6 || command -v qdbus || true)
+[ -n "$QDBUS" ] && "$QDBUS" org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
+
+pkill -TERM -f "ulauncher.main" >/dev/null 2>&1 || true
+pkill -TERM -f "/usr/bin/ulauncher" >/dev/null 2>&1 || true
+sleep 1
+[ -x "$HOME/.local/bin/ulauncher-clean" ] && nohup "$HOME/.local/bin/ulauncher-clean" --hide-window >/dev/null 2>&1 &
+
+echo "Restore complete! Ulauncher restarted and KWin reconfigured."
+RESTORE
+chmod +x "$STAGING/restore.sh"
+
+tar -czf "$ARCHIVE" -C "$STAGING" .
+echo "Saved updated backup to: $ARCHIVE"
+
+# Keep only the 5 most recent backups
+ls -1t "$BACKUP_DIR"/mission-control-backup-*.tar.gz 2>/dev/null | tail -n +6 | xargs -r rm -f
+echo "Pruned old backups (keeping latest 5 in $BACKUP_DIR)."

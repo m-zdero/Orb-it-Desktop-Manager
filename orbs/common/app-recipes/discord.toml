@@ -1,0 +1,8 @@
+id = "discord"
+name = "Discord"
+cannot = "needs a client mod such as Vencord for themes"
+order = 99
+
+[detect]
+paths = ["{config}/discord"]
+flatpaks = ["com.discordapp.Discord"]

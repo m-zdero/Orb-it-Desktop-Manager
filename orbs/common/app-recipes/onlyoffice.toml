@@ -1,0 +1,7 @@
+id = "onlyoffice"
+name = "ONLYOFFICE"
+cannot = "only its own themes"
+order = 99
+
+[detect]
+flatpaks = ["org.onlyoffice.desktopeditors"]

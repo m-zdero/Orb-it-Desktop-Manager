@@ -1,0 +1,70 @@
+# Zen: a stylesheet in each profile (the downloaded build, Twilight too, and the Flatpak); it shows when Zen
+# restarts. Colour names after Stylix's Zen module (MIT).
+id = "zen"
+name = "Zen"
+when = "restart"
+order = 40
+each = "profile"
+
+[detect]
+commands = ["zen", "zen-browser", "zen-twilight"]
+flatpaks = ["app.zen_browser.zen", "io.github.zen_browser.zen"]
+
+[targets]
+profiles_ini = ["{config}/zen", "{home}/.zen", "{data}/zen", "{home}/.var/app/*zen*/.zen", "{home}/.var/app/*zen*/config/zen"]
+
+# Zen quits cleanly when asked (it keeps its session), so the restart offer can include it
+[restart]
+flatpaks = ["app.zen_browser.zen", "io.github.zen_browser.zen"]
+processes = ["zen", "zen-bin"]
+
+[[files]]
+path = "{target}/chrome/orbit-style.css"
+template = '''
+/* Orb-it: the orbs' style for Zen (written by Orb-it). Colour names after Stylix's Zen module (MIT). */
+:root {
+  --zen-primary-color: {{accent}} !important;
+  --zen-colors-primary: {{sel}} !important;
+  --zen-colors-secondary: {{sel}} !important;
+  --zen-colors-tertiary: {{panel}} !important;
+  --zen-colors-border: {{border}} !important;
+  --toolbarbutton-icon-fill: {{fg}} !important;
+  --lwt-text-color: {{fg}} !important;
+  --toolbar-field-color: {{fg}} !important;
+  --tab-selected-textcolor: {{fg}} !important;
+  --toolbar-field-focus-color: {{fg}} !important;
+  --toolbar-color: {{fg}} !important;
+  --arrowpanel-color: {{fg}} !important;
+  --arrowpanel-background: {{panel}} !important;
+  --sidebar-text-color: {{fg}} !important;
+  --lwt-sidebar-text-color: {{fg}} !important;
+  --lwt-sidebar-background-color: {{bg}} !important;
+  --toolbar-bgcolor: {{panel}} !important;
+  --newtab-background-color: {{bg}} !important;
+  --newtab-text-primary-color: {{fg}} !important;
+  --zen-themed-toolbar-bg: {{bg}} !important;
+  --zen-themed-toolbar-bg-transparent: {{bg}} !important;
+  --zen-main-browser-background: {{bg}} !important;
+  --toolbox-bgcolor-inactive: {{panel}} !important;
+}
+zen-workspace { --toolbox-textcolor: {{fg}} !important; }
+#zen-browser-background, #zen-toolbar-background {
+  --zen-main-browser-background: {{bg}} !important;
+  --zen-main-browser-background-toolbar: {{bg}} !important;
+}
+.urlbar-background { background-color: {{sel}} !important; }
+.urlbarView-url { color: {{accent}} !important; }
+#urlbar-input::selection { background-color: {{accent}} !important; color: {{on_accent}} !important; }
+#sidebar-box, .sidebar-placesTree, #commonDialog { background-color: {{bg}} !important; }
+'''
+
+# an @import has to come first in userChrome.css
+[[lines]]
+file = "{target}/chrome/userChrome.css"
+where = "start"
+line = "@import \"orbit-style.css\"; /* Orb-it: the orbs' style */"
+
+# Zen reads userChrome.css only with this on
+[[lines]]
+file = "{target}/user.js"
+line = 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true); // Orb-it'

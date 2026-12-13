@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Snapshot the orbs command (whatever is in /customizations/orbs right now) into a tarball
+# with its own restore.sh. Keeps the newest 5. The history itself (/customizations/.git) isn't
+# in it: that stays on this computer.
+set -euo pipefail
+
+SRC="/customizations/orbs"
+BACKUP_DIR="/customizations/backups"
+ARCHIVE="$BACKUP_DIR/orbs-backup-$(date +%Y-%m-%d_%H-%M-%S).tar.gz"
+STAGING="$(mktemp -d)"
+trap 'rm -rf "$STAGING"' EXIT
+mkdir -p "$BACKUP_DIR" "$STAGING/orbs"
+( cd "$SRC" && tar -cf - --exclude=__pycache__ --exclude='*.pyc' . ) | tar -xf - -C "$STAGING/orbs"
+[ -f /customizations/.gitignore ] && cp /customizations/.gitignore "$STAGING/gitignore"
+
+cat << 'RESTORE' > "$STAGING/restore.sh"
+#!/usr/bin/env bash
+# Put the orbs command back and run its install.sh (adds the `orbs` command, offers to set up
+# the history of /customizations, and adds itself to backup-all).
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DEST="/customizations/orbs"
+mkdir -p "$DEST"
+cp -a "$HERE/orbs/." "$DEST/"
+[ -f "$HERE/gitignore" ] && [ ! -f /customizations/.gitignore ] && cp "$HERE/gitignore" /customizations/.gitignore
+bash "$DEST/install.sh"
+echo "Orbs command restored."
+RESTORE
+chmod +x "$STAGING/restore.sh"
+
+tar -czf "$ARCHIVE" -C "$STAGING" .
+echo "Saved: $ARCHIVE"
+ls -1t "$BACKUP_DIR"/orbs-backup-*.tar.gz 2>/dev/null | tail -n +6 | xargs -r rm -f

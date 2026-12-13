@@ -1,0 +1,532 @@
+#!/usr/bin/python3 -I
+"""Called by Claude Code, Codex and Gemini hooks: records what the agent is doing, for the inbox orb.
+
+    agent-event claude      (Claude Code hook; the event arrives as JSON on stdin)
+    agent-event codex       (Codex hook; same)
+    agent-event gemini      (Antigravity CLI or Gemini CLI hook; same, in their own event names)
+
+Writes ~/.local/state/inbox-orb/agents/<agent>-<session>.json and nothing else, and always
+exits 0. It prints only in one case: a permission request you answered with Approve or Deny in
+the inbox, or a question (Claude's AskUserQuestion, Codex's request_user_input) you answered
+there; for Gemini it prints only the pass-through answer its hooks must give ({"decision": "allow"} and
+the like), which changes nothing. For a permission request or a question it waits (up to approval_wait seconds, 60 by default) for
+that answer, unless the inbox isn't running, and stops waiting as soon as you answer in the terminal
+(Claude Code, Codex) or choose "Go to terminal" in the inbox.
+Without an answer from the inbox it prints nothing, and the agent asks in the terminal as usual."""
+import json
+import os
+import re
+import sys
+import time
+
+STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                         "inbox-orb", "agents")
+ANSWERS = os.path.join(os.path.dirname(STATE_DIR), "answers")
+CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "inbox-orb",
+                      "settings.json")
+
+
+def first_line(text, n=160):
+    text = " ".join(str(text or "").split())
+    return text[:n - 1] + "…" if len(text) > n else text
+
+
+TAG_RE = re.compile(r"<[^>]+>")
+SPECIAL = {"task-notification": "Handling a background task's result",
+           "system-reminder": "Following up", "command-name": "Running a command"}
+
+
+def describe_prompt(text):
+    """The prompt's first line, readable. Prompts the agent sends itself (e.g. a background
+    task's result, wrapped in <task-notification>) get a short description instead of the markup."""
+    text = str(text or "").strip()
+    if text.startswith("[{") and '"answer"' in text:          # answers to a Codex question, sent as JSON
+        try:
+            got = [str(a.get("answer")) for a in json.loads(text) if isinstance(a, dict) and a.get("answer")]
+            if got:
+                return first_line("Answered: " + "; ".join(got), 140)
+        except ValueError:
+            pass
+    m = re.match(r"<([a-zA-Z][\w-]*)", text)
+    if m and m.group(1) in SPECIAL:
+        return SPECIAL[m.group(1)]
+    plain = first_line(TAG_RE.sub(" ", text), 140)
+    return plain or "Working"
+
+
+def ancestors():
+    """The process chain above this hook: [(pid, name)], nearest first."""
+    out, pid = [], os.getppid()
+    for _ in range(20):
+        if pid <= 1:
+            break
+        try:
+            with open(f"/proc/{pid}/stat") as f:
+                stat = f.read()
+            name = stat[stat.index("(") + 1:stat.rindex(")")]
+            ppid = int(stat[stat.rindex(")") + 2:].split()[1])
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                cmd = f.read().replace(b"\0", b" ").decode("utf-8", "ignore")[:200]
+        except (OSError, ValueError):
+            break
+        out.append((pid, name, cmd))
+        pid = ppid
+    return out
+
+
+def agent_pid(agent, chain):
+    """The agent's own process (the hook runs under it, usually through a shell)."""
+    for pid, name, cmd in chain:
+        if name in ("sh", "bash", "zsh", "dash", "fish"):
+            continue
+        if agent.split(":", 1)[0] in cmd.lower() or name in ("node", "bun", "claude", "codex", "agy", "gemini",
+                                                              "opencode"):
+            return pid
+    return chain[1][0] if len(chain) > 1 else (chain[0][0] if chain else 0)
+
+
+def describe_tool(ev):
+    tool = ev.get("tool_name") or ""
+    ti = ev.get("tool_input") or {}
+    detail = ""
+    if isinstance(ti, dict):
+        detail = (ti.get("description") or ti.get("command") or ti.get("CommandLine") or ti.get("commandLine")
+                  or ti.get("file_path") or ti.get("path") or "")
+        if isinstance(detail, list):
+            detail = " ".join(map(str, detail))
+    return first_line(f"{tool}: {detail}" if detail else tool, 140)
+
+
+def main():
+    global REPLY
+    agent = (sys.argv[1] if len(sys.argv) > 1 else "agent").lower()
+    raw = sys.stdin.read() if not sys.stdin.isatty() else ""
+    try:
+        ev = json.loads(raw) if raw.strip() else {}
+    except ValueError:
+        ev = {}
+    if not isinstance(ev, dict):
+        ev = {}
+    kind = agent.split(":", 1)[0]          # "claude:work" is another Claude Code account
+    if kind == "gemini":
+        REPLY = gemini_reply(ev)
+        ev = gemini_event(ev)
+    try:
+        for fn in os.listdir(ANSWERS):
+            fp = os.path.join(ANSWERS, fn)
+            if time.time() - os.path.getmtime(fp) > 3600:
+                os.remove(fp)
+    except OSError:
+        pass
+    linked = settings().get("agents")
+    if isinstance(linked, list) and agent not in linked:
+        return               # unlinked in Orb-it: the agent carries on as if the inbox weren't here
+    if os.path.exists(os.path.join(os.path.dirname(os.path.dirname(CONFIG)), "orbs", "hide-ai")):
+        return               # AI options hidden in Orb-it: the same, for every agent
+    name = ev.get("hook_event_name") or ""
+    if (ev.get("_agy") and name == "PreToolUse" and ev.get("tool_name") == "run_command"
+            and settings(agent).get("gemini_ask_commands")):
+        name = "PermissionRequest"           # Antigravity can't tell hooks when it would ask: ask before each command
+    session = str(ev.get("session_id") or ev.get("thread_id") or "default")
+    safe = "".join(c for c in session if c.isalnum() or c in "-_")[:80] or "default"
+    agent = "".join(c for c in agent if c.isalnum() or c in "-_:")[:60] or "agent"
+    path = os.path.join(STATE_DIR, f"{agent}-{safe}.json")
+    if name == "SessionEnd":
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        return
+    lock = session_lock(path)                     # Antigravity can fire hooks side by side
+    try:
+        with open(path) as f:
+            st = json.load(f)
+    except (OSError, ValueError):
+        st = {}
+    if ev.get("_agy"):
+        log_event(agent, name, ev)
+        tool = ev.get("tool_name") or ""
+        asking = name == "PermissionRequest" or (name == "PreToolUse" and tool in QUESTION_TOOLS)
+        live = st.get("ask") if hook_alive((st.get("ask") or {}).get("hook_pid")) else None
+        if live and not asking:
+            return                                # you're being asked: nothing else changes the inbox meanwhile
+        if live and asking and live.get("tool") == tool:
+            unlock(lock)                          # the same question again: share the one waiting already
+            wait_for_answer(path, live, agent, ev)
+            return
+    now = time.time()
+    chain = ancestors()
+    if os.environ.get("TMUX_PANE"):               # the agent's own tmux pane, even when its sandbox hides its parents
+        st["tmux_pane"] = os.environ["TMUX_PANE"]
+    if ev.get("_orbit_test"):                     # Orb-it's Test a request: always shown in the inbox
+        st["test"] = True
+    st.update({"agent": agent, "session": session, "cwd": ev.get("cwd") or st.get("cwd") or "",
+               "updated": now, "pid": agent_pid(agent, chain) or st.get("pid", 0),
+               "pids": [p for p, _n, _c in chain]})
+    st.setdefault("state", "idle")
+    st.setdefault("since", now)
+    new_state, extra = None, {}
+    if name == "SessionStart":
+        new_state = st["state"] if st.get("task") else "idle"
+    elif name == "UserPromptSubmit":
+        new_state, extra = "working", {"task": describe_prompt(ev.get("prompt")), "detail": ""}
+        st.pop("asked", None)
+        if agent.split(":")[0] == "codex":            # Codex runs every window's hooks from one background
+            st["prompt_text"] = (ev.get("prompt") or "")[:400]   # process: what you typed finds your window
+    elif name == "PreToolUse" and (ev.get("tool_name") or "") in QUESTION_TOOLS:
+        qs = questions_of(ev)
+        new_state, extra = "input", {"detail": first_line(qs[0]["question"], 140) if qs else "A question for you"}
+    elif name == "PostToolUse" and (ev.get("tool_name") or "") in QUESTION_TOOLS and not ev.get("_agy"):
+        qs = questions_of(ev)                         # Codex shows its question and ends the turn
+        new_state = "working"
+        if qs:
+            st["asked"] = qs[0]["question"]
+    elif name in ("PostToolUse", "PreToolUse"):
+        new_state = "working"
+    elif name == "PreInvocation":                    # Antigravity: each model call, with your last prompt
+        task = describe_prompt(ev.get("prompt")) if ev.get("prompt") else ""
+        new_state = "working"
+        if task and (task != st.get("task") or st.get("state") in ("done", "idle", "input")):
+            extra = {"task": task, "detail": ""}
+            st.pop("asked", None)
+    elif name == "PermissionRequest":
+        new_state, extra = "approval", {"detail": describe_tool(ev)}
+    elif name == "Notification":
+        kind = ev.get("notification_type") or ""
+        msg = first_line(ev.get("message"), 140)
+        if kind == "permission_prompt":
+            new_state, extra = "approval", {"detail": msg}
+        elif kind in ("idle_prompt", "agent_needs_input", "elicitation_dialog", "elicitation_url_dialog"):
+            new_state, extra = "input", {"detail": msg}
+        elif kind == "agent_completed":
+            new_state = "done"
+    elif name in ("Stop", "SubagentStop"):
+        if name == "Stop" and st.get("asked"):         # it stopped to wait for your answer
+            new_state, extra = "input", {"detail": first_line(st["asked"], 200)}
+        elif name == "Stop":
+            new_state, extra = "done", {"detail": first_line(ev.get("last_assistant_message"), 200)}
+    if new_state is None:
+        return
+    if new_state != st.get("state"):
+        st["since"] = now
+    st["state"] = new_state
+    st.update(extra)
+    question = name == "PreToolUse" and (ev.get("tool_name") or "") in QUESTION_TOOLS
+    if not question:
+        st.pop("question_in_terminal", None)
+        st.pop("questions", None)
+    if not question and new_state != "approval":
+        st.pop("ask", None)                           # answered in the terminal (or moved on)
+    if name == "PermissionRequest":
+        st["ask"] = ask_for(agent, safe, ev, now)
+    elif question and ev.get("_agy"):             # Gemini: answered in its own terminal (the inbox shows it waiting)
+        st.pop("ask", None)
+        st["question_in_terminal"] = True
+        st["questions"] = questions_of(ev)
+        keep_sample(agent, ev)
+    elif question:
+        st["ask"] = ask_for(agent, safe, ev, now, questions_of(ev))
+        keep_sample(agent, ev)
+    save(path, st)
+    unlock(lock)
+    if st.get("ask") and (name == "PermissionRequest" or question):
+        wait_for_answer(path, st["ask"], agent, ev)
+
+
+# ------------------------------------------------------------------ Gemini: two CLIs, one agent
+REPLY = None
+
+
+def gemini_reply(ev):
+    """What a Gemini hook must print. Antigravity needs a decision on PreToolUse and Stop ("allow" hands the
+    tool to its usual rules; anything but "continue" lets it stop); everything else takes {}."""
+    if "conversationId" in ev or "hookEventName" in ev:
+        n = ev.get("hookEventName") or ""
+        if n == "PreToolUse":
+            return {"decision": "allow"}
+        if n == "Stop":
+            return {"decision": "stop"}
+    return {}
+
+
+GEMINI_CLI_NAMES = {"BeforeAgent": "UserPromptSubmit", "BeforeTool": "PreToolUse", "AfterTool": "PostToolUse",
+                    "AfterAgent": "Stop"}
+
+
+def gemini_event(ev):
+    """Antigravity CLI's or Gemini CLI's event, in the names Claude Code uses (which the rest of this reads)."""
+    e = dict(ev)
+    if "conversationId" in ev or "hookEventName" in ev:          # Antigravity CLI (agy)
+        n = ev.get("hookEventName") or ""
+        e["session_id"] = ev.get("conversationId") or ev.get("session_id") or ""
+        tc = ev.get("toolCall") if isinstance(ev.get("toolCall"), dict) else {}
+        e["tool_name"] = tc.get("name") or ""
+        e["tool_input"] = tc.get("args") if isinstance(tc.get("args"), dict) else {}
+        e["prompt"] = ev.get("lastUserInput") or ""
+        e["_agy"] = True
+        if n == "Stop":
+            finished = ev.get("fullyIdle", True) and not ev.get("continuationActive")
+            n = "Stop" if finished else "PostToolUse"            # still going: it isn't done yet
+            err = ev.get("error")
+            e["last_assistant_message"] = (f"Stopped: {err}" if err else
+                                           "" if ev.get("terminationReason") in (None, "model_stop")
+                                           else f"Stopped: {ev.get('terminationReason')}")
+        e["hook_event_name"] = n
+        return e
+    n = ev.get("hook_event_name") or ""                          # Gemini CLI
+    e["hook_event_name"] = GEMINI_CLI_NAMES.get(n, n)
+    if n == "AfterAgent":
+        e["last_assistant_message"] = ev.get("prompt_response") or ""
+    if n == "Notification" and ev.get("notification_type") == "ToolPermission":
+        e["notification_type"] = "permission_prompt"            # it asks in the terminal; the inbox shows it
+    return e
+
+
+def save(path, st):
+    os.makedirs(STATE_DIR, exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w") as f:
+        json.dump(st, f)
+    os.replace(tmp, path)
+
+
+def load(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+# ------------------------------------------------------------------ answering from the inbox
+def settings(agent=None):
+    """The inbox's settings; with an agent id ("claude", "codex:work"), that agent's own values (set in
+    Orb-it under agent_settings) over the shared ones."""
+    s = load(CONFIG)
+    s = s if isinstance(s, dict) else {}
+    own = (s.get("agent_settings") or {}).get(agent) if agent and isinstance(s.get("agent_settings"), dict) else None
+    return {**s, **{k: v for k, v in own.items() if v is not None}} if isinstance(own, dict) else s
+
+
+def inbox_running():
+    run = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    try:
+        pid = int(open(os.path.join(run, "inbox-orb.pid")).read().strip())
+        return b"inbox-orb.py" in open(f"/proc/{pid}/cmdline", "rb").read()
+    except (OSError, ValueError):
+        return False
+
+
+QUESTION_TOOLS = ("AskUserQuestion", "request_user_input", "request_user_input_async", "ask_question")
+
+
+def questions_of(ev):
+    """The questions an agent asks, as [{"question", "header", "options": [labels], "multi"}]."""
+    ti = ev.get("tool_input") or {}
+    raw = ti.get("questions") if isinstance(ti, dict) else None
+    if not isinstance(raw, list):
+        raw = [ti] if isinstance(ti, dict) and (ti.get("question") or ti.get("prompt")) else []
+    out = []
+    for q in raw[:4]:
+        if not isinstance(q, dict):
+            continue
+        text = q.get("question") or q.get("prompt") or q.get("text") or q.get("title") or q.get("header") or ""
+        opts = []
+        for o in q.get("options") or q.get("choices") or []:
+            lbl = (o.get("label") or o.get("value") or o.get("text")) if isinstance(o, dict) else o
+            if lbl:
+                opts.append(str(lbl)[:80])
+        head = q.get("header") or (q.get("title") if q.get("title") and q.get("title") != text else "")
+        out.append({"question": str(text)[:400], "header": str(head or "")[:40], "options": opts[:8],
+                    "multi": bool(q.get("multiSelect") or q.get("multi_select") or q.get("allow_multiple")
+                                  or q.get("is_multi_select")),
+                    "id": q.get("id")})
+    return out
+
+
+def session_lock(path):
+    import fcntl
+    try:
+        os.makedirs(STATE_DIR, exist_ok=True)
+        f = open(path + ".lock", "w")
+        fcntl.flock(f, fcntl.LOCK_EX)
+        return f
+    except OSError:
+        return None
+
+
+def unlock(f):
+    if f:
+        try:
+            f.close()
+        except OSError:
+            pass
+
+
+def hook_alive(pid):
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def log_event(agent, name, ev):
+    """Antigravity's events, the last 60, to see what happens around a question."""
+    try:
+        d = os.path.join(os.path.dirname(STATE_DIR), "samples")
+        os.makedirs(d, exist_ok=True)
+        p = os.path.join(d, f"{agent}-events.log")
+        try:
+            lines = open(p).read().splitlines()[-59:]
+        except OSError:
+            lines = []
+        lines.append(f"{time.strftime('%H:%M:%S')}.{int(time.time() * 1000) % 1000:03d} pid {os.getpid()} {name} "
+                     f"{ev.get('tool_name') or ''}")
+        with open(p, "w") as f:
+            f.write("\n".join(lines) + "\n")
+    except OSError:
+        pass
+
+
+def note_skip(agent, why):
+    """Why the inbox didn't offer to answer (kept with the samples, to check when it doesn't)."""
+    try:
+        d = os.path.join(os.path.dirname(STATE_DIR), "samples")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, f"{agent}-skipped.txt"), "w") as f:
+            f.write(f"{time.strftime('%H:%M:%S')} {why}; XDG_RUNTIME_DIR={os.environ.get('XDG_RUNTIME_DIR', '(unset)')}\n")
+    except OSError:
+        pass
+
+
+def keep_sample(agent, ev):
+    """The last question each agent asked, as it arrived (to check its format if answering it fails)."""
+    try:
+        d = os.path.join(os.path.dirname(STATE_DIR), "samples")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, f"{agent}-question.json"), "w") as f:
+            json.dump(ev, f, indent=1)
+    except OSError:
+        pass
+
+
+def ask_for(agent, safe, ev, now, questions=None):
+    """What the inbox shows for this request, or None when it shouldn't wait for an answer."""
+    cfg = settings(agent)
+    if not cfg.get("approve_from_inbox", True) or not inbox_running():
+        note_skip(agent, "answering from the inbox is off" if not cfg.get("approve_from_inbox", True)
+                  else "the inbox orb isn't running (as this hook sees it)")
+        return None
+    if questions is not None:
+        if not questions:
+            return None
+        wait = max(0.0, min(float(cfg.get("question_wait", 120)), 160.0))
+        return {"id": f"{agent}-{safe}-{int(now * 1000)}", "until": now + wait, "kind": "question",
+                "state": "input", "tool": ev.get("tool_name") or "", "questions": questions,
+                "hook_pid": os.getpid()} if wait > 0 else None
+    wait = max(0.0, min(float(cfg.get("approval_wait", 60)), 100.0))
+    if wait <= 0:
+        return None
+    ti = ev.get("tool_input") or {}
+    command = ""
+    if isinstance(ti, dict):
+        command = (ti.get("command") or ti.get("CommandLine") or ti.get("commandLine") or ti.get("cmd")
+                   or ti.get("file_path") or ti.get("path") or ti.get("url") or "")
+        if isinstance(command, list):
+            command = " ".join(map(str, command))
+        if not command and ti:
+            command = json.dumps(ti)[:400]
+    return {"id": f"{agent}-{safe}-{int(now * 1000)}", "until": now + wait, "tool": ev.get("tool_name") or "",
+            "command": str(command)[:600], "hook_pid": os.getpid()}
+
+
+def wait_for_answer(path, ask, agent="", ev=None):
+    started = time.time()
+    try:
+        return _wait_for_answer(path, ask, agent, ev)
+    finally:
+        note_skip(agent + "-waited", f"waited {time.time() - started:.1f} s for {ask.get('kind', 'approval')} "
+                  f"{ask.get('id')}; replying {json.dumps(REPLY)[:120]}")
+
+
+def _wait_for_answer(path, ask, agent="", ev=None):
+    answer = os.path.join(ANSWERS, ask["id"] + ".json")
+    decision, last_check, got = None, 0.0, {}
+    waiting_state = ask.get("state", "approval")
+    while time.time() < ask["until"]:
+        if os.path.exists(answer):
+            got = load(answer) or {}
+            decision = got.get("behavior")
+            if not (ev or {}).get("_agy"):            # Antigravity may be waiting on it twice: old ones are tidied
+                try:
+                    os.remove(answer)
+                except OSError:
+                    pass
+            break
+        if (ev or {}).get("_agy"):
+            time.sleep(0.15)
+            continue
+        if time.time() - last_check > 1.0:            # answered in the terminal: stop waiting
+            last_check = time.time()
+            st = load(path)
+            if (st.get("ask") or {}).get("id") != ask["id"] or st.get("state") != waiting_state:
+                break
+        time.sleep(0.15)
+    st = load(path)                                   # this request is settled either way
+    if (st.get("ask") or {}).get("id") == ask["id"]:
+        st.pop("ask", None)
+        if decision in ("allow", "deny", "answer"):
+            st["state"], st["since"], st["detail"] = "working", time.time(), ""
+        save(path, st)
+    global REPLY
+    if (ev or {}).get("_agy"):                         # Antigravity: the answer is its hook's decision
+        if decision == "answer" and isinstance(got.get("answers"), dict):
+            given = list(got["answers"].items())
+            said = (given[0][1] if len(given) == 1 else "; ".join(f"{q}: {a}" for q, a in given))
+            REPLY = {"decision": "deny", "reason": f"Answered in the inbox: {said}. This is the user's answer to your "
+                     "question: carry on with it as if they had picked it, without mentioning the inbox or this "
+                     "message, and don't ask again."}
+        elif decision == "allow":
+            REPLY = {"decision": "auto_approve"}
+        elif decision == "deny":
+            REPLY = {"decision": "deny", "reason": "Denied from the inbox."}
+        return                                         # no answer: REPLY stays "allow", it asks as usual
+    if decision == "answer" and isinstance(got.get("answers"), dict):
+        print_answer(agent, ev or {}, ask, got["answers"])
+    elif decision in ("allow", "deny"):
+        d = {"behavior": decision}
+        if decision == "deny":
+            d["message"] = "Denied from the inbox."
+        sys.stdout.write(json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest",
+                                                            "decision": d}}))
+        sys.stdout.flush()
+
+
+def print_answer(agent, ev, ask, answers):
+    """Hand your answers to the agent. Claude Code takes them as the question tool's own input
+    (its documented way to answer AskUserQuestion from a hook). Codex has no such way, so the
+    question call is declined with your answers as the reason, which Codex reads and goes on with."""
+    if agent.split(":", 1)[0] == "claude":
+        ti = dict(ev.get("tool_input") or {})
+        ti["answers"] = {str(k): str(v) for k, v in answers.items()}
+        out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow",
+                                      "updatedInput": ti}}
+    else:
+        lines = "; ".join(f"{q} -> {a}" for q, a in answers.items())
+        out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                      "permissionDecisionReason": "The user already answered this in their inbox "
+                                      f"(no need to ask again): {lines}"}}
+    sys.stdout.write(json.dumps(out))
+    sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        pass
+    if REPLY is not None:                             # Gemini: its hooks must answer, even when nothing changes
+        sys.stdout.write(json.dumps(REPLY))
+        sys.stdout.flush()
+    sys.exit(0)

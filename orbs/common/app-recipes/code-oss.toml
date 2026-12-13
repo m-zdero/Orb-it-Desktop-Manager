@@ -1,0 +1,44 @@
+# Code - OSS: colours in its settings (workbench.colorCustomizations) over its own light or dark theme; live.
+id = "code-oss"
+name = "Code - OSS"
+when = "live"
+order = 23
+
+[detect]
+commands = ["code-oss"]
+
+[vars]
+settings = "{config}/Code - OSS/User/settings.json"
+
+[[jsonc]]
+file = "{settings}"
+key = "workbench.colorCustomizations"
+value = '''
+{
+    "editor.background": "{{bg}}", "editor.foreground": "{{fg}}", "editorCursor.foreground": "{{accent}}",
+    "editor.selectionBackground": "{{selection}}", "editor.lineHighlightBackground": "{{line_hl}}",
+    "editorLineNumber.foreground": "{{muted}}", "editorLineNumber.activeForeground": "{{fg}}",
+    "sideBar.background": "{{panel}}", "sideBar.foreground": "{{fg}}", "activityBar.background": "{{panel}}",
+    "activityBar.foreground": "{{accent}}", "activityBarBadge.background": "{{accent}}",
+    "activityBarBadge.foreground": "{{on_accent}}", "titleBar.activeBackground": "{{panel}}",
+    "titleBar.activeForeground": "{{fg}}", "titleBar.inactiveBackground": "{{bg}}",
+    "statusBar.background": "{{panel}}", "statusBar.foreground": "{{fg}}", "panel.background": "{{bg}}",
+    "editorGroupHeader.tabsBackground": "{{panel}}", "tab.activeBackground": "{{bg}}",
+    "tab.inactiveBackground": "{{panel}}", "tab.activeBorderTop": "{{accent}}", "focusBorder": "{{accent}}",
+    "button.background": "{{accent}}", "button.foreground": "{{on_accent}}",
+    "list.activeSelectionBackground": "{{sel}}", "list.hoverBackground": "{{hover}}",
+    "input.background": "{{bg}}", "dropdown.background": "{{panel}}", "textLink.foreground": "{{accent}}",
+    "terminal.background": "{{bg}}", "terminal.foreground": "{{fg}}", "terminalCursor.foreground": "{{accent}}",
+    "terminal.ansiBlack": "{{ansi0}}", "terminal.ansiRed": "{{ansi1}}", "terminal.ansiGreen": "{{ansi2}}",
+    "terminal.ansiYellow": "{{ansi3}}", "terminal.ansiBlue": "{{ansi4}}", "terminal.ansiMagenta": "{{ansi5}}",
+    "terminal.ansiCyan": "{{ansi6}}", "terminal.ansiWhite": "{{ansi7}}",
+    "terminal.ansiBrightBlack": "{{ansi8}}", "terminal.ansiBrightRed": "{{ansi9}}",
+    "terminal.ansiBrightGreen": "{{ansi10}}", "terminal.ansiBrightYellow": "{{ansi11}}",
+    "terminal.ansiBrightBlue": "{{ansi12}}", "terminal.ansiBrightMagenta": "{{ansi13}}",
+    "terminal.ansiBrightCyan": "{{ansi14}}", "terminal.ansiBrightWhite": "{{ansi15}}"
+  }'''
+
+[[jsonc]]
+file = "{settings}"
+key = "workbench.colorTheme"
+value = '"Default {{Mode}} Modern"'

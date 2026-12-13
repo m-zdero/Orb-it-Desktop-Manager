@@ -1,0 +1,780 @@
+#!/usr/bin/env python3
+"""lines-icons-update: keep the "Lines" icon theme in sync with installed apps.
+
+Scans every .desktop launcher, and for each visible app makes sure a line icon
+exists in ~/.local/share/icons/Lines/scalable/apps. Glyphs come from Lucide
+(ISC license). Choice order: your map -> curated map -> keyword match -> monogram.
+
+Usage:
+  lines-icons-update            sync (safe to run any time; idempotent)
+  lines-icons-update --dry-run  show what would change
+  lines-icons-update --list     table of app -> icon -> glyph -> how chosen
+  lines-icons-update --restore  undo launcher edits/overrides made by this tool
+  lines-icons-update --json     every app as JSON (what Orb-it's Launchpad shows)
+
+map.tsv values: a Lucide icon name, "monogram" (the app's initials), or "monogram:ABC" (your own letters)
+"""
+import argparse, configparser, json, math, os, re, shutil, subprocess, sys
+
+HOME = os.path.expanduser("~")
+DATA = os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local/share")
+CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
+SHARE = os.path.join(DATA, "lines-icons")             # glyphs.json, tags.json, map.tsv
+CFGDIR = os.path.join(CONF, "lines-icons")
+THEME_NAME = "Lines"
+THEME = os.path.join(DATA, "icons", THEME_NAME)
+APPS_OUT = os.path.join(THEME, "scalable", "apps")
+USER_APPS = os.path.join(DATA, "applications")
+BACKUP = os.path.join(SHARE, "backup")
+MARK = "lines-icons:auto"
+
+_ROOT = os.environ.get("LINES_ICONS_TEST_ROOT", "")  # testing only
+APP_DIRS = [
+    USER_APPS,
+    os.path.join(DATA, "flatpak/exports/share/applications"),
+] + [_ROOT + p for p in (
+    "/var/lib/flatpak/exports/share/applications",
+    "/var/lib/snapd/desktop/applications",
+    "/usr/local/share/applications",
+    "/usr/share/applications",
+)]
+
+# ---------------------------------------------------------------- monogram font
+# Stroke glyphs drawn in a 4 x 6 box.
+_O = "M2 0C0.9 0 0 1.3 0 3S0.9 6 2 6S4 4.7 4 3S3.1 0 2 0Z"
+_C = "M4 0.8C3.4 0.2 2.8 0 2 0C0.9 0 0 1.3 0 3S0.9 6 2 6C2.8 6 3.4 5.8 4 5.2"
+_P = "M0 6V0H2.4A1.6 1.6 0 0 1 2.4 3.2H0"
+FONT = {
+    "A": "M0 6L2 0L4 6M0.7 4H3.3",
+    "B": "M0 3H2.5A1.5 1.5 0 0 0 2.5 0H0V6H2.6A1.5 1.5 0 0 0 2.6 3",
+    "C": _C,
+    "D": "M0 0H1.5C3 0 4 1.3 4 3S3 6 1.5 6H0Z",
+    "E": "M4 0H0V6H4M0 3H3",
+    "F": "M4 0H0V6M0 3H3",
+    "G": _C + "V3.3H2.4",
+    "H": "M0 0V6M4 0V6M0 3H4",
+    "I": "M1 0H3M2 0V6M1 6H3",
+    "J": "M1 0H4M3 0V4.5C3 5.4 2.4 6 1.5 6S0 5.4 0 4.5",
+    "K": "M0 0V6M4 0L0 3.8M1.3 2.6L4 6",
+    "L": "M0 0V6H4",
+    "M": "M0 6V0L2 4L4 0V6",
+    "N": "M0 6V0L4 6V0",
+    "O": _O,
+    "P": _P,
+    "Q": _O + "M2.6 4.4L4 6.2",
+    "R": _P + "M2.2 3.2L4 6",
+    "S": "M4 1C3.6 0.4 2.9 0 2 0C1 0 0.2 0.6 0.2 1.5C0.2 3.4 4 2.6 4 4.5C4 5.4 3.1 6 2 6C1.1 6 0.4 5.6 0 5",
+    "T": "M0 0H4M2 0V6",
+    "U": "M0 0V4C0 5.2 0.9 6 2 6S4 5.2 4 4V0",
+    "V": "M0 0L2 6L4 0",
+    "W": "M0 0L1 6L2 2L3 6L4 0",
+    "X": "M0 0L4 6M4 0L0 6",
+    "Y": "M0 0L2 3L4 0M2 3V6",
+    "Z": "M0 0H4L0 6H4",
+    "0": _O + "M3.4 1L0.6 5",
+    "1": "M0.8 1.2L2.2 0V6M0.8 6H3.6",
+    "2": "M0.2 1.2C0.6 0.4 1.3 0 2 0C3.1 0 3.9 0.7 3.9 1.7C3.9 3.4 0 4.2 0 6H4",
+    "3": "M0.2 0.8C0.6 0.3 1.2 0 2 0C3.1 0 3.8 0.6 3.8 1.5S3 3 2 3C3.1 3 4 3.6 4 4.5S3.1 6 2 6C1.1 6 0.4 5.6 0 5.1M1.6 3H2",
+    "4": "M3 6V0L0 4.2H4",
+    "5": "M3.8 0H0.4L0.2 2.8C0.6 2.5 1.2 2.3 1.9 2.3C3.1 2.3 4 3.1 4 4.2S3.1 6 2 6C1.1 6 0.4 5.6 0 5.1",
+    "6": "M3.6 0.6C3.2 0.2 2.6 0 2 0C0.9 0 0 1.3 0 3.6C0 5 0.9 6 2 6S4 5.2 4 4.1S3.1 2.3 2 2.3S0 3.1 0 4",
+    "7": "M0 0H4L1.5 6",
+    "8": "M2 3C1 3 0.3 2.4 0.3 1.5S1 0 2 0S3.7 0.6 3.7 1.5S3 3 2 3C0.9 3 0 3.6 0 4.5S0.9 6 2 6S4 5.4 4 4.5S3.1 3 2 3Z",
+    "9": "M0.4 5.4C0.8 5.8 1.4 6 2 6C3.1 6 4 4.7 4 2.4C4 1 3.1 0 2 0S0 0.8 0 1.9S0.9 3.7 2 3.7S4 2.9 4 2",
+}
+
+NOISY = ("letter-", "a-arrow", "arrow-", "arrows-", "chevron", "align-", "heading",
+         "dice-", "grip", "move-", "case-", "between-", "text-cursor",
+         "circle-letter", "square-letter", "hat-")
+
+STOP = set("""the and for with app application applications tool tools manager desktop
+launcher launch program open file files linux kde gnome gtk plasma your you
+free from into using use new based client utility utilities viewer editor qt qt6
+winboat windows exe stable flatpak web pwa simple""".split())
+
+
+# ---------------------------------------------------------------- helpers
+# kinds of app, from a launcher's Categories (freedesktop.org), first match wins
+KINDS = [
+    ("games", {"Game", "ArcadeGame", "BoardGame", "CardGame", "LogicGame", "Emulator"}),
+    ("code", {"Development", "IDE", "Debugger", "RevisionControl", "WebDevelopment", "Building", "Profiling",
+              "GUIDesigner", "TextEditor", "Translation"}),
+    ("graphics", {"Graphics", "2DGraphics", "3DGraphics", "RasterGraphics", "VectorGraphics", "Photography",
+                  "Scanning", "ImageProcessing"}),
+    ("media", {"AudioVideo", "Audio", "Video", "Music", "Player", "Recorder", "Midi", "Mixer", "TV",
+               "AudioVideoEditing"}),
+    ("internet", {"Network", "WebBrowser", "Email", "Chat", "InstantMessaging", "IRCClient", "Telephony",
+                  "VideoConference", "FileTransfer", "P2P", "RemoteAccess", "News", "Feed"}),
+    ("office", {"Office", "WordProcessor", "Spreadsheet", "Presentation", "Calendar", "ContactManagement",
+                "Finance", "Dictionary", "Chart", "Database", "ProjectManagement", "Education", "Science",
+                "Viewer", "Publishing"}),
+    ("files", {"FileManager", "FileTools", "Archiving", "Compression", "Filesystem", "DiscBurning"}),
+    ("system", {"System", "Settings", "Monitor", "Security", "PackageManager", "TerminalEmulator",
+                "HardwareSettings", "Accessibility", "Utility", "DesktopSettings"}),
+]
+
+
+ICON_DIRS = [os.path.join(DATA, "icons"), os.path.join(HOME, ".icons"), "/usr/local/share/icons", "/usr/share/icons"]
+
+
+def theme_exists(name):
+    return any(os.path.isfile(os.path.join(d, name, "index.theme")) for d in ICON_DIRS)
+
+
+def variant(name, light):
+    """The light or dark version of an icon theme, when it has one (breeze / breeze-dark, Papirus / Papirus-Dark):
+    light panels need its dark icons (the light theme), dark panels its light ones."""
+    low = name.lower()
+    if light:
+        for suf in ("-dark", "dark"):
+            if low.endswith(suf) and theme_exists(name[: -len(suf)]):
+                return name[: -len(suf)]
+        return name
+    if low.endswith("dark") or name == "hicolor":
+        return name
+    for suf in ("-dark", "-Dark", "Dark"):
+        if theme_exists(name + suf):
+            return name + suf
+    return name
+
+
+def kind_of(d):
+    cats = {c.strip() for c in d.get("Categories", "").split(";") if c.strip()}
+    for k, names in KINDS:
+        if cats & names:
+            return k
+    return "other"
+
+
+# freedesktop.org's standard icon names (what many apps use as their icon), and the pictogram each one means
+STANDARD_ICONS = {
+    "accessories-calculator": "calculator", "accessories-text-editor": "file-pen-line",
+    "accessories-dictionary": "book-open", "accessories-screenshot": "scan", "accessories-character-map": "keyboard",
+    "utilities-terminal": "square-terminal", "utilities-system-monitor": "activity",
+    "multimedia-video-player": "clapperboard", "multimedia-audio-player": "music", "multimedia-volume-control": "headphones",
+    "internet-web-browser": "globe", "internet-mail": "mail", "internet-chat": "message-circle",
+    "internet-news-reader": "newspaper", "system-file-manager": "folder", "system-software-install": "package",
+    "system-software-update": "download", "system-help": "circle-help", "help-browser": "circle-help",
+    "preferences-system": "settings", "preferences-desktop": "settings", "camera-photo": "camera",
+    "camera-web": "camera", "image-viewer": "image", "office-calendar": "calendar", "x-office-calendar": "calendar",
+    "x-office-document": "file-text", "x-office-spreadsheet": "sheet", "x-office-presentation": "presentation",
+    "x-office-address-book": "contact", "applications-games": "gamepad-2", "applications-graphics": "palette",
+    "applications-development": "code", "applications-multimedia": "film", "applications-office": "briefcase",
+    "applications-internet": "globe", "applications-science": "flask-conical", "applications-utilities": "wrench",
+    "printer": "printer", "media-optical": "disc-3", "drive-harddisk": "hard-drive", "audio-headphones": "headphones",
+    "video-display": "monitor", "network-workgroup": "network", "user-trash": "trash-2", "system-search": "search",
+    "folder": "folder", "text-editor": "file-pen-line", "terminal": "square-terminal", "web-browser": "globe",
+}
+ICON_NOISE = {"symbolic", "app", "apps", "application", "applications", "desktop", "icon", "icons", "x", "org", "com",
+              "io", "net", "dev", "kde", "gnome", "linux", "the", "github", "gitlab", "flatpak", "launcher", "client"}
+
+
+def icon_words(icon):
+    """What an icon's name says: org.gnome.Snapshot -> snapshot; accessories-calculator -> accessories calculator."""
+    if not icon:
+        return []
+    name = os.path.splitext(os.path.basename(icon))[0] if "/" in icon else icon
+    parts = name.split(".")
+    if len(parts) >= 3 or (len(parts) == 2 and parts[0].lower() in ("org", "com", "io", "net", "dev", "app", "md")):
+        name = parts[-1]                               # a reverse-domain id: the last part is the app
+    name = re.sub(r"([a-z])([A-Z])", r"\1 \2", name)
+    return [w for w in re.split(r"[^A-Za-z0-9]+", name.lower()) if w and w not in ICON_NOISE and not w.isdigit()]
+
+
+def read_desktop(path):
+    """Return (dict of [Desktop Entry] keys, raw lines)."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return None, None
+    d, sec = {}, None
+    for ln in lines:
+        s = ln.strip()
+        if s.startswith("[") and s.endswith("]"):
+            sec = s[1:-1]
+        elif sec == "Desktop Entry" and "=" in s and not s.startswith("#"):
+            k, v = s.split("=", 1)
+            d.setdefault(k.strip(), v.strip())
+    return d, lines
+
+
+def set_keys(lines, changes):
+    """Set/insert keys inside [Desktop Entry] only. changes: {key: value or None}."""
+    out, sec, done = [], None, set()
+    for ln in lines:
+        s = ln.strip()
+        if s.startswith("[") and s.endswith("]"):
+            if sec == "Desktop Entry":
+                blanks = 0
+                while out and not out[-1].strip():
+                    out.pop(); blanks += 1
+                for k, v in changes.items():
+                    if k not in done and v is not None:
+                        out.append(f"{k}={v}"); done.add(k)
+                out.extend([""] * blanks)
+            sec = s[1:-1]
+            out.append(ln); continue
+        if sec == "Desktop Entry" and "=" in s and not s.startswith("#"):
+            k = s.split("=", 1)[0].strip()
+            if k in changes:
+                if k not in done and changes[k] is not None:
+                    out.append(f"{k}={changes[k]}")
+                done.add(k); continue
+        out.append(ln)
+    if sec == "Desktop Entry":
+        for k, v in changes.items():
+            if k not in done and v is not None:
+                out.append(f"{k}={v}")
+    return out
+
+
+def norm(s):
+    return re.sub(r"[^a-z0-9]", "", s.lower())
+
+
+def exec_base(execline):
+    if not execline:
+        return ""
+    m = re.search(r"--command=(\S+)", execline)
+    if m:
+        return os.path.basename(m.group(1))
+    for tok in execline.replace('"', " ").split():
+        if tok == "env" or re.match(r"^[A-Z_]+=", tok):
+            continue
+        return os.path.basename(tok)
+    return ""
+
+
+def is_app_specific(icon, stem, d):
+    """True if `icon` is the app's own name, safe to override theme-wide."""
+    if "." in icon:
+        return True
+    n = norm(icon)
+    if not n:
+        return False
+    cands = [stem, stem.split(".")[-1], exec_base(d.get("Exec", "")), d.get("Name", "")]
+    return any(norm(c).startswith(n) for c in cands if c)
+
+
+def words(s):
+    s = re.sub(r"([a-z])([A-Z])", r"\1 \2", s or "")
+    return [w for w in re.findall(r"[a-z0-9]+", s.lower()) if len(w) > 2 and w not in STOP]
+
+
+def letters(text):
+    """Your own monogram: up to three letters or digits this font has."""
+    return "".join(c for c in (text or "").upper() if c in FONT)[:3]
+
+
+def initials(name):
+    ws = re.findall(r"[A-Za-z0-9]+", name or "?")
+    ws = [w for w in ws if w.lower() not in ("the", "of", "and")] or ["?"]
+    if len(ws) >= 2:
+        return (ws[0][0] + ws[1][0]).upper()
+    caps = re.findall(r"[A-Z0-9]", ws[0])
+    if len(caps) >= 2:
+        return "".join(caps[:2])
+    return ws[0][0].upper()
+
+
+# ---------------------------------------------------------------- engine
+class Engine:
+    def __init__(self):
+        self.glyphs = json.load(open(os.path.join(SHARE, "glyphs.json")))
+        tags = json.load(open(os.path.join(SHARE, "tags.json")))
+        self.tags = {k: set(t.lower() for t in v) for k, v in tags.items() if k in self.glyphs}
+        df = {}
+        for k, ts in self.tags.items():
+            for t in ts | set(k.split("-")):
+                df[t] = df.get(t, 0) + 1
+        n = len(self.glyphs)
+        self.idf = {t: math.log(n / c) for t, c in df.items()}
+        self.map = {}
+        for p in (os.path.join(SHARE, "map.tsv"), os.path.join(CFGDIR, "map.tsv")):
+            if os.path.exists(p):
+                for ln in open(p, encoding="utf-8"):
+                    ln = ln.rstrip("\n")
+                    if not ln.strip() or ln.lstrip().startswith("#"):
+                        continue
+                    parts = re.split(r"\t+|\s{2,}", ln.strip())
+                    if len(parts) >= 2:
+                        self.map[parts[0]] = parts[1]
+        cfg = configparser.ConfigParser()
+        cfg.read(os.path.join(CFGDIR, "config.ini"))
+        self.color = cfg.get("style", "color", fallback="#e8e8ec")
+        self.stroke = cfg.getfloat("style", "stroke", fallback=1.75)
+        self.inherits = cfg.get("theme", "inherits", fallback="breeze,hicolor")
+        self.skip = [s.strip() for s in cfg.get("skip", "patterns",
+                     fallback="taskbar-spacer-*").split(",") if s.strip()]
+        # colours from Orb-it (colors.json): "plain" (one colour, recoloured by Plasma where it can), "accent"
+        # (the style's accent) or "kind" (one colour per kind of app). No file: the colour above.
+        self.mode, self.kinds, self.accent, self.light = "plain", {}, None, None
+        try:
+            with open(os.path.join(CFGDIR, "colors.json")) as f:
+                c = json.load(f)
+            hexok = lambda v: isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v)
+            if c.get("mode") in ("plain", "accent", "kind"):
+                self.mode = c["mode"]
+            if hexok(c.get("plain")):
+                self.color = c["plain"]
+            if hexok(c.get("accent")):
+                self.accent = c["accent"]
+            self.kinds = {k: v for k, v in (c.get("kinds") or {}).items() if hexok(v)}
+            if isinstance(c.get("light"), bool):
+                self.light = c["light"]
+        except (OSError, ValueError, AttributeError):
+            pass
+        if self.light is not None:                     # icons Lines doesn't draw: the theme's light or dark set
+            self.inherits = ",".join(variant(t.strip(), self.light) for t in self.inherits.split(",") if t.strip())
+
+    def colour(self, d):
+        """(colour, plain?) for an app's icon. Plain icons keep Plasma's ColorScheme-Text class."""
+        if self.mode == "accent" and self.accent:
+            return self.accent, False
+        if self.mode == "kind" and self.kinds:
+            k = kind_of(d or {})
+            return self.kinds.get(k) or self.kinds.get("other") or self.accent or self.color, False
+        return self.color, True
+
+    def choose(self, stem, did, orig_icon, d):
+        for key in (did, stem, orig_icon):
+            g = self.map.get(key)
+            if g and g in self.glyphs:
+                return g, "mapped"
+            if g == "monogram":
+                return None, "mapped"
+            if g and g.startswith("monogram:") and letters(g[9:]):
+                return "monogram:" + letters(g[9:]), "mapped"   # your own letters
+        # the icon is a standard one (accessories-calculator, utilities-terminal...): it says what it is
+        base = os.path.splitext(os.path.basename(orig_icon))[0] if orig_icon else ""
+        base = re.sub(r"-symbolic$", "", base)
+        for k in (base, base.split("-")[0]):
+            g = STANDARD_ICONS.get(k)
+            if g and g in self.glyphs:
+                return g, "icon name"
+        # keyword match: the app's name and words, and its icon's name
+        weighted = []
+        for field, w in (("Name", 3), ("GenericName", 2), ("Keywords", 2),
+                         ("Comment", 1), ("Categories", 1)):
+            for t in words(d.get(field, "").replace(";", " ")):
+                weighted.append((t, w, field == "Name"))
+        for t in icon_words(orig_icon):
+            if t not in words(d.get("Name", "")):
+                weighted.append((t, 3, True))             # like the name: counts when it names a glyph
+        best, bscore = None, 0.0
+        for g, ts in self.tags.items():
+            if g.startswith(NOISY):
+                continue
+            parts = set(g.split("-"))
+            sc = 0.0
+            for t, w, from_name in weighted:
+                if t == g or (t in parts and len(parts) <= 2):
+                    sc += 3 * w * self.idf.get(t, 1)
+                elif t in ts and not from_name:   # brand names hitting tags is noise
+                    sc += w * self.idf.get(t, 1)
+            sc *= 0.85 ** (len(parts) - 1)        # prefer the plain base glyph
+            if sc > bscore or (sc == bscore and best and len(g) < len(best)):
+                best, bscore = g, sc
+        if best and bscore >= 14:
+            return best, f"keyword {bscore:.0f}"
+        return None, "monogram"
+
+    def svg(self, glyph, name, d=None):
+        sw = self.stroke
+        colour, plain = self.colour(d)
+        own = glyph[9:] if glyph and glyph.startswith("monogram:") else None
+        if own:
+            glyph = None
+        if glyph:
+            body = self.glyphs[glyph]
+            note = f"glyph={glyph}"
+        else:
+            ini = own or "".join(c for c in initials(name) if c in FONT) or "A"
+            s = 1.25 if len(ini) == 1 else (1.1 if len(ini) == 2 else 0.8)
+            gap = 1.6
+            total = 4 * s * len(ini) + gap * (len(ini) - 1)
+            x0, y0 = 12 - total / 2, 12 - 3 * s
+            parts = ['<rect x="3" y="3" width="18" height="18" rx="4"/>']
+            for i, ch in enumerate(ini):
+                x = x0 + i * (4 * s + gap)
+                parts.append(f'<path transform="translate({x:.2f} {y0:.2f}) scale({s})" '
+                             f'stroke-width="{sw / s:.3f}" d="{FONT[ch]}"/>')
+            body = "".join(parts)
+            note = f"monogram={ini}"
+        if plain:
+            return (f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">'
+                    f'<!-- {MARK} {note} -->'
+                    f'<style id="current-color-scheme" type="text/css">.ColorScheme-Text{{color:{colour};}}</style>'
+                    f'<g class="ColorScheme-Text" fill="none" stroke="currentColor" stroke-width="{sw}" '
+                    f'stroke-linecap="round" stroke-linejoin="round">{body}</g></svg>\n')
+        return (f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">'
+                f'<!-- {MARK} {note} colour={self.mode} -->'
+                f'<g fill="none" stroke="{colour}" stroke-width="{sw}" '
+                f'stroke-linecap="round" stroke-linejoin="round">{body}</g></svg>\n')
+
+
+def write_if_changed(path, text, dry, log, label):
+    try:
+        if open(path, encoding="utf-8").read() == text:
+            return False
+    except OSError:
+        pass
+    log.append(f"{label}: {path}")
+    if not dry:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    return True
+
+
+def scan():
+    """Yield (desktop_id, path) in XDG precedence order; first id wins."""
+    seen = set()
+    for base in APP_DIRS:
+        if not os.path.isdir(base):
+            continue
+        for root, _, files in os.walk(base, followlinks=True):
+            for fn in sorted(files):
+                if not fn.endswith(".desktop"):
+                    continue
+                p = os.path.join(root, fn)
+                did = os.path.relpath(p, base).replace(os.sep, "-")
+                if did in seen:
+                    continue
+                seen.add(did)
+                yield did, p, base
+
+
+LAUNCHER_ICON = "lines-app-launcher"
+LAUNCHER_TYPES = ("org.kde.plasma.kickoff", "org.kde.plasma.kicker", "org.kde.plasma.kickerdash",
+                  "org.kde.plasma.simplemenu", "org.kde.plasma.applicationlauncher")
+LAUNCHERS_JSON = os.path.join(SHARE, "launchers.json")    # each launcher's icon from before, to put back
+
+
+def _qdbus():
+    return next((shutil.which(q) for q in ("qdbus6", "qdbus-qt6", "qdbus") if shutil.which(q)), None)
+
+
+def _plasma(script):
+    """Run a Plasma desktop script; its printed output, or None (no Plasma, no qdbus)."""
+    q = _qdbus()
+    if not q:
+        return None
+    try:
+        r = subprocess.run([q, "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell.evaluateScript", script],
+                           capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def _launcher_script(set_to=None, back=None):
+    """List the app launchers in every panel and on the desktop (id, icon); set their icon, or put old ones back."""
+    types = ",".join(f'"{t}"' for t in LAUNCHER_TYPES)
+    back_js = json.dumps(back or {})
+    act = ""
+    if set_to:
+        act = f'if (ic != "{set_to}") {{ w.writeConfig("icon", "{set_to}"); w.reloadConfig(); }}'
+    elif back is not None:
+        act = ('if (B[String(w.id)] !== undefined && ic == "' + LAUNCHER_ICON + '") {'
+               ' w.writeConfig("icon", B[String(w.id)]); w.reloadConfig(); }')
+    return ("var T=[" + types + "]; var B=" + back_js + "; var out=[];"
+            "var cs=panels().concat(desktops());"
+            "for (var i=0;i<cs.length;i++){ var ws=cs[i].widgets();"
+            " for (var j=0;j<ws.length;j++){ var w=ws[j]; if (T.indexOf(w.type)<0) continue;"
+            "  w.currentConfigGroup=['General']; var ic=w.readConfig('icon','');"
+            "  out.push(w.id+'\\t'+ic); " + act + " } }"
+            "print(out.join('\\n'));")
+
+
+def icon_theme():
+    """KDE's icon theme now, or None if it can't say."""
+    kr = shutil.which("kreadconfig6") or shutil.which("kreadconfig5")
+    if not kr:
+        return None
+    try:
+        return subprocess.run([kr, "--file", "kdeglobals", "--group", "Icons", "--key", "Theme"],
+                              capture_output=True, text=True, timeout=5).stdout.strip() or "breeze"
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def lines_active():
+    """Lines is KDE's icon theme (or there's no telling: then as before, it is)."""
+    t = icon_theme()
+    return t is None or t == THEME_NAME
+
+
+def launchers(eng, dry, log):
+    """The app launcher buttons get a Lines icon (a grid of dots) that follows the colours, while Lines is the
+    icon theme. Their own icons are kept in launchers.json and put back by --restore."""
+    if icon_theme() != THEME_NAME:
+        return
+    # a ring with a 3x3 grid of dots inside, like the dock's round launcher, in lines
+    dots = "".join(f'<circle cx="{x}" cy="{y}" r="0.9"/>' for y in (8.6, 12, 15.4) for x in (8.6, 12, 15.4))
+    eng.glyphs["lines-launcher"] = '<circle cx="12" cy="12" r="10"/>' + dots
+    write_if_changed(os.path.join(APPS_OUT, LAUNCHER_ICON + ".svg"),
+                     eng.svg("lines-launcher", "App launcher", {"Categories": ""}), dry, log, "icon")
+    if dry:
+        return
+    out = _plasma(_launcher_script())
+    if out is None:
+        return                                         # Plasma isn't running yet: next time
+    try:
+        saved = json.load(open(LAUNCHERS_JSON))
+    except (OSError, ValueError):
+        saved = {}
+    todo = False
+    for ln in out.strip().splitlines():
+        wid, _, ic = ln.partition("\t")
+        if ic != LAUNCHER_ICON:
+            saved.setdefault(wid, ic)                    # its own icon ("" = Plasma's default)
+            todo = True
+    if todo:
+        os.makedirs(SHARE, exist_ok=True)
+        with open(LAUNCHERS_JSON, "w") as f:
+            json.dump(saved, f, indent=1)
+        _plasma(_launcher_script(set_to=LAUNCHER_ICON))
+        log.append("launcher: the app launcher's icon is now Lines'")
+
+
+def launchers_back():
+    try:
+        saved = json.load(open(LAUNCHERS_JSON))
+    except (OSError, ValueError):
+        return 0
+    if _plasma(_launcher_script(back=saved)) is None:
+        return 0
+    os.remove(LAUNCHERS_JSON)
+    return len(saved)
+
+
+def recolour(text, colour, plain):
+    """A hand-drawn one-colour line icon in a new colour (None if it isn't one: several colours, or a picture)."""
+    if "<image" in text:
+        return None
+    m = re.search(r"\.ColorScheme-Text\s*\{\s*color\s*:\s*(#[0-9a-fA-F]{3,8})", text)
+    if m:                                              # Plasma's style block: change its colour
+        text = text[:m.start(1)] + colour + text[m.end(1):]
+        if plain:
+            return text.replace('id="lines-fixed-colour"', 'id="current-color-scheme"')
+        return text.replace('id="current-color-scheme"', 'id="lines-fixed-colour"')   # Plasma won't recolour it
+    # otherwise colours in attributes (stroke="#…", fill="#…", color="#…") or styles (stroke:#…; fill:#…; color:#…)
+    body = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    attr = r'((?:stroke|fill|color)\s*=\s*")(#[0-9a-fA-F]{3,8})(")'
+    prop = r'((?:stroke|fill|color)\s*:\s*)(#[0-9a-fA-F]{3,8})()'
+    found = {m.group(2).lower() for rx in (attr, prop) for m in re.finditer(rx, body)}
+    if len(found) != 1:
+        return None                                    # none, or several colours: a picture, not a line icon
+    old = found.pop()
+    for rx in (attr, prop):
+        text = re.sub(rx, lambda mm: mm.group(1) + (colour if mm.group(2).lower() == old else mm.group(2)) + mm.group(3),
+                      text)
+    return text
+
+
+def theme_index(eng):
+    return (f"[Icon Theme]\nName={THEME_NAME}\nComment=Line app icons (auto-generated by lines-icons)\n"
+            f"Inherits={eng.inherits}\nDirectories=scalable/apps\n\n"
+            f"[scalable/apps]\nSize=48\nMinSize=8\nMaxSize=512\nType=Scalable\nContext=Applications\n")
+
+
+def sync(args):
+    import fnmatch
+    eng = Engine()
+    active = lines_active()
+    if not active and not args.dry_run:
+        # another icon theme: Lines' names (lines-*) mean nothing there, so the launchers Lines changed get their
+        # own icons back (and stay that way until Lines is the theme again); icons are still drawn, ready
+        put_back(args.dry_run, quiet=True)
+    log, rows, claimed, users = [], [], {}, {}
+    write_if_changed(os.path.join(THEME, "index.theme"), theme_index(eng), args.dry_run, log, "theme")
+    for did, path, base in scan():
+        d, lines = read_desktop(path)
+        if not d or d.get("Type", "Application") != "Application":
+            continue
+        stem = did[:-8]
+        src_path = d.get("X-LineIcons-Source")
+        if src_path:  # our own override copy of a system launcher
+            if not os.path.exists(src_path):
+                log.append(f"remove stale override: {path}")
+                if not args.dry_run:
+                    os.remove(path)
+                continue
+            sd, slines = read_desktop(src_path)
+            d, lines, edit_target, mode = sd, slines, path, "override"
+        elif base == USER_APPS:
+            edit_target, mode = path, "inplace"
+        else:
+            edit_target, mode = os.path.join(USER_APPS, did), "override"
+        if d.get("NoDisplay", "").lower() == "true" or d.get("Hidden", "").lower() == "true":
+            continue
+        if any(fnmatch.fnmatch(did, pat) or fnmatch.fnmatch(stem, pat) for pat in eng.skip):
+            if getattr(args, "json", False):               # (listed, so Orb-it can show it keeps its own icon)
+                rows.append((d.get("Name", stem), did, "", "", "skipped", kind_of(d), d.get("Icon", "")))
+            continue
+        orig = d.get("X-LineIcons-OriginalIcon") or d.get("Icon", "")
+        if orig and not orig.startswith("/") and is_app_specific(orig, stem, d):
+            icon_name, needs_edit = orig, False
+        else:
+            icon_name, needs_edit = "lines-" + re.sub(r"[^A-Za-z0-9._+-]", "-", stem), True
+
+        glyph, how = eng.choose(stem, did, orig, d)
+        out = os.path.join(APPS_OUT, icon_name + ".svg")
+        if how != "mapped" and os.path.exists(out):         # an app that has its icon already keeps that pictogram
+            try:
+                had = open(out, encoding="utf-8", errors="replace").read(400)
+            except OSError:
+                had = ""
+            m = re.search(r"glyph=([a-z0-9-]+)", had) if MARK in had else None
+            if m and m.group(1) in eng.glyphs:
+                glyph, how = m.group(1), "kept"
+            elif MARK in had and "monogram=" in had:
+                glyph, how = None, "kept"
+        rows.append((d.get("Name", stem), did, icon_name, glyph or "monogram:" + initials(d.get("Name")), how,
+                     kind_of(d), orig))
+        users.setdefault(icon_name, d)
+        if icon_name in claimed:
+            pass  # shared icon name (e.g. kdeconnect); first app decides
+        else:
+            claimed[icon_name] = did
+            existing = None
+            if os.path.exists(out):
+                existing = open(out, encoding="utf-8", errors="replace").read()
+            if existing is None or MARK in existing:   # never touch hand-made icons
+                write_if_changed(out, eng.svg(glyph, d.get("Name", stem), d), args.dry_run, log, "icon")
+
+        if needs_edit and active:
+            if mode == "inplace":
+                if not d.get("X-LineIcons-OriginalIcon"):
+                    os.makedirs(BACKUP, exist_ok=True)
+                    if not args.dry_run:
+                        shutil.copy2(path, os.path.join(BACKUP, did))
+                new = set_keys(lines, {"Icon": icon_name, "X-LineIcons-OriginalIcon": orig or "application-x-executable"})
+            else:
+                new = set_keys(lines, {"Icon": icon_name,
+                                       "X-LineIcons-OriginalIcon": orig or "application-x-executable",
+                                       "X-LineIcons-Source": src_path or path})
+            write_if_changed(edit_target, "\n".join(new) + "\n", args.dry_run, log, "launcher")
+
+    launchers(eng, args.dry_run, log)
+
+    # hand-drawn line icons (no lines-icons mark: Orb-it's, ones you drew): the drawing stays, the colour follows
+    for f in sorted(os.listdir(APPS_OUT)) if os.path.isdir(APPS_OUT) else []:
+        if not f.endswith(".svg"):
+            continue
+        p = os.path.join(APPS_OUT, f)
+        try:
+            text = open(p, encoding="utf-8").read()
+        except OSError:
+            continue
+        if MARK in text:
+            continue
+        new = recolour(text, *eng.colour(users.get(f[:-4])))
+        if new is None:
+            if args.list:
+                print(f"left alone (several colours or a picture): {f}")
+        elif new != text:
+            write_if_changed(p, new, args.dry_run, log, "colour")
+
+    if getattr(args, "json", False):
+        out = []
+        for r in sorted(rows, key=lambda r: r[0].lower()):
+            p = os.path.join(APPS_OUT, r[2] + ".svg") if r[2] else ""
+            try:
+                head = open(p, encoding="utf-8", errors="replace").read(400)
+            except OSError:
+                head = None
+            out.append({"name": r[0], "id": r[1], "icon": r[2], "glyph": r[3], "how": r[4], "kind": r[5],
+                        "original": r[6], "file": p if head is not None else None,
+                        "own": head is not None and MARK not in head})      # drawn by hand: left as it is
+        print(json.dumps({"apps": out, "skip": eng.skip}))
+        return
+    if args.list:
+        w = max(len(r[0]) for r in rows) if rows else 10
+        for r in sorted(rows, key=lambda r: r[0].lower()):
+            print(f"{r[0]:<{w}}  {r[2]:<44} {r[3]:<22} {r[4]}")
+    for l in log:
+        print(("[dry-run] " if args.dry_run else "") + l)
+    if log and not args.dry_run:
+        refresh()
+    if not args.list:
+        print(f"lines-icons: {len(rows)} apps checked, {len(log)} change(s).")
+
+
+def refresh():
+    try:
+        os.utime(THEME, None)
+        os.utime(os.path.join(THEME, "scalable", "apps"), None)
+    except OSError:
+        pass
+    cache = os.path.join(HOME, ".cache", "icon-cache.kcache")
+    if os.path.exists(cache):
+        try: os.remove(cache)
+        except OSError: pass
+    for cmd in (["kbuildsycoca6"], ["kbuildsycoca5"], ["update-desktop-database", USER_APPS]):
+        if shutil.which(cmd[0]):
+            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
+            if cmd[0].startswith("kbuildsycoca"):
+                break
+    # tell running KDE apps and Plasma that icons changed (what System Settings does after an icon change)
+    if shutil.which("dbus-send"):
+        subprocess.run(["dbus-send", "--session", "--type=signal", "/KIconLoader", "org.kde.KIconLoader.iconChanged",
+                        "int32:0"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+
+
+def put_back(dry, quiet=False):
+    """Every launcher Lines changed gets its own icon again (and the app launcher button too). How many."""
+    n = 0
+    for fn in sorted(os.listdir(USER_APPS)) if os.path.isdir(USER_APPS) else []:
+        p = os.path.join(USER_APPS, fn)
+        d, lines = read_desktop(p)
+        if not d:
+            continue
+        if d.get("X-LineIcons-Source"):
+            n += 1
+            if not quiet:
+                print("remove override:", p)
+            if not dry:
+                os.remove(p)
+        elif d.get("X-LineIcons-OriginalIcon"):
+            orig = d["X-LineIcons-OriginalIcon"]
+            n += 1
+            if not quiet:
+                print("restore icon:", p, "->", orig)
+            if not dry:
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write("\n".join(set_keys(lines, {"Icon": orig, "X-LineIcons-OriginalIcon": None})) + "\n")
+    if not dry:
+        b = launchers_back()
+        if b and not quiet:
+            print(f"app launcher icon(s) put back: {b}")
+    if n and not dry:
+        refresh()
+    return n
+
+
+def restore(args):
+    n = put_back(args.dry_run)
+    print(f"lines-icons: restored {n} launcher(s).")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--list", action="store_true")
+    ap.add_argument("--restore", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args()
+    if a.json:
+        a.dry_run = True                               # only looks: changes nothing
+    if not a.dry_run:                                  # one at a time (Orb-it and the watcher can both start one)
+        import fcntl
+        lock_dir = os.environ.get("XDG_RUNTIME_DIR") or os.path.join(HOME, ".cache")
+        os.makedirs(lock_dir, exist_ok=True)
+        _lock = open(os.path.join(lock_dir, "lines-icons.lock"), "w")
+        fcntl.flock(_lock, fcntl.LOCK_EX)
+    restore(a) if a.restore else sync(a)

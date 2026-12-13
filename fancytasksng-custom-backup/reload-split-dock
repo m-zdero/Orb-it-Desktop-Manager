@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Restart the split dock: reloads the Meta+D / login KWin script and restarts plasmashell
+# so changed dock files take effect. Your windows are not affected.
+set -uo pipefail
+Q=$(command -v qdbus-qt6 || command -v qdbus6 || command -v qdbus || true)
+SCRIPT="$HOME/.local/share/kwin/scripts/split-dock-peek/contents/code/main.js"
+if [ -n "$Q" ] && [ -f "$SCRIPT" ]; then
+    "$Q" org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript split-dock-peek >/dev/null 2>&1
+    "$Q" org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript "$SCRIPT" split-dock-peek >/dev/null 2>&1
+    "$Q" org.kde.KWin /Scripting org.kde.kwin.Scripting.start >/dev/null 2>&1
+    echo "Meta+D script loaded: $("$Q" org.kde.KWin /Scripting org.kde.kwin.Scripting.isScriptLoaded split-dock-peek 2>/dev/null)"
+fi
+systemctl --user restart plasma-plasmashell.service && echo "Dock reloaded."

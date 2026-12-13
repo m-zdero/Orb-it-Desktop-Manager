@@ -1,0 +1,74 @@
+--- a/contents/ui/Task.qml
++++ b/contents/ui/Task.qml
+@@ -535,25 +535,32 @@
+     Keys.onMenuPressed: event => contextMenuTimer.start()
+     Keys.onReturnPressed: event => {
+         TaskTools.activateTask(task.modelIndex(), task.model, event.modifiers, task, Plasmoid, tasksRoot, tasksRoot.effectWatcher.registered);
++        if (tasksRoot.keyboardMode !== undefined && tasksRoot.leaveKeyboardFocus) tasksRoot.leaveKeyboardFocus();
+     }
+     Keys.onEnterPressed: event => Keys.returnPressed(event)
+     Keys.onSpacePressed: event => Keys.returnPressed(event)
+-    Keys.onUpPressed: event => Keys.leftPressed(event)
+-    Keys.onDownPressed: event => Keys.rightPressed(event)
+-    Keys.onLeftPressed: event => {
+-        if (!task.inPopup && (event.modifiers & Qt.ControlModifier) && (event.modifiers & Qt.ShiftModifier)) {
+-            tasksRoot.tasksModel.move(task.index, task.index - 1);
+-        } else {
+-            event.accepted = false;
+-        }
++    // The arrow keys go by position on screen, not model order, so they also go the right way in the mirrored
++    // (left) half of the split dock. dir: 1 = right/down on screen, -1 = left/up (Left and Up, Right and Down).
++    function _moveOnScreen(dir: int): void {
++        const target = tasksRoot.visualNeighborIndex ? tasksRoot.visualNeighborIndex(task.index, dir) : task.index + dir;
++        if (target >= 0) tasksRoot.tasksModel.move(task.index, target);
+     }
+-    Keys.onRightPressed: event => {
++    function _arrow(event: var, dir: int): void {
+         if (!task.inPopup && (event.modifiers & Qt.ControlModifier) && (event.modifiers & Qt.ShiftModifier)) {
+-            tasksRoot.tasksModel.move(task.index, task.index + 1);
++            task._moveOnScreen(dir);                         // drag this icon one place that way
++        } else if (!task.inPopup && tasksRoot.moveTaskFocus) {
++            tasksRoot.moveTaskFocus(task.index, dir);        // the next icon that way (across both halves)
+         } else {
+             event.accepted = false;
+         }
+     }
++    Keys.onUpPressed: event => task._arrow(event, -1)
++    Keys.onDownPressed: event => task._arrow(event, 1)
++    Keys.onLeftPressed: event => task._arrow(event, -1)
++    Keys.onRightPressed: event => task._arrow(event, 1)
++    Keys.onEscapePressed: event => {
++        if (tasksRoot.leaveKeyboardFocus) tasksRoot.leaveKeyboardFocus();
++    }
+ 
+     function modelIndex(): /*QModelIndex*/ var {
+         if (tasksRoot && tasksRoot.filteredTasksModel) {
+@@ -612,15 +619,15 @@
+ 
+     Indicators {
+         id: indicator
+-        taskCount: task.childCount
++        taskCount: Math.max(task.childCount || 0, task.winIdList ? task.winIdList.length : 0)
+         taskItem: task
+         frameSvgItem: backgroundFrame
+         tasksRoot: task.tasksRoot
+         visible: {
+             if (!task.config.indicatorsEnabled || !task.model) return false;
+-            // Indicators should only be visible for running tasks, not pure launchers
+-            if (task.taskState === "launcher") return false;
+-            return true;
++            // Every open app gets its dash (the focused one in the gradient, apps with
++            // several windows as dots); pinned apps that aren't running get none.
++            return task.taskState !== "launcher";
+         }
+         flow: Flow.LeftToRight
+         spacing: task.smallSpacing
+@@ -870,7 +877,7 @@
+     Loader {
+         id: groupExpanderLoader
+         asynchronous: true
+-        active: task.config.groupIconEnabled && !task.inPopup && !!task.model && task.model.IsWindow && task.model.IsGroupParent
++        active: false
+         sourceComponent: Component {
+             GroupExpanderOverlay {
+                 iconBox: taskIconBox

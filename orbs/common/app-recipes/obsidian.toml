@@ -1,0 +1,49 @@
+# Obsidian: a CSS snippet in each vault, turned on in its appearance, and its light or dark theme; it shows when
+# Obsidian restarts.
+id = "obsidian"
+name = "Obsidian"
+when = "restart"
+order = 41
+each = "vault"
+
+[detect]
+commands = ["obsidian"]
+flatpaks = ["md.obsidian.Obsidian"]
+
+[targets.json_paths]
+files = ["{config}/obsidian/obsidian.json", "{home}/.var/app/md.obsidian.Obsidian/config/obsidian/obsidian.json"]
+path = "vaults.*.path"
+require = ".obsidian"
+
+# Obsidian saves as you type, so the restart offer can include it
+[restart]
+flatpaks = ["md.obsidian.Obsidian"]
+processes = ["obsidian"]
+
+[[files]]
+path = "{target}/.obsidian/snippets/orbit-style.css"
+template = '''
+/* Orb-it: the orbs' style (written by Orb-it) */
+.theme-dark, .theme-light {
+  --background-primary: {{bg}}; --background-primary-alt: {{panel}};
+  --background-secondary: {{panel}}; --background-secondary-alt: {{sel}};
+  --background-modifier-border: {{border}}; --text-normal: {{fg}};
+  --text-muted: {{muted}}; --text-faint: {{muted}}; --text-accent: {{accent}};
+  --interactive-accent: {{accent}}; --text-on-accent: {{on_accent}};
+  --color-accent: {{accent}}; --titlebar-background: {{panel}};
+  --titlebar-background-focused: {{panel}}; --ribbon-background: {{panel}};
+}
+'''
+
+[[json]]
+file = "{target}/.obsidian/appearance.json"
+create = true
+key = "enabledCssSnippets"
+append = true
+value = "orbit-style"
+
+[[json]]
+file = "{target}/.obsidian/appearance.json"
+create = true
+key = "theme"
+value = "{{light|moonstone|obsidian}}"

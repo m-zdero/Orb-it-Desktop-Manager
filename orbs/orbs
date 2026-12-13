@@ -1,0 +1,1178 @@
+#!/usr/bin/env python3
+"""orbs: look after the five desktop orbs from one place.
+
+  orbs status              is everything in order? (running, autostart, shortcut, hooks, backups, changes)
+  orbs doctor [--dry-run]  fix what status finds that can be fixed safely, and say what was done
+  orbs start|stop|restart [ORB...]    all orbs, or the ones named (inbox system workspace time focus)
+  orbs toggle ORB          open/close one, like its shortcut
+  orbs shortcuts           each orb's shortcut in Plasma, and anything else with the same keys
+  orbs vms                 virtual machine software found, each machine, and what's in the System orb's panel
+  orbs shortcut ORB KEYS [--override]   give an orb (or "close": Close all orbs) a new shortcut,
+                           e.g. orbs shortcut time Meta+T (--override: take it from what has it now)
+  orbs save [MESSAGE]      record the current state of /customizations in its history (git)
+  orbs changes             what changed since the last save
+  orbs history [N]         the last N saves (default 15)
+  orbs backup              save, then run backup-all
+  orbs github [NAME]       copy the history to a private GitHub repository (NAME: Orb-it-Desktop-Manager-private)
+  orbs push                copy the latest saves to GitHub now (save and backup do this too)
+"""
+import json, os, re, shutil, signal, subprocess, sys, time
+
+C = os.environ.get("CUSTOMIZATIONS") or "/customizations"
+HOME = os.path.expanduser("~")
+RUN = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/{os.getuid()}"
+APPS = os.path.join(HOME, ".local/share/applications")
+AUTO = os.path.join(HOME, ".config/autostart")
+BIN = os.path.join(HOME, ".local/bin")
+
+# key, label, folder, shortcut, autostart name (left to right on the F keys)
+ORBS = [
+    ("inbox", "Inbox orb", "inbox-orb", "Meta+F8", "Inbox Orb"),
+    ("system", "System orb", "system-orb", "Meta+F9", "System Orb"),
+    ("workspace", "Workspace orb", "workspace-orb", "Meta+F10", "Workspace Orb"),
+    ("time", "Time orb", "time-orb", "Meta+F11", "Time Orb"),
+    ("focus", "Focus orb", "focus-orb", "Meta+F12", "Focus Orb"),
+]
+CLOSE_ALL = ("close", "Close all orbs", "inbox-orb/close-all-orbs.sh", "Meta+Del")
+BACKUP_ALL = [os.path.join(C, "backups", "backup-all"), os.path.join(C, "workspace-orb", "backup-all")]
+
+TTY = sys.stdout.isatty()
+def paint(code, s): return f"\033[{code}m{s}\033[0m" if TTY else s
+OK, BAD, WARN, DIM = (lambda s: paint("32", s)), (lambda s: paint("31", s)), (lambda s: paint("33", s)), (lambda s: paint("2", s))
+
+
+def orb(key):
+    for o in ORBS:
+        if key in (o[0], o[2], o[0] + "-orb"):
+            return o
+    sys.exit(f"orbs: no orb called {key!r} (inbox, system, workspace, time, focus)")
+
+
+def paths(o):
+    d = os.path.join(C, o[2])
+    return {"dir": d, "py": os.path.join(d, f"{o[2]}.py"), "start": os.path.join(d, f"start-{o[2]}.sh"),
+            "toggle": os.path.join(d, f"toggle-{o[2]}.sh"), "backup": os.path.join(d, f"backup-{o[2]}"),
+            "pid": os.path.join(RUN, f"{o[2]}.pid"), "auto": os.path.join(AUTO, f"{o[2]}.desktop")}
+
+
+# ------------------------------------------------------------------ processes
+MEM_WARN, MEM_BAD = 300, 500        # MB; an orb normally uses 60-120
+
+
+def memory(pid):
+    """(MB in use now, how long it's been running) for a process."""
+    try:
+        kb = int(re.search(r"VmRSS:\s+(\d+)", open(f"/proc/{pid}/status").read()).group(1))
+        ticks = int(open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[19])
+        up = float(open("/proc/uptime").read().split()[0]) - ticks / os.sysconf("SC_CLK_TCK")
+        return kb // 1024, up
+    except (OSError, ValueError, AttributeError, IndexError):
+        return 0, 0
+
+
+def age(sec):
+    if sec >= 86400:
+        return f"{sec / 86400:.0f} day{'s' if sec >= 1.5 * 86400 else ''}"
+    if sec >= 3600:
+        return f"{sec / 3600:.0f} h"
+    return f"{max(1, sec / 60):.0f} min"
+
+
+def _own_session(pid, _me=[]):
+    """The process is in this session's PID namespace (not inside a sandbox, such as a test that runs
+    stand-ins with the orbs' names)."""
+    if not _me:
+        try:
+            _me.append(os.readlink("/proc/self/ns/pid"))
+        except OSError:
+            _me.append(None)
+    try:
+        return _me[0] is None or os.readlink(f"/proc/{pid}/ns/pid") == _me[0]
+    except OSError:
+        return False
+
+
+def procs(o):
+    """pids of this orb's program (only ours: python3 running <folder>/<folder>.py, in this session)."""
+    pat = re.compile(r"^(/usr/bin/)?python3[0-9.]* \S*/" + re.escape(o[2]) + "/" + re.escape(o[2]) + r"\.py")
+    out = []
+    for d in os.listdir("/proc"):
+        if not d.isdigit():
+            continue
+        try:
+            if os.stat(f"/proc/{d}").st_uid != os.getuid():
+                continue
+            cmd = open(f"/proc/{d}/cmdline", "rb").read().replace(b"\0", b" ").decode(errors="replace").strip()
+        except OSError:
+            continue
+        if pat.search(cmd) and _own_session(d):
+            out.append(int(d))
+    return out
+
+
+def procs_all(orbs=None, extra=None):
+    """{key: pids} for several orbs from one look through /proc (procs() for each would look once per orb).
+    extra: {key: regex} for other programs in the same look (Mission Control's launcher)."""
+    orbs = orbs or ORBS
+    pats = {o[0]: re.compile(r"^(/usr/bin/)?python3[0-9.]* \S*/" + re.escape(o[2]) + "/" + re.escape(o[2]) + r"\.py")
+            for o in orbs}
+    more = {k: re.compile(p) for k, p in (extra or {}).items()}
+    out = {k: [] for k in list(pats) + list(more)}
+    uid = os.getuid()
+    for d in os.listdir("/proc"):
+        if not d.isdigit():
+            continue
+        try:
+            if os.stat(f"/proc/{d}").st_uid != uid:
+                continue
+            with open(f"/proc/{d}/cmdline", "rb") as f:
+                cmd = f.read().replace(b"\0", b" ").decode(errors="replace").strip()
+        except OSError:
+            continue
+        for k, pat in more.items():
+            if pat.search(cmd) and _own_session(d):
+                out[k].append(int(d))
+        if "python3" not in cmd:
+            continue
+        for k, pat in pats.items():
+            if pat.search(cmd) and _own_session(d):
+                out[k].append(int(d))
+    return out
+
+
+def off_map(key):
+    """The orb has no spot on the Trajectory map, so it isn't meant to run (it stops itself, and doesn't start)."""
+    try:
+        common = os.path.join(C, "orbs", "common")
+        if common not in sys.path:
+            sys.path.insert(0, common)
+        import placement
+        return not placement.on_map(key)
+    except Exception:
+        return False
+
+
+def start(o):
+    p = paths(o)
+    subprocess.Popen(["setsid", "-f", p["start"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     stdin=subprocess.DEVNULL)
+
+
+def stop(o):
+    pids = procs(o)
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    for pid in pids:
+        for _ in range(15):
+            try:
+                os.kill(pid, 0)
+                time.sleep(0.2)
+            except ProcessLookupError:
+                break
+        else:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+    return len(pids)
+
+
+# ------------------------------------------------------------------ shortcuts (Plasma's kglobalaccel)
+MODS = {"meta": 0x10000000, "ctrl": 0x04000000, "alt": 0x08000000, "shift": 0x02000000}
+# Keys by name, as Qt (and so Plasma's shortcut service) numbers them; letters, digits and F1-F35 are worked out.
+NAMED_KEYS = {"del": 0x01000007, "delete": 0x01000007, "ins": 0x01000006, "insert": 0x01000006,
+              "pause": 0x01000008, "print": 0x01000009, "home": 0x01000010, "end": 0x01000011,
+              "left": 0x01000012, "up": 0x01000013, "right": 0x01000014, "down": 0x01000015,
+              "pgup": 0x01000016, "pgdown": 0x01000017, "space": 0x20, "return": 0x01000004, "tab": 0x01000001,
+              "backspace": 0x01000003}
+KEY_NAMES = {0x01000007: "Del", 0x01000006: "Ins", 0x01000008: "Pause", 0x01000009: "Print", 0x01000010: "Home",
+             0x01000011: "End", 0x01000012: "Left", 0x01000013: "Up", 0x01000014: "Right", 0x01000015: "Down",
+             0x01000016: "PgUp", 0x01000017: "PgDown", 0x20: "Space", 0x01000004: "Return", 0x01000001: "Tab",
+             0x01000003: "Backspace"}
+
+
+def key_code(text):
+    """"Meta+F11" -> Plasma's number for it. ValueError for something it isn't."""
+    c = 0
+    *mods, k = text.split("+")
+    for m in mods:
+        if m.lower() not in MODS:
+            raise ValueError(f"not a modifier: {m}")
+        c |= MODS[m.lower()]
+    if k.lower() in NAMED_KEYS:
+        return c | NAMED_KEYS[k.lower()]
+    if k.upper().startswith("F") and k[1:].isdigit() and 1 <= int(k[1:]) <= 35:
+        return c | (0x01000030 + int(k[1:]) - 1)
+    if len(k) == 1 and 32 < ord(k.upper()) < 127:
+        return c | ord(k.upper())
+    raise ValueError(f"not a key Orb-it knows: {k}")
+
+
+def key_name(c):
+    mods = "".join(n for n, b in (("Meta+", 0x10000000), ("Ctrl+", 0x04000000), ("Alt+", 0x08000000),
+                                  ("Shift+", 0x02000000)) if c & b)
+    k = c & 0x01FFFFFF
+    if k in KEY_NAMES:
+        return mods + KEY_NAMES[k]
+    if 0x01000030 <= k <= 0x01000052:
+        return mods + f"F{k - 0x01000030 + 1}"
+    return mods + (chr(k) if 32 < k < 127 else hex(k))
+
+
+SHORTCUTS = os.path.join(HOME, ".config", "orbs", "shortcuts.json")   # shortcuts changed in Orb-it, by orb
+
+
+def shortcut_for(key, default=None):
+    """The shortcut an orb ("time", ...) or Close all orbs ("close") should have: the one picked in Orb-it,
+    else its default."""
+    if default is None:
+        default = CLOSE_ALL[3] if key == "close" else orb(key)[3]
+    try:
+        with open(SHORTCUTS) as f:
+            v = json.load(f).get(key)
+        key_code(v)
+        return v
+    except (OSError, ValueError, AttributeError, TypeError):
+        return default
+
+
+def _save_shortcut(which, text):
+    try:
+        with open(SHORTCUTS) as f:
+            d = json.load(f)
+        d = d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        d = {}
+    d[which] = text
+    os.makedirs(os.path.dirname(SHORTCUTS), exist_ok=True)
+    tmp = SHORTCUTS + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(d, f, indent=1)
+    os.replace(tmp, SHORTCUTS)
+
+
+def _target(which):
+    if which == "close":
+        return os.path.join(C, CLOSE_ALL[2]), "orbs-close-all.desktop", "Close All Orbs", CLOSE_ALL[1]
+    o = orb(which)
+    return paths(o)["toggle"], f"{o[2]}-toggle.desktop", f"Toggle {o[4]}", o[1]
+
+
+def shortcut_check(which, text):
+    """Before setting it: (what's wrong, or None; who in Plasma has it now, as "Action (Component)" names)."""
+    try:
+        code = key_code(text)
+    except ValueError as e:
+        return str(e), []
+    if not code & (MODS["meta"] | MODS["ctrl"] | MODS["alt"]):
+        return f"{text} has no Meta, Ctrl or Alt: on its own it would stop that key working everywhere else", []
+    for k, other in [(o[0], o[1]) for o in ORBS] + [("close", CLOSE_ALL[1])]:
+        if k != which and key_code(shortcut_for(k)) == code:
+            return f"{text} is already the shortcut for {other}", []
+    acc = accel()
+    if acc is None:
+        return None, []
+    own = {f for f, _ in launchers(_target(which)[0])}
+    return None, [f"{action} ({comp})" for c, _a, comp, action in acc.by_key(code) if c not in own]
+
+
+def shortcuts_report():
+    """Plasma's shortcuts back on (in case a pause from Orb-it was left), then each orb's shortcut: the one it
+    should have, what Plasma has on its launcher, and anything else in Plasma with the same keys."""
+    acc = accel()
+    if acc is None:
+        print("Can't reach Plasma's shortcut service")
+        return 1
+    print("Plasma's shortcuts: " + ("on" if acc.block(False) else "couldn't be switched back on"))
+    for which, label in [(o[0], o[1]) for o in ORBS] + [("close", CLOSE_ALL[1])]:
+        want = shortcut_for(which)
+        script = _target(which)[0]
+        ls = launchers(script)
+        has = {f: [key_name(c) for c in acc.keys(f)] for f, _ in ls}
+        others = [f"{action} ({comp})" for c, _a, comp, action in acc.by_key(key_code(want)) if c not in has]
+        on = ", ".join(f"{f}: {' '.join(k) or 'no key'}" for f, k in has.items()) or "no launcher"
+        mark = OK("✓") if any(want in k for k in has.values()) and not others else BAD("✗")
+        print(f" {mark} {label:<16} should be {want:<10} · Plasma has {on}"
+              + (f" · {want} also on {', '.join(others)}" if others else ""))
+    return 0
+
+
+def set_shortcut(which, text, override=False):
+    """Give an orb ("time", ...) or Close all orbs ("close") a new shortcut, like "Meta+T": set in Plasma now
+    and saved, so orbs doctor keeps it. override: take it from whatever in Plasma has it now. (ok, what happened)."""
+    try:
+        code = key_code(text)
+    except ValueError as e:
+        return False, str(e)
+    if not code & (MODS["meta"] | MODS["ctrl"] | MODS["alt"]):
+        return False, f"{text} has no Meta, Ctrl or Alt: on its own it would stop that key working everywhere else"
+    if which == "close":
+        script, fid, name, label = os.path.join(C, CLOSE_ALL[2]), "orbs-close-all.desktop", "Close All Orbs", CLOSE_ALL[1]
+    else:
+        o = orb(which)
+        script, fid, name, label = paths(o)["toggle"], f"{o[2]}-toggle.desktop", f"Toggle {o[4]}", o[1]
+    for k, other in [(o[0], o[1]) for o in ORBS] + [("close", CLOSE_ALL[1])]:
+        if k != which and key_code(shortcut_for(k)) == code:
+            return False, f"{text} is already the shortcut for {other}"
+    acc = accel()
+    if acc is None:
+        return False, "Can't reach Plasma's shortcut service right now"
+    ls = launchers(script)
+    if not ls:
+        add_launcher(fid, name, script, text, acc)
+        _save_shortcut(which, text)
+        return True, f"{label}: {text}" + ("" if acc.registered(fid) else " (works after your next login)")
+    target = next((f for f, _ in ls if acc.registered(f)), None)
+    if target is None:
+        if shutil.which("kwriteconfig6"):
+            subprocess.run(["kwriteconfig6", "--file", "kglobalshortcutsrc", "--group", "services", "--group", ls[0][0],
+                            "--key", "_launch", text], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        _save_shortcut(which, text)
+        return True, f"{label}: {text} (works after your next login)"
+    owners = [o for o in acc.by_key(code) if o[0] not in {f for f, _ in ls}]
+    if owners and not override:
+        c, a, comp, action = owners[0]
+        return False, f"{text} is already the shortcut for {action} ({comp})"
+    for c, a, _comp, _action in owners:                # taken over: it comes off what had it
+        acc.set(c, [k for k in acc.keys(c, a) if k != code], a)
+    before = acc.keys(target)
+    for f, _ in ls:
+        if f != target and acc.keys(f):
+            acc.set(f, [])
+    acc.set(target, [code])
+    if code not in acc.keys(target):
+        acc.set(target, before)
+        return False, f"Plasma didn't take {text}: something else in KDE already uses it"
+    _save_shortcut(which, text)
+    return True, f"{label}: {text}"
+
+
+class Accel:
+    SVC, PATH, IFACE = "org.kde.kglobalaccel", "/kglobalaccel", "org.kde.KGlobalAccel"
+
+    def __init__(self):
+        from gi.repository import Gio, GLib
+        import xml.etree.ElementTree as ET
+        self.Gio, self.GLib = Gio, GLib
+        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        xml = self.bus.call_sync(self.SVC, self.PATH, "org.freedesktop.DBus.Introspectable", "Introspect", None,
+                                 GLib.VariantType("(s)"), Gio.DBusCallFlags.NONE, 3000, None).unpack()[0]
+        self.sigs = {m.get("name"): [a.get("type") for a in m.iter("arg") if a.get("direction", "in") == "in"]
+                     for m in ET.fromstring(xml).iter("method")}
+
+    def call(self, method, sig, args, reply=None):
+        r = self.bus.call_sync(self.SVC, self.PATH, self.IFACE, method, self.GLib.Variant(sig, args),
+                               self.GLib.VariantType(reply) if reply else None, self.Gio.DBusCallFlags.NONE, 3000, None)
+        return r.unpack() if r is not None else None
+
+    def registered(self, comp):
+        try:
+            self.call("getComponent", "(s)", (comp,))
+            return True
+        except self.GLib.Error:
+            return False
+
+    def keys(self, comp, action="_launch"):
+        a = [comp, action, "", ""]
+        try:
+            if "shortcutKeys" in self.sigs:
+                out = []
+                for k in self.call("shortcutKeys", "(as)", (a,))[0]:
+                    first = k[0] if isinstance(k, (tuple, list)) else k
+                    if isinstance(first, (tuple, list)):
+                        first = first[0] if first else 0
+                    if first:
+                        out.append(first)
+                return out
+            return [c for c in self.call("shortcut", "(as)", (a,))[0] if c]
+        except self.GLib.Error:
+            return []
+
+    def set(self, comp, codes, action="_launch"):
+        a = [comp, action, "", ""]
+        if self.sigs.get("setForeignShortcutKeys") == ["as", "a(ai)"]:
+            self.call("setForeignShortcutKeys", "(asa(ai))", (a, [([c, 0, 0, 0],) for c in codes]))
+        else:
+            self.call("setForeignShortcut", "(asai)", (a, codes))
+
+    def by_key(self, code):
+        """Who in Plasma has this key now: [(component id, action id, component name, action name)]."""
+        for meth in ("globalShortcutsByKey", "getGlobalShortcutsByKey"):
+            ins = self.sigs.get(meth)
+            if ins is None:
+                continue
+            vals = []
+            for j, t in enumerate(ins):                 # the signature differs between KDE versions
+                if t == "(ai)":
+                    vals.append(([code, 0, 0, 0],))
+                elif t == "ai":
+                    vals.append([code, 0, 0, 0])
+                elif t == "i":
+                    vals.append(code if j == 0 else 0)   # the key, then "an exact match"
+                else:
+                    vals = None
+                    break
+            if vals is None:
+                continue
+            try:
+                r = self.bus.call_sync(self.SVC, self.PATH, self.IFACE, meth,
+                                       self.GLib.Variant("(" + "".join(ins) + ")", tuple(vals)), None,
+                                       self.Gio.DBusCallFlags.NONE, 3000, None)
+            except self.GLib.Error:
+                continue
+            out = []
+            for info in (r.unpack()[0] if r is not None else []):
+                # KGlobalShortcutInfo as Plasma sends it: action id, its name, component id, its name, then the
+                # context (the group its shortcuts are kept in) and that context's name, then the keys
+                s = [x for x in info if isinstance(x, str)]
+                if len(s) >= 4:
+                    out.append((s[2], s[0], s[3] or s[2], s[1] or s[0]))
+            return out
+        return []
+
+    def block(self, on):
+        """Pause Plasma's global shortcuts (while a new one is being typed, as KDE's own settings do), or resume."""
+        try:
+            self.call("blockGlobalShortcuts", "(b)", (bool(on),))
+            return True
+        except self.GLib.Error:
+            return False
+
+
+def accel():
+    try:
+        return Accel()
+    except Exception:
+        return None
+
+
+def launchers(script_path):
+    """Launcher files in ~/.local/share/applications whose command is this script."""
+    out = []
+    if not os.path.isdir(APPS):
+        return out
+    for f in sorted(os.listdir(APPS)):
+        if f.endswith(".desktop"):
+            try:
+                m = re.search(r"(?m)^Exec=(\S+)", open(os.path.join(APPS, f), encoding="utf-8", errors="replace").read())
+            except OSError:
+                continue
+            if m and os.path.basename(m.group(1)) == os.path.basename(script_path):
+                out.append((f, m.group(1)))
+    return out
+
+
+# ------------------------------------------------------------------ checks
+class Report:
+    def __init__(self):
+        self.rows, self.fixes, self.problems = [], [], 0
+
+    def add(self, ok, what, note="", fix=None):
+        self.rows.append((ok, what, note))
+        if ok is False:
+            self.problems += 1
+        if fix and ok is not True:
+            self.fixes.append(fix)
+
+
+def check_orb(o, acc, rep):
+    p = paths(o)
+    label = o[1]
+    if not os.path.isdir(p["dir"]):
+        rep.add(False, f"{label}: folder", f"{p['dir']} is missing (restore it from a backup)")
+        return
+    missing = [k for k in ("py", "start", "toggle", "backup") if not os.path.isfile(p[k])]
+    noexec = [k for k in ("start", "toggle", "backup") if os.path.isfile(p[k]) and not os.access(p[k], os.X_OK)]
+    if missing:
+        rep.add(False, f"{label}: files", "missing " + ", ".join(os.path.basename(p[k]) for k in missing))
+    elif noexec:
+        rep.add(False, f"{label}: files", "not executable: " + ", ".join(os.path.basename(p[k]) for k in noexec),
+                fix=(f"make {', '.join(os.path.basename(p[k]) for k in noexec)} executable",
+                     lambda: [os.chmod(p[k], os.stat(p[k]).st_mode | 0o111) for k in noexec]))
+    pids = procs(o)
+    if len(pids) == 1:
+        mb, up = memory(pids[0])
+        rep.add(True, f"{label}: running", f"pid {pids[0]}" + (DIM(f"  {mb} MB, up {age(up)}") if mb else ""))
+        if mb >= MEM_WARN:
+            # slowly growing memory (a leak) only shows after days; a restart gives it all back
+            rep.add(False if mb >= MEM_BAD else None, f"{label}: memory",
+                    f"{mb} MB after {age(up)} (normally under 150 MB): orbs restart {o[0]}",
+                    fix=(f"restart the {label.lower()} (it was using {mb} MB)",
+                         lambda: (stop(o), time.sleep(0.5), start(o))) if mb >= MEM_BAD else None)
+    elif not pids and off_map(o[0]):
+        rep.add(True, f"{label}: running", "off: not on the Trajectory map (put it there and it starts)")
+    elif not pids:
+        rep.add(False, f"{label}: running", "not running", fix=(f"start the {label.lower()}", lambda: start(o)))
+    else:
+        rep.add(False, f"{label}: running", f"{len(pids)} copies running",
+                fix=(f"restart the {label.lower()} (one copy)", lambda: (stop(o), time.sleep(0.5), start(o))))
+    frozen = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local/state"), "orbs",
+                          f"{o[2]}-frozen.log")
+    if os.path.isfile(frozen) and time.time() - os.path.getmtime(frozen) < 7 * 86400:
+        when = time.strftime("%a %-I:%M %p", time.localtime(os.path.getmtime(frozen)))
+        rep.add(None, f"{label}: froze", f"last {when}, restarted itself; where it was stuck: {frozen}")
+    slow = frozen[:-len("frozen.log")] + "slow.log"
+    if os.path.isfile(slow) and os.path.getsize(slow) and time.time() - os.path.getmtime(slow) < 86400:
+        try:
+            n = open(slow, encoding="utf-8", errors="replace").read().count("\n--- ") + 1
+        except OSError:
+            n = 1
+        when = time.strftime("%a %-I:%M %p", time.localtime(os.path.getmtime(slow)))
+        rep.add(None, f"{label}: stalled", f"{n}x (3 s or more), last {when}; where it was busy: {slow}")
+    # autostart
+    try:
+        a = open(p["auto"], encoding="utf-8").read()
+        ex = re.search(r"(?m)^Exec=(.*)$", a)
+        if (ex and ex.group(1).strip() == p["start"]) and not re.search(r"(?m)^Hidden=true", a):
+            rep.add(True, f"{label}: starts at login")
+        else:
+            rep.add(False, f"{label}: starts at login", "autostart entry points elsewhere or is turned off",
+                    fix=(f"rewrite {os.path.basename(p['auto'])}", lambda: write_autostart(o)))
+    except OSError:
+        rep.add(False, f"{label}: starts at login", "no autostart entry",
+                fix=(f"add {os.path.basename(p['auto'])}", lambda: write_autostart(o)))
+    check_shortcut(label, p["toggle"], shortcut_for(o[0], o[3]), acc, rep, default_id=f"{o[2]}-toggle.desktop",
+                   name=f"Toggle {o[4]}")
+
+
+def check_shortcut(label, script, want, acc, rep, default_id, name):
+    ls = launchers(script)
+    wrong = [(f, ex) for f, ex in ls if ex != script]
+    if wrong:
+        rep.add(False, f"{label}: shortcut launcher", ", ".join(f for f, _ in wrong) + " points at an old path",
+                fix=(f"point {', '.join(f for f, _ in wrong)} at {os.path.basename(script)} "
+                     "(the key follows at your next login)", lambda: [fix_exec(f, script) for f, _ in wrong]))
+    if not ls:
+        rep.add(False, f"{label}: shortcut", f"no launcher runs {os.path.basename(script)}",
+                fix=(f"add {default_id} with {want} (works after your next login)",
+                     lambda: add_launcher(default_id, name, script, want, acc)))
+        return
+    if acc is None:
+        rep.add(None, f"{label}: shortcut", "can't reach Plasma's shortcut service to check")
+        return
+    want_c = key_code(want)
+    have = {f: acc.keys(f) for f, _ in ls}
+    holders = [f for f, ks in have.items() if want_c in ks]
+    others = {f: [key_name(c) for c in ks if c != want_c] for f, ks in have.items()}
+    extra = {f: ks for f, ks in others.items() if ks}
+    if holders and not extra:
+        note = f"{want}" + (f"  {DIM('(' + str(len(ls) - 1) + ' spare launcher' + ('s' if len(ls) > 2 else '') + ' with no key)')}"
+                            if len(ls) > 1 else "")
+        rep.add(True, f"{label}: shortcut", note)
+        return
+    target = holders[0] if holders else next((f for f, _ in ls if acc.registered(f)), None)
+    what = (f"{want} isn't set" if not holders else "") + \
+        ("; also on " + ", ".join(f"{f} ({', '.join(k)})" for f, k in extra.items()) if extra else "")
+    if target is None:
+        rep.add(False, f"{label}: shortcut", f"{want} isn't set, and Plasma hasn't registered "
+                f"{', '.join(f for f, _ in ls)} yet (log out and back in, then run orbs doctor)")
+        return
+
+    def fix():
+        for f in have:
+            if f != target and have[f]:
+                acc.set(f, [])
+        acc.set(target, [want_c])
+    rep.add(False, f"{label}: shortcut", what.strip("; "), fix=(f"set {want} on {target}", fix))
+
+
+def write_autostart(o):
+    p = paths(o)
+    os.makedirs(AUTO, exist_ok=True)
+    open(p["auto"], "w").write(f"[Desktop Entry]\nType=Application\nName={o[4]}\nExec={p['start']}\n"
+                               "X-KDE-AutostartScript=true\n")
+
+
+def fix_exec(f, script):
+    path = os.path.join(APPS, f)
+    s = open(path, encoding="utf-8").read()
+    open(path, "w", encoding="utf-8").write(re.sub(r"(?m)^Exec=\S+", "Exec=" + script, s, count=1))
+    sycoca()
+
+
+def sycoca():
+    if shutil.which("kbuildsycoca6"):
+        subprocess.run(["kbuildsycoca6"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def add_launcher(fid, name, script, key, acc):
+    os.makedirs(APPS, exist_ok=True)
+    open(os.path.join(APPS, fid), "w").write(
+        f"[Desktop Entry]\nType=Application\nName={name}\nExec={script}\nNoDisplay=true\nStartupNotify=false\n"
+        "X-KDE-GlobalAccel-CommandShortcut=true\n")
+    sycoca()
+    if shutil.which("kwriteconfig6"):
+        subprocess.run(["kwriteconfig6", "--file", "kglobalshortcutsrc", "--group", "services", "--group", fid,
+                    "--key", "_launch", key], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if acc is not None and acc.registered(fid):
+        acc.set(fid, [key_code(key)])
+
+
+def linked_agents():
+    """The agents linked to the inbox (Orb-it's Add agent / Unlink); both when it isn't set."""
+    path = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "inbox-orb", "settings.json")
+    try:
+        v = json.load(open(path)).get("agents")
+        if isinstance(v, list):
+            return v
+    except (OSError, ValueError, AttributeError):
+        pass
+    return ["claude", "codex"]
+
+
+AGENT_LABELS = {"claude": "Claude Code", "codex": "Codex", "gemini": "Gemini", "opencode": "OpenCode"}
+
+
+def inbox_settings():
+    path = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "inbox-orb", "settings.json")
+    try:
+        d = json.load(open(path))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def agent_label(aid, accounts=None):
+    """"Claude Code", or "Claude Code · Work" for another account of it."""
+    kind = aid.split(":", 1)[0]
+    name = AGENT_LABELS.get(kind, kind.title())
+    acc = (accounts if accounts is not None else inbox_settings().get("accounts") or {}).get(aid) or {}
+    return f"{name} · {acc['label']}" if ":" in aid and acc.get("label") else name
+
+
+def check_inbox_links(rep):
+    linked = linked_agents()
+    accounts = inbox_settings().get("accounts") or {}
+    for kind in ("claude", "codex", "gemini", "opencode"):
+        ids = [a for a in linked if a.split(":", 1)[0] == kind]
+        if not ids:
+            rep.add(True, AGENT_LABELS[kind], "not linked (add it in Orb-it)")
+        for aid in ids:
+            name = agent_label(aid, accounts)
+            home = (accounts.get(aid) or {}).get("home")
+            if kind == "claude":
+                path = os.path.join(home or os.path.join(HOME, ".claude"), "settings.json")
+                files = [(path, "")]
+            elif kind == "codex":
+                path = os.path.join(home or os.environ.get("CODEX_HOME") or os.path.join(HOME, ".codex"), "hooks.json")
+                files = [(path, "")]
+            elif kind == "gemini" and home:
+                files = [(os.path.join(home, ".gemini/config/hooks.json"), "Antigravity")]
+            elif kind == "gemini":
+                files = [(os.path.join(HOME, ".gemini/config/hooks.json"), "Antigravity"),
+                         (os.path.join(HOME, ".gemini/settings.json"), "Gemini CLI")]
+            else:
+                cfg = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "opencode")
+                files = [(os.path.join(cfg, "plugins", "inbox-orb.js"), "")]
+            n, where, text = 0, [], ""
+            for path, what in files:
+                try:
+                    text = open(path).read()
+                except OSError:
+                    continue
+                k = text.count("/inbox-orb/agent-event")
+                if k:
+                    n += k
+                    where.append(f"{what} {k}".strip())
+            if n:
+                detail = f"{n} inbox hook{'s' if n != 1 else ''}" + (f" ({', '.join(where)})" if kind == "gemini" else "")
+                if kind == "codex":
+                    detail += " (trust them in Codex with /hooks)"
+                rep.add(True, f"{name} hooks", detail)
+            else:
+                rep.add(None if kind in ("claude", "codex") and not os.path.exists(files[0][0]) else False,
+                        f"{name} hooks", "none (Reinstall hooks in Orb-it)")
+            if kind == "claude":
+                tap = "claude-statusline-tap" in text
+                rep.add(tap or None, f"{name.replace('Claude Code', 'Claude')} usage", "read from its status line" if tap
+                        else "not set up (Reinstall hooks in Orb-it)")
+
+
+def backup_all_path():
+    return next((b for b in BACKUP_ALL if os.path.isfile(b)), None)
+
+
+def check_backups(rep):
+    link = os.path.join(BIN, "backup-all")
+    real = backup_all_path()
+    if os.path.isfile(link) and os.access(link, os.X_OK):
+        rep.add(True, "backup-all command", f"-> {os.path.realpath(link)}")
+    elif real:
+        rep.add(False, "backup-all command", "~/.local/bin/backup-all is missing or broken",
+                fix=(f"point ~/.local/bin/backup-all at {real}", lambda: relink(link, real)))
+    else:
+        rep.add(False, "backup-all command", "no backup-all found")
+    bundles = sorted((f for f in os.listdir(os.path.join(C, "backups")) if f.startswith("all-backup-"))
+                     if os.path.isdir(os.path.join(C, "backups")) else [])
+    if bundles:
+        age = (time.time() - os.path.getmtime(os.path.join(C, "backups", bundles[-1]))) / 86400
+        when = "today" if age < 1 else f"{age:.0f} day{'s' if age >= 1.5 else ''} ago"
+        rep.add(True if age < 7 else None, "last full backup", when + ("" if age < 7 else " (run orbs backup)"))
+    else:
+        rep.add(None, "last full backup", "none yet (run orbs backup)")
+    if real and "time-orb" not in open(real).read():
+        rep.add(False, "backup-all parts", f"{real} still uses the old orb names")
+
+
+def relink(link, target):
+    os.makedirs(os.path.dirname(link), exist_ok=True)
+    if os.path.lexists(link):
+        os.remove(link)
+    os.symlink(target, link)
+
+
+def git(*args, capture=True):
+    return subprocess.run(["git", "-C", C, *args], capture_output=capture, text=True)
+
+
+def check_git(rep):
+    if not os.path.isdir(os.path.join(C, ".git")):
+        rep.add(None, "history (git)", "not set up (run /customizations/orbs/install.sh)")
+        return
+    st = git("status", "--porcelain")
+    n = len([l for l in st.stdout.splitlines() if l.strip()])
+    last = git("log", "-1", "--format=%cr: %s").stdout.strip()
+    rep.add(True if n == 0 else None, "history (git)",
+            (f"{n} unsaved change{'s' if n != 1 else ''} (orbs changes / orbs save)" if n else "everything saved")
+            + (DIM(f"  last save {last}") if last else ""))
+
+
+# ------------------------------------------------------------------ GitHub copy
+REMOTE = "github"
+STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local/state"), "orbs")
+PUSHED = os.path.join(STATE, "github-pushed")       # when a copy to GitHub last worked
+
+# Things that must never leave this computer. Checked in every save before it's copied.
+SECRETS = [
+    ("GitHub token", r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{40,}"),
+    ("Anthropic key", r"\bsk-ant-[A-Za-z0-9_-]{20,}"),
+    ("OpenAI-style key", r"\bsk-(?:proj-)?[A-Za-z0-9_-]{32,}"),
+    ("AWS key", r"\bAKIA[0-9A-Z]{16}\b"),
+    ("Google key", r"\bAIza[0-9A-Za-z_-]{35}\b"),
+    ("Slack token", r"\bxox[abposr]-[A-Za-z0-9-]{10,}"),
+    ("private key", r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    ("password or token in a setting",
+     r"(?i)\b(?:password|passwd|secret|token|api[_-]?key)\b\s*[:=]\s*[\"'][^\"'\s$]{8,}[\"']"),
+]
+TOO_BIG = 95 * 1024 * 1024                          # GitHub refuses files over 100 MB
+
+
+def branch():
+    return git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip() or "main"
+
+
+def has_remote():
+    return REMOTE in git("remote").stdout.split()
+
+
+def scan(rng):
+    """Problems in the saves in git range rng (e.g. 'github/main..HEAD', or 'HEAD' for all):
+    [(kind, commit, file, line)] for secrets, and files too big for GitHub."""
+    found = []
+    p = subprocess.Popen(["git", "-C", C, "log", "-p", "--no-color", "--no-ext-diff", "--format=@@commit %h",
+                          "--diff-filter=AM", rng], stdout=subprocess.PIPE, text=True, errors="replace")
+    pats = [(k, re.compile(r)) for k, r in SECRETS]
+    commit = path = None
+    for line in p.stdout:
+        if line.startswith("@@commit "):
+            commit = line.split()[1]
+        elif line.startswith("+++ "):
+            path = line[6:].rstrip("\n") if line.startswith("+++ b/") else None
+        elif line.startswith("+") and path and len(line) < 4000:
+            for kind, rx in pats:
+                if rx.search(line):
+                    found.append((kind, commit, path, line[1:].strip()))
+                    break
+    p.wait()
+    big = git("rev-list", "--objects", rng).stdout.splitlines()
+    if big:
+        sizes = subprocess.run(["git", "-C", C, "cat-file", "--batch-check=%(objecttype) %(objectsize) %(rest)"],
+                               input="\n".join(l.split()[0] + " " + " ".join(l.split()[1:]) for l in big),
+                               capture_output=True, text=True).stdout
+        for l in sizes.splitlines():
+            parts = l.split(" ", 2)
+            if len(parts) >= 2 and parts[0] == "blob" and int(parts[1]) > TOO_BIG:
+                found.append(("file over 100 MB", "", parts[2] if len(parts) > 2 else "?", ""))
+    return found
+
+
+def show_problems(found):
+    seen = set()
+    for kind, commit, path, line in found:
+        if (kind, path) in seen:
+            continue
+        seen.add((kind, path))
+        hint = (line[:12] + "…") if line else ""
+        print(f"   {BAD('✗')} {kind}: {path}" + (DIM(f"  (save {commit}: {hint})") if commit else ""))
+
+
+def still_there(found):
+    """The problem files that still have the problem now (not only in older saves)."""
+    now = scan_files()
+    return [f for f in found if (f[0], f[2]) in now]
+
+
+def scan_files():
+    """(kind, file) for problems in the files as they are in the latest save."""
+    out = set()
+    pats = [(k, re.compile(r)) for k, r in SECRETS]
+    for path in git("ls-files").stdout.splitlines():
+        full = os.path.join(C, path)
+        try:
+            if os.path.getsize(full) > TOO_BIG:
+                out.add(("file over 100 MB", path))
+                continue
+            with open(full, "rb") as fh:
+                data = fh.read()
+        except OSError:
+            continue
+        if b"\0" in data[:8000]:
+            continue                                           # a picture or other binary file
+        text = data.decode("utf-8", "replace")
+        for kind, rx in pats:
+            if any(len(l) < 4000 and rx.search(l) for l in text.splitlines()):
+                out.add((kind, path))
+                break
+    return out
+
+
+def combine(rng_base):
+    """Fold the saves not yet on GitHub into one (files stay exactly as they are now), so a
+    secret that was saved and then taken out again never leaves this computer."""
+    msgs = git("log", "--format=%s", f"{rng_base}..HEAD" if rng_base else "HEAD").stdout.splitlines()
+    if rng_base:
+        git("reset", "-q", "--soft", rng_base)
+    else:
+        git("update-ref", "-d", "HEAD")                    # first copy: start the history over
+    body = "\n".join(f"- {m}" for m in reversed(msgs[:40]))
+    git("commit", "-q", "-m", f"{len(msgs)} saves combined (before copying to GitHub)\n\n{body}")
+
+
+def blocked(found, rng_base):
+    left = still_there(found)
+    if left:
+        print(BAD("Not copied to GitHub:") + " something in your files shouldn't leave this computer:")
+        show_problems(left)
+        print(DIM("   Take it out of the file, then: orbs save. To keep a file out of the history instead:\n"
+                  "   add its name to /customizations/.gitignore, then: git -C /customizations rm -q --cached FILE"))
+        return
+    print(BAD("Not copied to GitHub:") + " it's gone from your files now, but older saves still have it:")
+    show_problems(found)
+    n = git("rev-list", "--count", f"{rng_base}..HEAD" if rng_base else "HEAD").stdout.strip()
+    how = "orbs push --combine" if has_remote() else "orbs github --combine"
+    print(DIM(f"   {how} folds the {n} saves not yet on GitHub into one (your files stay exactly\n"
+              "   as they are now) and copies that, so it never leaves this computer."))
+
+
+def push(quiet=False, combine_first=False):
+    """Copy the saves to GitHub. Never asks for a password (it would hang a backup)."""
+    if not has_remote():
+        if not quiet:
+            print("GitHub copy isn't set up yet: orbs github")
+        return 1
+    if pushes_to_public():
+        print("GitHub copy: not copied: /customizations points at your public repository, which is for others to\n"
+              "   install from. Your history belongs in the private one: run publish once, or\n"
+              f"   git -C {C} remote set-url {REMOTE} https://github.com/OWNER/Orb-it-Desktop-Manager-private.git")
+        return 1
+    b = branch()
+    tracked = git("rev-parse", "--verify", "-q", f"{REMOTE}/{b}").returncode == 0
+    rng = f"{REMOTE}/{b}..HEAD" if tracked else "HEAD"
+    if git("rev-list", "--count", rng).stdout.strip() == "0":
+        if not quiet:
+            print("GitHub copy: already up to date.")
+        _stamp()
+        return 0
+    found = scan(rng)
+    base = f"{REMOTE}/{b}" if tracked else ""
+    if found and combine_first and not still_there(found):
+        combine(base)
+        found = scan(f"{base}..HEAD" if base else "HEAD")
+    if found:
+        blocked(found, base)
+        return 1
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never", GIT_ASKPASS="true", SSH_ASKPASS="true")
+    try:
+        r = subprocess.run(["git", "-C", C, "push", "-q", "-u", REMOTE, b], capture_output=True, text=True,
+                           env=env, timeout=90)
+    except subprocess.TimeoutExpired:
+        print("GitHub copy: GitHub didn't answer in time; it will be copied with the next save.")
+        return 1
+    if r.returncode == 0:
+        _stamp()
+        n = git("rev-list", "--count", "HEAD").stdout.strip()
+        print("Copied to GitHub." if quiet else f"Copied to GitHub ({n} saves in all).")
+        return 0
+    err = (r.stderr or "").strip().splitlines()
+    why = err[-1] if err else "unknown error"
+    if re.search(r"Authentication|could not read Username|403|denied", r.stderr or "", re.I):
+        why = "GitHub didn't accept the sign-in (run: gh auth login, then: orbs push)"
+    elif re.search(r"Could not resolve|unable to access|timed out|Network", r.stderr or "", re.I):
+        why = "couldn't reach GitHub (offline?); it will be copied with the next save"
+    print(f"GitHub copy: not copied: {why}")
+    return 1
+
+
+def pushes_to_public():
+    """True if the remote is the repository publish made public (named in ~/.config/orbs/public-repo)."""
+    try:
+        with open(os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"),
+                               "orbs", "public-repo")) as f:
+            public = f.read().strip()
+    except OSError:
+        return False
+    url = git("config", "--get", f"remote.{REMOTE}.url").stdout.strip()
+    return bool(public) and bool(re.search(rf"[/:]{re.escape(public)}(\.git)?/?$", url, re.I))
+
+
+def _stamp():
+    try:
+        os.makedirs(STATE, exist_ok=True)
+        open(PUSHED, "w").write(time.strftime("%Y-%m-%d %H:%M:%S\n"))
+    except OSError:
+        pass
+
+
+def github_setup(name, combine_first=False):
+    if not os.path.isdir(os.path.join(C, ".git")):
+        sys.exit("orbs: history isn't set up yet; run /customizations/orbs/install.sh")
+    if has_remote():
+        url = git("remote", "get-url", REMOTE).stdout.strip()
+        print(f"Already set up: {url}")
+        return push()
+    if not shutil.which("gh"):
+        sys.exit("This uses GitHub's own command, gh. Install it, then run orbs github again:\n"
+                 "   sudo dnf install gh")
+    if subprocess.run(["gh", "auth", "status"], capture_output=True).returncode != 0:
+        print("First, sign in to GitHub (pick GitHub.com, HTTPS, and log in with a web browser):\n")
+        if subprocess.call(["gh", "auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web"]) != 0:
+            sys.exit("\nNot signed in; nothing was changed. Run orbs github again when ready.")
+    subprocess.run(["gh", "auth", "setup-git"], capture_output=True)      # git uses gh's sign-in to push
+    git("add", "-A")
+    git("commit", "-q", "-m", time.strftime("Saved %Y-%m-%d %H:%M (before the first GitHub copy)"))
+    print("Checking every save for passwords, keys and tokens before anything leaves this computer…")
+    found = scan("HEAD")
+    if found and combine_first and not still_there(found):
+        combine("")
+        found = scan("HEAD")
+    if found:
+        print(BAD("\nStopped: nothing was sent to GitHub."))
+        blocked(found, "")
+        print(DIM("   Then run orbs github again. (If one of these is a false alarm, ask to have it let through.)"))
+        return 1
+    n = git("rev-list", "--count", "HEAD").stdout.strip()
+    print(f"Nothing found in {n} saves.\nMaking a private repository {name!r} on your GitHub account…")
+    r = subprocess.run(["gh", "repo", "create", name, "--private", "--source", C, "--remote", REMOTE,
+                        "--description", "Orb-it: Desktop Manager"],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        msg = (r.stderr or r.stdout).strip()
+        if "already exists" in msg:
+            sys.exit(f"You already have a repository called {name!r}. Use another name: orbs github NAME")
+        sys.exit(f"GitHub said: {msg}")
+    url = (r.stdout.strip().splitlines() or [""])[-1]
+    if not has_remote() and url.startswith("http"):
+        git("remote", "add", REMOTE, url + ".git")
+    if push() == 0:
+        print(f"\nPrivate copy: {git('remote', 'get-url', REMOTE).stdout.strip().removesuffix('.git')}\n"
+              "From now on, orbs save, orbs backup and backup-all copy each save there too.")
+        return 0
+    return 1
+
+
+def check_github(rep):
+    if not os.path.isdir(os.path.join(C, ".git")):
+        return
+    if not has_remote():
+        rep.add(None, "GitHub copy", "not set up (orbs github)")
+        return
+    b = branch()
+    behind = git("rev-list", "--count", f"{REMOTE}/{b}..HEAD").stdout.strip() if \
+        git("rev-parse", "--verify", "-q", f"{REMOTE}/{b}").returncode == 0 else "all"
+    last, age = "never", None
+    if os.path.isfile(PUSHED):
+        age = time.time() - os.path.getmtime(PUSHED)
+        last = time.strftime("%a %-I:%M %p", time.localtime(os.path.getmtime(PUSHED)))
+        if age > 86400 * 6:
+            last = time.strftime("%b %-d", time.localtime(os.path.getmtime(PUSHED)))
+    if behind == "0":
+        rep.add(True, "GitHub copy", f"up to date  {DIM('last copied ' + last)}")
+    elif age is not None and age > 7 * 86400:
+        rep.add(False, "GitHub copy", f"{behind} saves not copied; last copy worked {last} (orbs push says why)")
+    else:
+        rep.add(None, "GitHub copy", f"{behind} save{'s' if behind != '1' else ''} not copied yet (orbs push)")
+
+
+def check_common(rep):
+    common = os.path.join(C, "orbs", "common")
+    missing = [f for f in ("orb_link.py", "layout.py", "theme.py") if not os.path.isfile(os.path.join(common, f))]
+    if missing:
+        rep.add(False, "shared orb code", f"missing in {common}: {', '.join(missing)} (restore the orbs backup)")
+        return
+    theme = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "orbs", "theme.json")
+    if os.path.isfile(theme):
+        try:
+            json.load(open(theme))
+            rep.add(True, "shared orb code", f"theme: {theme}")
+        except ValueError as e:
+            rep.add(False, "shared orb code", f"{theme} isn't valid JSON ({e}); the orbs use the default look")
+    else:
+        rep.add(True, "shared orb code", "default theme")
+
+
+def status(fix=False, dry=False):
+    acc = accel()
+    rep = Report()
+    check_common(rep)
+    for o in ORBS:
+        check_orb(o, acc, rep)
+    check_shortcut(CLOSE_ALL[1], os.path.join(C, CLOSE_ALL[2]), shortcut_for("close"), acc, rep,
+                   default_id="orbs-close-all.desktop", name="Close All Orbs")
+    check_inbox_links(rep)
+    try:                                                 # Trajectory, Launchpad and Mission Control (Orb-it's)
+        sys.path.insert(0, os.path.join(C, "orb-it"))
+        import doctor_extra
+        doctor_extra.check_all(rep)
+    except Exception as e:
+        rep.add(None, "Trajectory, Launchpad and Mission Control", f"couldn't check ({e})")
+    check_backups(rep)
+    check_git(rep)
+    check_github(rep)
+    width = max(len(w) for _, w, _ in rep.rows)
+    for ok, what, note in rep.rows:
+        mark = OK("✓") if ok is True else (BAD("✗") if ok is False else WARN("!"))
+        print(f" {mark} {what:<{width}}  {note}")
+    if not fix:
+        if rep.fixes:
+            print(f"\n{len(rep.fixes)} thing{'s' if len(rep.fixes) != 1 else ''} orbs doctor can fix.")
+        elif rep.problems:
+            print("\nNothing here that orbs doctor can fix by itself; see the notes above.")
+        else:
+            print("\nAll good.")
+        return 1 if rep.problems else 0
+    if not rep.fixes:
+        print("\nNothing to fix." if not rep.problems else "\nNothing orbs doctor can fix by itself; see the notes above.")
+        return 1 if rep.problems else 0
+    print()
+    for what, fn in rep.fixes:
+        if dry:
+            print(f" would: {what}")
+            continue
+        try:
+            fn()
+            print(f" {OK('fixed')}  {what}")
+        except Exception as e:
+            print(f" {BAD('failed')} {what}: {e}")
+    return 0
+
+
+# ------------------------------------------------------------------ commands
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return 0
+    cmd, rest = argv[0], argv[1:]
+    chosen = [orb(a) for a in rest] if cmd in ("start", "stop", "restart") and rest else ORBS
+    if cmd == "status":
+        return status()
+    if cmd == "doctor":
+        return status(fix=True, dry="--dry-run" in rest)
+    if cmd == "start":
+        for o in chosen:
+            if procs(o):
+                print(f"{o[1]}: already running")
+            elif off_map(o[0]):
+                print(f"{o[1]}: not on the Trajectory map, so it doesn't run (put it there and it starts)")
+            else:
+                start(o)
+                print(f"{o[1]}: started")
+        return 0
+    if cmd == "stop":
+        for o in chosen:
+            print(f"{o[1]}: {'stopped' if stop(o) else 'was not running'}")
+        return 0
+    if cmd == "restart":
+        for o in chosen:
+            if off_map(o[0]):
+                stop(o)
+                print(f"{o[1]}: not on the Trajectory map, so it doesn't run (put it there and it starts)")
+                continue
+            stop(o)
+            start(o)
+            print(f"{o[1]}: restarted")
+        return 0
+    if cmd == "shortcuts":
+        return shortcuts_report()
+    if cmd == "vms":
+        sys.path.insert(0, os.path.join(C, "system-orb"))
+        try:
+            import vms
+        except Exception as e:
+            sys.exit(f"The System orb's vms.py couldn't load: {e}")
+        print(vms.report())
+        return 0
+    if cmd == "shortcut":
+        args = [a for a in rest if a != "--override"]
+        if len(args) != 2:
+            sys.exit("usage: orbs shortcut ORB|close KEYS [--override]   (e.g. orbs shortcut time Meta+T)")
+        ok, what = set_shortcut(args[0] if args[0] == "close" else orb(args[0])[0], args[1],
+                                override="--override" in rest)
+        if not ok and "already the shortcut for" in what and "--override" not in rest and " (" in what:
+            what += "; add --override to take it"
+        print(what)
+        return 0 if ok else 1
+    if cmd == "toggle":
+        if len(rest) != 1:
+            sys.exit("usage: orbs toggle ORB")
+        return subprocess.call([paths(orb(rest[0]))["toggle"]])
+    if cmd in ("save", "changes", "history", "backup", "push"):
+        if not os.path.isdir(os.path.join(C, ".git")) and cmd != "backup":
+            sys.exit("orbs: history isn't set up yet; run /customizations/orbs/install.sh")
+    if cmd == "save":
+        msg = " ".join(rest) or time.strftime("Saved %Y-%m-%d %H:%M")
+        git("add", "-A")
+        r = git("commit", "-q", "-m", msg)
+        print(f"Saved: {msg}" if r.returncode == 0 else "Nothing new to save.")
+        if has_remote():
+            push(quiet=True)
+        return 0
+    if cmd == "push":
+        return push(quiet="--quiet" in rest, combine_first="--combine" in rest)
+    if cmd == "github":
+        names = [a for a in rest if not a.startswith("-")]
+        return github_setup(names[0] if names else "Orb-it-Desktop-Manager-private", combine_first="--combine" in rest)
+    if cmd == "changes":
+        git("add", "-A", "--intent-to-add")
+        out = git("status", "--short").stdout.strip()
+        if not out:
+            print("No changes since the last save.")
+            return 0
+        print(out)
+        print()
+        print(git("diff", "--stat").stdout.rstrip())
+        print(DIM("\nSee every line: git -C /customizations diff   ·   record them: orbs save \"what you changed\""))
+        return 0
+    if cmd == "history":
+        n = rest[0] if rest and rest[0].isdigit() else "15"
+        print(git("log", f"-{n}", "--format=%h  %cd  %s", "--date=format:%Y-%m-%d %H:%M").stdout.rstrip()
+              or "No saves yet.")
+        print(DIM("\nWhat one save changed: git -C /customizations show --stat <id>"))
+        return 0
+    if cmd == "backup":
+        if os.path.isdir(os.path.join(C, ".git")):
+            git("add", "-A")
+            if git("commit", "-q", "-m", time.strftime("Before backup %Y-%m-%d %H:%M")).returncode == 0:
+                print("Saved the current state in the history first.")
+        b = os.path.join(BIN, "backup-all")
+        b = b if os.path.isfile(b) else backup_all_path()
+        if not b:
+            sys.exit("orbs: no backup-all found")
+        return subprocess.call([b])
+    sys.exit(f"orbs: unknown command {cmd!r}; try orbs help")
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]) or 0)

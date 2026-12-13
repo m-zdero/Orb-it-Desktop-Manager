@@ -1,0 +1,14 @@
+[Unit]
+Description=Watch application launchers for the Lines icon theme
+
+[Path]
+PathChanged=%h/.local/share/applications
+PathChanged=%h/.local/share/flatpak/exports/share/applications
+PathChanged=/var/lib/flatpak/exports/share/applications
+PathChanged=/var/lib/snapd/desktop/applications
+PathChanged=/usr/local/share/applications
+PathChanged=/usr/share/applications
+Unit=lines-icons.service
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,23 @@
+# Zed: an Orb-it theme (Base16 template, MIT, tinted-theming/tinted-zed), chosen in its settings; live.
+id = "zed"
+name = "Zed"
+when = "live"
+order = 20
+
+[detect]
+commands = ["zed", "zeditor", "zedit"]
+flatpaks = ["dev.zed.Zed"]
+
+[vars]
+dir = { flatpak = "{home}/.var/app/dev.zed.Zed/config/zed", else = "{config}/zed" }
+settings = "{dir}/settings.json"
+theme = "{dir}/themes/orb-it.json"
+
+[[files]]
+path = "{theme}"
+template_file = "zed-base16.mustache"
+
+[[jsonc]]
+file = "{settings}"
+key = "theme"
+value = '"Orb-it"'

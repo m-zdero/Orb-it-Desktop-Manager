@@ -1,0 +1,7 @@
+id = "arduino"
+name = "Arduino IDE"
+cannot = "only its own themes"
+order = 99
+
+[detect]
+flatpaks = ["cc.arduino.IDE2"]

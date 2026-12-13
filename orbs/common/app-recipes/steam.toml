@@ -1,0 +1,7 @@
+id = "steam"
+name = "Steam"
+cannot = "needs a skin"
+order = 99
+
+[detect]
+commands = ["steam"]

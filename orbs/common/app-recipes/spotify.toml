@@ -1,0 +1,8 @@
+id = "spotify"
+name = "Spotify"
+cannot = "needs Spicetify"
+order = 99
+
+[detect]
+commands = ["spotify"]
+flatpaks = ["com.spotify.Client"]

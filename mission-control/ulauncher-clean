@@ -1,0 +1,624 @@
+#!/bin/bash
+# Wait for this session's display. After logging out and back in, autostart can run
+# before KWin is up, with the previous session's display name: pick up the current
+# one from the session environment and wait (up to 30 s) until it actually exists.
+wait_for_display() {
+    local rt="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" k v i
+    for i in $(seq 1 60); do
+        while IFS='=' read -r k v; do
+            case "$k" in WAYLAND_DISPLAY|DISPLAY) export "$k=$v" ;; esac
+        done < <(systemctl --user show-environment 2>/dev/null)
+        if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -S "$rt/$WAYLAND_DISPLAY" ]; then return 0; fi
+        sleep 0.5
+    done
+    return 0    # try anyway; the app reports its own error if there is still no display
+}
+wait_for_display
+
+exec /usr/bin/python3 -c '
+import os, shutil, subprocess, sys, traceback
+sys.argv[0] = "ulauncher"
+import gi
+gi.require_version("GLib", "2.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "3.0")
+gi.require_version("Pango", "1.0")
+gi.require_version("PangoCairo", "1.0")
+from gi.repository import GLib, Gdk, Gtk, Pango, PangoCairo
+GLib.set_prgname("ulauncher")
+
+def _warn(what):
+    sys.stderr.write("ulauncher-clean: could not patch %s, continuing with stock Ulauncher\n" % what)
+    traceback.print_exc()
+
+try:
+    import ulauncher.search.apps.AppDb as appdb_mod
+    appdb_mod.AppDb.put_app = lambda self, app: None
+    appdb_mod.AppDb.find = lambda self, query: []
+except Exception:
+    _warn("app search")
+
+LAUNCHER_BIN = os.path.expanduser("~/.local/bin/mission-control")
+sys.path.insert(0, os.path.dirname(os.path.realpath(LAUNCHER_BIN)))
+sys.path.insert(1, "/customizations/mission-control")
+try:
+    from mission_control_math import evaluate as evaluate_arithmetic   # only runs when the query ends with "="
+except Exception:
+    evaluate_arithmetic = lambda q: None
+try:
+    import mission_control_config as ZCFG                             # your settings (Orb-it: Mission Control)
+except Exception:
+    ZCFG = None
+try:
+    import mission_control_icons as ZI                                # the knowledge deities pictograms
+except Exception:
+    ZI = None
+try:
+    import mission_control_place as ZPLACE                            # where the bar opens: Mission Control on the map
+except Exception:
+    ZPLACE = None
+PLACE = {"p": None, "collapsed": False}                    # collapsed: the orb that stays, waiting
+
+def bar_align():
+    """How the orb lines up in the bar window: it grows from there (toward the middle of the screen)."""
+    return PLACE["p"].halign() if PLACE["p"] is not None else Gtk.Align.CENTER
+_SETTINGS = {"mtime": None, "cfg": None}
+
+def settings():
+    """Mission Control settings, read again whenever the file changes (None: as Mission Control always was)."""
+    if ZCFG is None:
+        return None
+    try:
+        m = os.path.getmtime(ZCFG.PATH)
+    except OSError:
+        m = 0
+    if _SETTINGS["mtime"] != m:
+        try:
+            _SETTINGS["cfg"] = ZCFG.load()
+        except Exception:
+            _SETTINGS["cfg"] = None
+        _SETTINGS["mtime"] = m
+    return _SETTINGS["cfg"]
+
+def copy_to_clipboard(text: str):
+    cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+    cb.set_text(text, -1)
+    cb.store()
+    if shutil.which("wl-copy"):
+        subprocess.Popen(["wl-copy", "--", text], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+def sync_empty_class(entry):
+    ctx = entry.get_style_context()
+    if entry.get_text():
+        ctx.remove_class("empty-bar")
+    else:
+        ctx.add_class("empty-bar")
+
+BAR = {"deity": None}                                          # the knowledge deity shown this time
+
+def new_deity(*_):
+    """Each time the bar opens: another knowledge deity (when the bar shows one)."""
+    if ZCFG is not None:
+        try:
+            BAR["deity"] = ZCFG.next_deity()                   # all of them in a random order, then again
+        except Exception:
+            BAR["deity"] = ZCFG.random_deity(BAR["deity"])
+    return False
+
+STYLE = {"provider": None, "css": None}
+GROW = {"id": 0}
+HOLD_S, GROW_S = 0.45, 0.30                                    # an orb for a moment, then a pill
+SHRINK_S, REST_S = 0.24, 0.16                                  # closing: back into the orb, then gone
+ICON = {"alpha": 0.0, "cache": {}}
+CLOSING = {"on": False}
+
+def icon_svg(win):
+    """The picture in the orb: this time knowledge deity (or the one you chose), or your own icon."""
+    if ZCFG is None:
+        return ""
+    c = win.input.get_style_context().get_color(Gtk.StateFlags.NORMAL)
+    colour = "#%02x%02x%02x" % (int(c.red * 255), int(c.green * 255), int(c.blue * 255))
+    return ZCFG.orb_icon(settings() or ZCFG.load(), BAR["deity"], colour)
+
+def icon_pixbuf(win, px):
+    """The orb picture at px pixels across, or None."""
+    svg = icon_svg(win)
+    if not svg or px < 4:
+        return None
+    key = (svg, px)
+    pb = ICON["cache"].get(key)
+    if pb is None:
+        try:
+            from gi.repository import GdkPixbuf
+            ld = GdkPixbuf.PixbufLoader.new_with_type("svg")
+            ld.set_size(px, px)
+            ld.write(svg.encode())
+            ld.close()
+            pb = ld.get_pixbuf()
+        except Exception:
+            pb = False
+        if len(ICON["cache"]) > 40:
+            ICON["cache"].clear()
+        ICON["cache"][key] = pb
+    return pb or None
+
+def paint_icon(body, cr, win):
+    """The orb picture, over the bar while it is an orb."""
+    if ICON["alpha"] <= 0.01:
+        return False
+    sf = max(1, body.get_scale_factor())
+    h = body.get_allocated_height()
+    px = int(h * 0.56) * sf
+    pb = icon_pixbuf(win, px)
+    if pb is None:
+        return False
+    cr.save()
+    cr.scale(1.0 / sf, 1.0 / sf)
+    x = (body.get_allocated_width() * sf - px) / 2.0
+    y = (h * sf - px) / 2.0
+    Gdk.cairo_set_source_pixbuf(cr, pb, x, y)
+    cr.paint_with_alpha(ICON["alpha"])
+    cr.restore()
+    return False
+
+def apply_bar_style(win=None):
+    """The bar words size, and with the orb on, pill ends: a radius of half the bar height, measured here
+    (in GTK 3 a bigger radius would hold the bar wider than an orb)."""
+    cfg = settings()
+    scale = ZCFG.bar_scale(cfg) if cfg is not None else 1.3
+    orb = cfg is None or cfg.get("bar_orb", True)
+    name = Gtk.Settings.get_default().get_property("gtk-font-name") or "Sans 10"
+    try:
+        base = float(name.rsplit(" ", 1)[-1])
+    except ValueError:
+        base = 10.0
+    css = ".input { font-size: %.1fpt; }" % (base * scale)
+    load_css(css)
+    if orb and win is not None:
+        h = bar_height(win.window_body)
+        load_css(css + " .app { border-radius: %dpx; }" % (h // 2))
+
+def bar_height(body):
+    """The bar height (GTK counts its margins in its preferred height)."""
+    return body.get_preferred_height()[1] - body.get_margin_top() - body.get_margin_bottom()
+
+def load_css(css):
+    if css == STYLE["css"]:
+        return
+    if STYLE["provider"] is None:
+        STYLE["provider"] = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), STYLE["provider"],
+                                                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 5)
+    STYLE["provider"].load_from_data(css.encode())
+    STYLE["css"] = css
+
+def settle(win):
+    """The bar at its full width, words showing (the end of the growing, or skipping it)."""
+    body = win.window_body
+    if GROW["id"]:
+        body.remove_tick_callback(GROW["id"])
+        GROW["id"] = 0
+    body.set_size_request(-1, -1)
+    body.set_halign(Gtk.Align.FILL)
+    win.input.set_opacity(1.0)
+    ICON["alpha"] = 0.0
+    CLOSING["on"] = False
+    cfg = settings()
+    if cfg is not None and not cfg.get("bar_orb", True):
+        win.prefs_btn.show()                                   # (with the orb it stays out: the words keep still)
+
+def grow(win, hold=None):
+    """Each time the bar opens: an orb (as wide as the bar is tall) that grows into the full pill."""
+    settle(win)
+    apply_bar_style(win)
+    cfg = settings()
+    if cfg is not None and not cfg.get("bar_orb", True):
+        return False
+    body, entry = win.window_body, win.input
+    full = win.get_size()[0] - body.get_margin_start() - body.get_margin_end()
+    h = bar_height(body)
+    if full <= h + 8:
+        return False
+    entry.set_width_chars(1)                                   # (so the bar can be as narrow as an orb)
+    entry.set_opacity(0.0)
+    ICON["alpha"] = 1.0
+    win.prefs_btn.hide()
+    body.set_halign(bar_align())
+    body.set_size_request(h, -1)
+    if PLACE["collapsed"]:
+        body.queue_draw()
+        return False                                           # the orb that stays: just the orb, for now
+    hold_s = HOLD_S if hold is None else hold
+    start = {"t": None}
+
+    def tick(widget, clock):
+        now = clock.get_frame_time() / 1000000.0
+        if start["t"] is None:
+            start["t"] = now
+        t = now - start["t"] - hold_s
+        if t < 0:
+            body.queue_draw()
+            return True
+        p = min(1.0, t / GROW_S)
+        e = 1 - (1 - p) ** 3                                   # fast, then easing into place
+        body.set_size_request(int(h + (full - h) * e), -1)
+        ICON["alpha"] = max(0.0, 1 - p / 0.3)
+        entry.set_opacity(max(0.0, (p - 0.55) / 0.45))
+        body.queue_draw()
+        if p >= 1.0:
+            GROW["id"] = 0
+            settle(win)
+            return False
+        return True
+    GROW["id"] = body.add_tick_callback(tick)
+    return False
+
+def shrink(win, then):
+    """Closing: the words fade, the pill draws back into the orb, its picture comes back, then it is gone."""
+    body, entry = win.window_body, win.input
+    if GROW["id"]:
+        body.remove_tick_callback(GROW["id"])
+        GROW["id"] = 0
+    CLOSING["on"] = True
+    full = body.get_allocated_width()
+    h = bar_height(body)
+    if full <= h + 8:
+        then()
+        return
+    entry.set_width_chars(1)
+    win.prefs_btn.hide()
+    body.set_halign(bar_align())
+    body.set_size_request(full, -1)
+    start = {"t": None}
+
+    def tick(widget, clock):
+        if not CLOSING["on"]:
+            return False
+        now = clock.get_frame_time() / 1000000.0
+        if start["t"] is None:
+            start["t"] = now
+        t = now - start["t"]
+        p = min(1.0, t / SHRINK_S)
+        e = p * p * p                                          # slow to start, then closing in
+        body.set_size_request(int(full - (full - h) * e), -1)
+        entry.set_opacity(max(0.0, 1 - p / 0.25))
+        ICON["alpha"] = max(0.0, min(1.0, (p - 0.5) / 0.5))
+        body.queue_draw()
+        if t >= SHRINK_S + REST_S:
+            GROW["id"] = 0
+            then()
+            return False
+        return True
+    GROW["id"] = body.add_tick_callback(tick)
+
+MINI = {"on": False, "p": 0.0, "id": 0}                     # the orb that stays, as big as the other orbs
+MINI_GROW_S, MINI_SHRINK_S = 0.22, 0.18
+
+def mini_rects(win):
+    """(x, y, size) of the small orb, and of the bar as an orb, in the window."""
+    a = win.window_body.get_allocation()
+    big = (a.x + (a.width - a.height) / 2.0, a.y, float(a.height))
+    P = PLACE["p"]
+    small = P.mini if (P is not None and P.mini) else big
+    return small, big
+
+FADE = {"a": 1.0, "hover": False, "id": 0}                   # the small orb see-through until pointed at
+
+def fade_goal():
+    """How solid the small orb is: see-through while closed and not pointed at (Universe-all, Visibility)."""
+    P = PLACE["p"]
+    if P is None or not (MINI["on"] and PLACE["collapsed"]) or FADE["hover"] or MINI["id"]:
+        return 1.0
+    on, op = P.fade_settings()
+    return op if on else 1.0
+
+def fade_update(win, instant=False):
+    goal = fade_goal()
+    if FADE["id"]:
+        GLib.source_remove(FADE["id"])
+        FADE["id"] = 0
+    if instant or abs(goal - FADE["a"]) < 0.01:
+        FADE["a"] = goal
+        win.queue_draw()
+        return
+    start, t0 = FADE["a"], GLib.get_monotonic_time() / 1000000.0
+    span = 0.12 if goal > start else 0.45                     # quick to show up under the mouse, gentle going back
+
+    def step():
+        k = min(1.0, (GLib.get_monotonic_time() / 1000000.0 - t0) / span)
+        k = k * k * (3 - 2 * k)
+        FADE["a"] = start + (goal - start) * k
+        win.queue_draw()
+        if k >= 1.0:
+            FADE["id"] = 0
+            return False
+        return True
+    FADE["id"] = GLib.timeout_add(16, step)
+
+def fade_hover(win, on):
+    FADE["hover"] = on
+    fade_update(win)
+    return False
+
+def draw_mini(win, cr):
+    """The small orb (growing into the bar orb, or back), drawn in the bar theme."""
+    if not MINI["on"]:
+        return False
+    a = FADE["a"] if PLACE["collapsed"] else 1.0
+    if a < 0.999:
+        cr.push_group()
+    (sx, sy, sd), (bx, by, bd) = mini_rects(win)
+    p = MINI["p"]
+    d = sd + (bd - sd) * p
+    x = sx + (bx - sx) * p
+    y = sy + (by - sy) * p
+    ctx = win.window_body.get_style_context()
+    Gtk.render_background(ctx, cr, x, y, d, d)
+    Gtk.render_frame(ctx, cr, x, y, d, d)
+    sf = max(1, win.get_scale_factor())
+    px = int(d * 0.56) * sf
+    pb = icon_pixbuf(win, px)
+    if pb is not None:
+        cr.save()
+        cr.scale(1.0 / sf, 1.0 / sf)
+        Gdk.cairo_set_source_pixbuf(cr, pb, (x + d / 2.0) * sf - px / 2.0, (y + d / 2.0) * sf - px / 2.0)
+        cr.paint()
+        cr.restore()
+    if a < 0.999:
+        cr.pop_group_to_source()
+        cr.paint_with_alpha(a)
+    return False
+
+def mini_stop(win):
+    if MINI["id"]:
+        win.remove_tick_callback(MINI["id"])
+        MINI["id"] = 0
+
+def mini_show(win, p=0.0):
+    """The small orb now (the bar hidden under it)."""
+    mini_stop(win)
+    MINI["on"], MINI["p"] = True, p
+    win.window_body.set_opacity(0.0)
+    win.queue_draw()
+
+def mini_off(win):
+    mini_stop(win)
+    MINI["on"] = False
+    win.window_body.set_opacity(1.0)
+    win.queue_draw()
+
+def mini_run(win, to, secs, then):
+    """The small orb growing (to 1: as big as the bar orb) or shrinking (to 0), then then()."""
+    if not MINI["on"]:
+        mini_show(win, 1.0 - to)
+    mini_stop(win)
+    start = {"t": None, "p": MINI["p"]}
+
+    def tick(widget, clock):
+        now = clock.get_frame_time() / 1000000.0
+        if start["t"] is None:
+            start["t"] = now
+        k = min(1.0, (now - start["t"]) / secs)
+        e = 1 - (1 - k) ** 3
+        MINI["p"] = start["p"] + (to - start["p"]) * e
+        win.queue_draw()
+        if k >= 1.0:
+            MINI["id"] = 0
+            then()
+            return False
+        return True
+    MINI["id"] = win.add_tick_callback(tick)
+
+def draw_placeholder(entry, cr):
+    if entry.get_text():
+        return False
+    cfg = settings()
+    if cfg is None:
+        text = "Ask away."
+    else:
+        if BAR["deity"] is None:
+            BAR["deity"] = ZCFG.random_deity()
+        text = ZCFG.bar_words(cfg, BAR["deity"])
+    if not text:
+        return False
+    layout = entry.create_pango_layout(text)
+    desc = entry.get_style_context().get_font(entry.get_state_flags()).copy()
+    desc.set_style(Pango.Style.ITALIC)
+    layout.set_font_description(desc)
+    _, logical = layout.get_pixel_extents()
+    w = entry.get_allocated_width()
+    h = entry.get_allocated_height()
+    x = max(0, (w - logical.width) / 2.0)
+    y = max(0, (h - logical.height) / 2.0)
+    cr.save()
+    c = entry.get_style_context().get_color(Gtk.StateFlags.NORMAL)   # the theme text colour, faint
+    cr.set_source_rgba(c.red, c.green, c.blue, 0.4)
+    cr.move_to(x, y)
+    PangoCairo.show_layout(cr, layout)
+    cr.restore()
+    return False
+
+LAST_RESULT = {"text": None}
+
+def patch_window():
+    import ulauncher.ui.windows.UlauncherWindow as uw_mod
+    W = uw_mod.UlauncherWindow
+    orig_show_results = W.show_results
+    orig_key_press = W.on_input_key_press_event
+    orig_finish_init = W.finish_initializing
+
+    def no_dropdown_show_results(self, results):
+        orig_show_results(self, results)
+        if getattr(self, "result_box", None):
+            self.result_box.hide()
+
+    def patched_key_press(self, widget, event):
+        if event.keyval not in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            return orig_key_press(self, widget, event)
+        query = widget.get_text().strip()
+        if not query:
+            return True
+        if query == LAST_RESULT["text"]:          # Enter again on "2+2 = 4": copy again, stay open
+            copy_to_clipboard(query.rsplit("= ", 1)[-1])
+            return True
+        cfg = settings()
+        math_res = evaluate_arithmetic(query) if (cfg is None or ZCFG.step_on(cfg, "maths")) else None
+        if math_res is not None:
+            clean_q, answer = math_res
+            copy_to_clipboard(answer)
+            LAST_RESULT["text"] = f"{clean_q} = {answer}"
+            widget.set_text(LAST_RESULT["text"])
+            widget.set_position(-1)
+            return True
+        subprocess.Popen(
+            [sys.executable, LAUNCHER_BIN, query],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        LAST_RESULT["text"] = None
+        widget.set_text("")
+        self.hide()
+        return True
+
+    def patched_finish_init(self, builder):
+        orig_finish_init(self, builder)
+        entry = builder.get_object("input")
+        if entry:
+            entry.set_alignment(0.5)
+            sync_empty_class(entry)
+            entry.connect("changed", sync_empty_class)
+            entry.connect_after("draw", draw_placeholder)
+        self.connect("focus-out-event", lambda w, e: (w.hide(), False)[1])
+        self.connect("map", new_deity)
+        self.connect("show", grow)                             # (set before the first frame is drawn)
+        self.window_body.connect_after("draw", lambda b, cr: paint_icon(b, cr, self))
+        self.connect_after("draw", lambda w, cr: draw_mini(w, cr))
+        if entry:
+            entry.connect("changed", lambda e: settle(self) if GROW["id"] else None)   # typing: straight to the pill
+        if ZPLACE is not None:
+            try:
+                PLACE["p"] = ZPLACE.Place(self, settings)
+            except Exception:
+                _warn("where the bar opens (it opens where it always did)")
+        P = PLACE["p"]
+        if P is not None and P.on:
+            self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.ENTER_NOTIFY_MASK |
+                            Gdk.EventMask.LEAVE_NOTIFY_MASK)
+            self.connect("enter-notify-event", lambda w, e: fade_hover(w, True))
+            self.connect("leave-notify-event", lambda w, e: fade_hover(w, False)
+                         if e.detail != Gdk.NotifyType.INFERIOR else False)
+            self.connect("button-press-event", lambda w, e: (w.show_window(), True)[1] if PLACE["collapsed"] else False)
+            P.watch(lambda: reorb(self), (ZCFG.PATH,) if ZCFG is not None else ())
+            GLib.idle_add(lambda: reorb(self) and False)
+
+    orig_hide = W.hide
+    orig_show_window = W.show_window
+
+    def collapse(win):
+        """Closed, with the orb staying on screen (Mission Control: Look, Orb always on screen)."""
+        PLACE["collapsed"] = True
+        CLOSING["on"] = False
+        P = PLACE["p"]
+        P.keyboard(False)
+        new_deity()
+        win.window_body.queue_draw()
+        mini_run(win, 0.0, MINI_SHRINK_S, lambda: (P.input_rect(P.mini), fade_update(win)))   # (as big as the other orbs)
+
+    def reorb(win):
+        """The orb that stays: show it, move it, or put it away, as the settings and the layout say."""
+        P = PLACE["p"]
+        if P is None or not P.on:
+            return False
+        if P.always():
+            if not win.get_visible():
+                PLACE["collapsed"] = True
+                apply_bar_style(win)
+                P.place_again()
+                P.keyboard(False)
+                mini_show(win, 0.0)                            # (as big as the other orbs)
+                win.show()                                     # (the show: just the orb, see grow)
+                P.input_rect(P.mini)
+                fade_update(win, instant=True)
+            elif PLACE["collapsed"]:
+                P.place_again()
+                if MINI["on"] and not MINI["id"]:
+                    P.input_rect(P.mini)
+                fade_update(win)
+                win.queue_draw()
+        elif PLACE["collapsed"]:
+            PLACE["collapsed"] = False
+            mini_off(win)
+            P.input_rect(None)
+            orig_hide(win)
+            settle(win)
+        return False
+
+    def placed_show_window(self):
+        P = PLACE["p"]
+        if P is None or not P.on:
+            return orig_show_window(self)
+        if CLOSING["on"]:
+            return                                             # (closing: the shortcut again opens it after)
+
+        def go():
+            apply_bar_style(self)
+            P.keyboard(True)
+            if PLACE["collapsed"] and self.get_visible():
+                PLACE["collapsed"] = False
+                fade_update(self, instant=True)
+                P.input_rect(None)
+                self.window.set_sensitive(True)
+                self.present()
+                self.input.grab_focus()
+                if MINI["on"]:                                 # the small orb grows, then into the pill
+                    mini_run(self, 1.0, MINI_GROW_S, lambda: (mini_off(self), grow(self, 0.0)))
+                else:
+                    grow(self, 0.0)
+            else:
+                PLACE["collapsed"] = False
+                orig_show_window(self)
+        apply_bar_style(self)                                  # (the size it will be, before placing it)
+        P.open_at(go)
+
+    def placed_toggle_window(self, key=None):
+        if self.is_visible() and not PLACE["collapsed"]:
+            self.hide()
+        else:
+            self.show_window()
+
+    def animated_hide(self):
+        cfg = settings()
+        body = getattr(self, "window_body", None)
+        if PLACE["collapsed"]:
+            return                                             # (the orb that stays: already closed)
+        if CLOSING["on"]:
+            return                                             # (already closing)
+        if body is None or not self.get_visible() or (cfg is not None and not cfg.get("bar_orb", True)):
+            return orig_hide(self)
+
+        def gone():
+            P = PLACE["p"]
+            if P is not None and P.always():
+                collapse(self)
+                return
+            orig_hide(self)
+            settle(self)
+            if P is not None:
+                P.keyboard(False)
+        shrink(self, gone)
+
+    W.hide = animated_hide
+    W.show_window = placed_show_window
+    W.toggle_window = placed_toggle_window
+    W.show_results = no_dropdown_show_results
+    W.on_input_key_press_event = patched_key_press
+    W.finish_initializing = patched_finish_init
+
+try:
+    patch_window()
+except Exception:
+    _warn("the window (Mission Control hand-off, placeholder, hidden results)")
+
+from ulauncher.main import main
+sys.exit(main())
+' "$@"
