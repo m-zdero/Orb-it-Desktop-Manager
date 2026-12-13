@@ -5607,7 +5607,9 @@ def doctor(win):
                 elif rest == "starts at login":
                     text = "Starts at login" if ok else "Doesn't start at login"
                 elif rest == "stalled":
-                    text = note.split(";")[0].replace("x (3 s or more)", " stalls")
+                    text = __import__("re").sub(r"^(\d+)x \(3 s or more\)",
+                                                lambda m: f"{m.group(1)} stall{'' if m.group(1) == '1' else 's'}",
+                                                note.split(";")[0])
                 elif rest == "froze":
                     text = "Froze " + note.split(",")[0]
                 else:

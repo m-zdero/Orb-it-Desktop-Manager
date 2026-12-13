@@ -1,5 +1,8 @@
 # What's new in Orb-it
 
+## 2026-12-13 16:32
+Wake-ups: each orb's watchdog now notices when the computer has just woken. It ignores the first 30 seconds while the screen and KWin come back. After that, it watches as usual, so a real freeze is still logged and still restarted.
+
 ## 2026-12-13 13:36 (2)
 Added the user manual.
 

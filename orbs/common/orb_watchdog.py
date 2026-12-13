@@ -5,7 +5,8 @@ start("time-orb") once, before Gtk.main(). A tick from the main loop every 5 s; 
 checks for it. No tick for `limit` seconds: the stack of every thread is appended to
 ~/.local/state/orbs/<name>-frozen.log, then the orb restarts itself in place (same command, same
 pid, so its pid file and shortcut keep working). The log is what to look at to fix the cause;
-`orbs status` mentions it. Time asleep (suspend) doesn't count.
+`orbs status` mentions it. Time asleep (suspend) doesn't count, nor the first WAKE_GRACE seconds after
+waking, while the screen and KWin come back and nothing can draw yet.
 
 Shorter stalls don't restart anything, but are written down too, in <name>-slow.log: a start-up
 that takes more than 3 s, and any moment the orb stops responding for more than 3 s. That log
@@ -30,6 +31,16 @@ def slow_path(name):
 
 
 SLOW = 3          # seconds without a response before it's written down
+WAKE_GRACE = 30   # seconds after the computer wakes up that don't count
+
+
+def _asleep_so_far():
+    """Seconds the computer has spent asleep since it started: the boot clock runs through sleep, the
+    monotonic clock doesn't."""
+    try:
+        return time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
+    except (AttributeError, OSError):
+        return 0.0
 _slow = {}
 
 
@@ -143,9 +154,20 @@ def start(name, limit=None):
 
     def watch():
         noted = None
+        slept = _asleep_so_far()
+        woke = None                          # (monotonic time it last woke up)
         while True:
             time.sleep(1)
-            stuck = time.monotonic() - beat[0]
+            now = time.monotonic()
+            s2 = _asleep_so_far()
+            if s2 - slept > 1:               # it was asleep since the last look: just woke up
+                woke = now
+            slept = s2
+            if woke is not None and now - woke < WAKE_GRACE:
+                noted = None
+                continue
+            since = max(beat[0], woke + WAKE_GRACE) if woke is not None else beat[0]
+            stuck = now - since
             if stuck < SLOW + 1:
                 noted = None
                 continue
