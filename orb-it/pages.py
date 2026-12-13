@@ -3028,7 +3028,117 @@ def universe(win):
         full.get_children()[-1].set_text(M.strip_dim(note).split("  ")[0].capitalize() if note else "")
     win.status.listeners.append(show)
     refresh_history()
+    right.pack_start(updates_card(win), False, False, 0)
     return pg
+
+
+def updates_card(win):
+    """New versions of Orb-it from its public copy (orbs/common/orbit_update.py)."""
+    import orbit_update as U
+    up = card("Updates")
+    if U.is_source():
+        up.pack_start(row("Updates come from this computer", "Publish them with bash /customizations/publishing/publish"),
+                      False, False, 0)
+        return up
+    store = P.Store(U.CFG, {"mode": "ask"}, ())
+    state_box = Gtk.Box(spacing=6)
+    st_dot = dot(GREEN, 7)
+    st_txt = label("", "sub")
+    state_box.pack_start(st_dot, False, False, 0)
+    state_box.pack_start(st_txt, False, False, 0)
+    ver = row("Version", "…", state_box)
+    up.pack_start(ver, False, False, 0)
+    up.pack_start(row("When there's a new version", "Checked once a day",
+                      choice_combo(store, "mode", [("ask", "Ask first"), ("auto", "Update by itself")])),
+                  False, False, 0)
+    whats_new = label("", "sub", wrap=True)
+    whats_new.set_no_show_all(True)
+    up.pack_start(whats_new, False, False, 0)
+    btns = Gtk.Box(spacing=10)
+    check_btn = button("Check now")
+    update_btn = button("Update", primary=True)
+    update_btn.set_no_show_all(True)
+    btns.pack_start(check_btn, False, False, 0)
+    btns.pack_start(update_btn, False, False, 0)
+    up.pack_start(btns, False, False, 0)
+
+    def show(res=None):
+        st = U.state()
+        res = res or st.get("latest") or {}
+        installed = st.get("version") or ""
+        ver.sub_label.set_text(installed or "Installed before updates were noted")
+        kind = res.get("state")
+        avail = kind == "available" and res.get("commit") != st.get("commit")
+        if avail:
+            st_dot.set_color(AMBER)
+            st_txt.set_text(f"{res.get('version', 'A new version')} is out")
+        elif kind == "error":
+            st_dot.set_color(RED)
+            st_txt.set_text("Couldn't check")
+            st_txt.set_tooltip_text(res.get("error", ""))
+        elif kind == "current":
+            st_dot.set_color(GREEN)
+            st_txt.set_text("Up to date")
+        else:
+            st_dot.set_color("#93a1ac")
+            st_txt.set_text("Not checked yet")
+        news = (res.get("news") or []) if avail else []
+        whats_new.set_text("What's new: " + "  ·  ".join(n for _v, n in news[:4]) if news else "")
+        whats_new.set_visible(bool(news))
+        update_btn.set_visible(avail)
+
+    def check_now():
+        win.say("Checking for updates…", 30)
+        check_btn.set_sensitive(False)
+
+        def done(res):
+            check_btn.set_sensitive(True)
+            show(res)
+            win.say({"available": f"{res.get('version', 'A new version')} is out",
+                     "current": "Orb-it is up to date"}.get(res.get("state"), "Couldn't check: " + res.get("error", "")))
+        P.in_background(lambda: U.check(force=True), done)
+
+    def update_now():
+        win.say("Updating… (the orbs restart when it's done)", 120)
+        update_btn.set_sensitive(False)
+        check_btn.set_sensitive(False)
+
+        def work():
+            try:
+                return U.apply(), None
+            except (RuntimeError, OSError) as e:
+                U._update_state(failed={"at": time.time(), "error": str(e)})
+                return None, str(e)
+
+        def done(r):
+            update_btn.set_sensitive(True)
+            check_btn.set_sensitive(True)
+            d, err = r
+            show()
+            if err:
+                win.say("Not updated: " + err, 10, error=True)
+                return
+            lines = U.describe(d)
+            win.say(lines[0], 8)
+            if any(f.startswith("orb-it/") for f in d.get("written", [])) or len(lines) > 1:
+                more = "\n".join(lines[1:])
+                own = any(f.startswith("orb-it/") for f in d.get("written", []))
+                text = (more + "\n\n" if more else "") + ("Orb-it itself changed: reopen it to use the new version."
+                                                         if own else "")
+                win.confirm("Orb-it updated", text.strip(), "Reopen Orb-it" if own else "OK",
+                            reopen if own else (lambda: None))
+        P.in_background(work, done)
+
+    def reopen():
+        start = os.path.join(C, "orb-it", "start-orb-it.sh")
+        subprocess.Popen(["sh", "-c", 'sleep 1; exec "$0"', start], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        Gtk.main_quit()
+
+    check_btn.connect("clicked", lambda *_: check_now())
+    update_btn.connect("clicked", lambda *_: update_now())
+    show()
+    return up
 
 
 # ------------------------------------------------------------------ Inbox

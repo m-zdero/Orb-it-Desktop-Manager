@@ -31,9 +31,9 @@ Options: `./install.sh --yes` takes the suggested answer to every question, `--k
 
 ## Update
 
-```bash
-cd Orb-it-Desktop-Manager && git pull && ./install.sh
-```
+Orb-it checks for a new version once a day. By default it asks first: an alert in the inbox, then **Update** in Orb-it (Universe-all → Updates) or `orbs update` in a terminal. You can set it to update by itself instead.
+
+An update replaces only files you haven't changed. If you changed a file that the update changes too, yours stays and the new one is put beside it as `NAME.update-new`. Your settings are never touched.
 
 ## Something not right?
 

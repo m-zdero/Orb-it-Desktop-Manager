@@ -1,0 +1,5 @@
+# What's new in Orb-it
+
+## 2026-12-13 13:17
+Automatic update functionality implemented.
+

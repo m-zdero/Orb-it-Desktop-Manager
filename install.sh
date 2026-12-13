@@ -68,7 +68,7 @@ if [ "$SRC" != "$C" ]; then
             echo "$C/$p is there already and doesn't look like Orb-it. Move it away first."; exit 1
         fi
     done
-    for p in "${PARTS[@]}" setup-fancy-split-dock.sh README.md LICENSE; do
+    for p in "${PARTS[@]}" setup-fancy-split-dock.sh README.md LICENSE CHANGES.md; do
         [ -e "$SRC/$p" ] && cp -a "$SRC/$p" "$C/"
     done
     cp -a "$SRC/install.sh" "$C/install.sh"
@@ -89,6 +89,9 @@ fi
 
 step "The orbs command"
 part "The orbs command" bash "$C/orbs/install.sh"
+# what came from the public copy (needs git, which the orbs command offers), so updates can tell the files you
+# change yourself from the ones they may replace
+python3 "$C/orbs/common/orbit_update.py" record "$SRC" || echo "(Couldn't note what was installed: updates will start from what's here.)"
 
 for o in inbox system workspace time focus; do
     step "${o^} orb"
@@ -122,3 +125,4 @@ echo
 echo "Open Orb-it from your app launcher (\"Orb-it\") to place the orbs, pick their shortcuts and more."
 echo "Shortcuts: Meta+F8 inbox, Meta+F9 system, Meta+F10 workspace, Meta+F11 time, Meta+F12 focus."
 echo "Anything looks wrong? Orb-it's Doctor, or: orbs doctor"
+echo "Updates: Orb-it checks once a day and asks first (Universe-all → Updates: or automatic). Or: orbs update"

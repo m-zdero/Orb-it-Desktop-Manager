@@ -15,6 +15,8 @@
   orbs backup              save, then run backup-all
   orbs github [NAME]       copy the history to a private GitHub repository (NAME: Orb-it-Desktop-Manager-private)
   orbs push                copy the latest saves to GitHub now (save and backup do this too)
+  orbs update [--yes]      a newer version of Orb-it? shows what's new and asks (--yes: don't ask). Keeps
+                           files you've changed; restarts the orbs it updates. (Not where it's published from.)
 """
 import json, os, re, shutil, signal, subprocess, sys, time
 
@@ -1070,6 +1072,47 @@ def status(fix=False, dry=False):
 
 
 # ------------------------------------------------------------------ commands
+def update_cmd(yes=False, quiet=False):
+    sys.path.insert(0, os.path.join(C, "orbs", "common"))
+    import orbit_update as U
+    if U.is_source():
+        print("This computer is where Orb-it's updates come from: publish them with\n"
+              "   bash /customizations/publishing/publish")
+        return 0
+    if not quiet:
+        print("Asking GitHub for the newest version…")
+    r = U.check(force=True)
+    if r["state"] == "error":
+        print(f"Couldn't check for updates: {r['error']}")
+        return 1
+    if r["state"] == "current":
+        if not quiet:
+            print(f"Up to date{' (' + r['version'] + ')' if r.get('version') else ''}.")
+        return 0
+    print(OK(f"Orb-it {r['version']} is out.") + (" What's new:" if r["news"] else ""))
+    for v, notes in r["news"][:8]:
+        print(f"   {v}: {notes}")
+    if not yes:
+        if not sys.stdin.isatty():
+            print("Run orbs update in a terminal to install it (or: orbs update --yes).")
+            return 0
+        if input("Update now? Files you've changed yourself stay as they are. [Y/n] ").strip().lower().startswith("n"):
+            print("Not updated.")
+            return 0
+    try:
+        done = U.apply()
+    except (RuntimeError, OSError) as e:
+        print(BAD("Not updated: ") + str(e))
+        U._update_state(failed={"at": time.time(), "error": str(e), "version": r.get("version", "")})
+        return 1
+    if done.get("already"):
+        print("Already up to date.")
+        return 0
+    for line in U.describe(done):
+        print("   " + line)
+    return 0
+
+
 def main(argv):
     if not argv or argv[0] in ("-h", "--help", "help"):
         print(__doc__.strip())
@@ -1144,6 +1187,8 @@ def main(argv):
     if cmd == "github":
         names = [a for a in rest if not a.startswith("-")]
         return github_setup(names[0] if names else "Orb-it-Desktop-Manager-private", combine_first="--combine" in rest)
+    if cmd == "update":
+        return update_cmd(yes="--yes" in rest, quiet="--quiet" in rest)
     if cmd == "changes":
         git("add", "-A", "--intent-to-add")
         out = git("status", "--short").stdout.strip()

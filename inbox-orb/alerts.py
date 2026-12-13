@@ -7,6 +7,8 @@
     minute later, so an orb that's just restarting doesn't count)
   - a calendar event coming up (a few minutes before it starts; this one gets through a focus
     session's hold)
+  - a new version of Orb-it (checked once a day; see orbs/common/orbit_update.py), and an update that just
+    happened or didn't work. Set to update by itself, it starts the update instead of asking
 Each alert is one inbox item that goes away by itself when the problem does. No GTK here.
 
 check() is called every 30 s or so and returns what changed:
@@ -57,6 +59,7 @@ class Watch:
         self.started = time.time()
         self.h_next, self.h_busy, self.h_result = self.started + 120, False, None
         self.cal_at, self.cal_busy, self.events = 0.0, False, []
+        self.u_busy, self.u_tried = False, None
         try:
             with open(self.path) as f:
                 d = json.load(f)
@@ -106,6 +109,7 @@ class Watch:
         else:
             for k in list(self.active):
                 self._clear(out, k)
+        self._updates(out, now, show=self.s.get("alerts", True))
         self._save()
         return out
 
@@ -279,6 +283,60 @@ class Watch:
         return [(what, note) for ok, what, note in rep.rows
                 if ok is False or (ok is None and what == "last full backup" and "ago" in note)
                 or (ok is None and what.endswith(": froze"))]
+
+    # ------------------------------------------------------------------ Orb-it updates
+    def _updates(self, out, now, show=True):
+        try:
+            import orbit_update as U                    # shared: /customizations/orbs/common
+        except Exception:
+            return
+        if U.is_source():                                # where updates are published from
+            for k in [k for k in self.active if k.startswith("update:")]:
+                self._clear(out, k)
+            return
+        st, auto = U.state(), U.mode() == "auto"
+        latest, done, failed = st.get("latest") or {}, st.get("done") or {}, st.get("failed") or {}
+        avail = latest.get("state") == "available" and latest.get("commit") != st.get("commit")
+        keys = set()
+        if show and avail and not auto:
+            first = ((latest.get("news") or [["", ""]])[0][1] or "")[:110]
+            keys.add("update:available")
+            self._raise(out, "update:available", "Orb-it", f"Orb-it {latest.get('version', '')} is out".strip(),
+                        (first + " · " if first else "") + "Orb-it → Universe-all → Update")
+        if show and done and now - float(done.get("at") or 0) < 86400:
+            k = f"update:done:{done.get('version')}"
+            keys.add(k)
+            body = ((done.get("news") or [["", ""]])[0][1] or "")[:110]
+            if done.get("kept"):
+                body = f"{len(done['kept'])} of your changed files kept: the new ones are beside them (.update-new)"
+            self._raise(out, k, "Orb-it", f"Updated to {done.get('version', '')}".strip(), body)
+        if show and failed and now - float(failed.get("at") or 0) < 86400 and failed.get("at", 0) > done.get("at", 0):
+            keys.add("update:failed")
+            self._raise(out, "update:failed", "Orb-it", "Orb-it's update didn't install",
+                        f"{failed.get('error', '')[:110]} · orbs update tries again")
+        for k in [k for k in self.active if k.startswith("update:") and k not in keys]:
+            self._clear(out, k)
+
+        # ask GitHub once a day (not in the first minutes after login); set to automatic: start the update
+        if self.u_busy or now - self.started < 300:
+            return
+        due = now - float(st.get("last_check") or 0) >= U.DAY
+        if not due and not (auto and avail and latest.get("commit") != self.u_tried):
+            return
+        self.u_busy = True
+
+        def work():
+            try:
+                r = U.check(force=due)
+                if U.mode() == "auto" and r.get("state") == "available" and r.get("commit") != self.u_tried:
+                    self.u_tried = r.get("commit")
+                    subprocess.Popen(["setsid", "-f", ORBS_CMD, "update", "--yes", "--quiet"],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except Exception:
+                pass
+            finally:
+                self.u_busy = False
+        threading.Thread(target=work, daemon=True).start()
 
     # ------------------------------------------------------------------ calendar
     def load_calendar(self, now):
