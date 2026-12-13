@@ -35,6 +35,7 @@ CFG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".con
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state"), "orbs",
                      "update-state.json")
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"), "orbit-update")
+PUBLISHED = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"), "orbit-publish", "public")
 DEFAULT_REPO = "https://github.com/m-zdero/Orb-it-Desktop-Manager.git"
 BRANCH = "main"
 DAY = 20 * 3600                 # "once a day", with room for a computer that's on at slightly different times
@@ -79,6 +80,28 @@ def mode():
 
 def state():
     return _read(STATE)
+
+
+def installed():
+    """(version id, version name) this computer has. Where updates are published from: the last version
+    published (publishing/publish keeps it in ~/.cache/orbit-publish/public)."""
+    if is_source():
+        commit = git("rev-parse", "HEAD", cwd=PUBLISHED).stdout.strip() \
+            if os.path.isdir(os.path.join(PUBLISHED, ".git")) else ""
+        try:
+            with open(os.path.join(PUBLISHED, "CHANGES.md")) as f:
+                version = top_version(f.read())
+        except OSError:
+            version = ""
+        return commit, version
+    st = state()
+    return st.get("commit", ""), st.get("version", "")
+
+
+def _published_repo():
+    url = git("config", "--get", "remote.origin.url", cwd=PUBLISHED).stdout.strip() \
+        if os.path.isdir(os.path.join(PUBLISHED, ".git")) else ""
+    return url if url.startswith("https://github.com/") else DEFAULT_REPO
 
 
 def _update_state(**kw):
@@ -235,26 +258,29 @@ def record(src=None):
 
 # ------------------------------------------------------------------ check
 def check(force=False):
-    """{"state": "source" | "current" | "available" | "error", "version", "news", "error", "checked"}
-    and remembers it. Without force, asks GitHub at most once a day (otherwise: the last answer)."""
-    if is_source():
-        return {"state": "source"}
+    """{"state": "current" | "available" | "elsewhere" | "error", "version", "news", "error", "checked"}
+    and remembers it. Without force, asks GitHub at most once a day (otherwise: the last answer). Where updates
+    are published from, never "available": "elsewhere" if GitHub has a version this computer didn't publish."""
     st = state()
     now = time.time()
     if not force and now - float(st.get("last_check") or 0) < DAY and st.get("latest"):
         return st["latest"]
-    repo = st.get("repo") or DEFAULT_REPO
+    source = is_source()
+    repo = _published_repo() if source else (st.get("repo") or DEFAULT_REPO)
+    commit, version = installed()
     try:
         sha = remote_head(repo)
-        if sha == st.get("commit"):
-            res = {"state": "current", "version": st.get("version", ""), "commit": sha, "news": []}
+        if sha == commit:
+            res = {"state": "current", "version": version, "commit": sha, "news": []}
+        elif source:
+            res = {"state": "elsewhere", "version": version, "commit": sha, "news": []}
         else:
             d = fetch(repo, sha)
             text = changes_text(d, sha)
             res = {"state": "available", "version": top_version(text) or sha[:7], "commit": sha,
-                   "news": news(text, st.get("version", ""))}
+                   "news": news(text, version)}
     except RuntimeError as e:
-        res = {"state": "error", "error": str(e), "version": st.get("version", ""), "news": []}
+        res = {"state": "error", "error": str(e), "version": version, "news": []}
     res["checked"] = now
     _update_state(last_check=now if res["state"] != "error" else st.get("last_check", 0), latest=res)
     return res

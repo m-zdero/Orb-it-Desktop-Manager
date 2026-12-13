@@ -3036,10 +3036,7 @@ def updates_card(win):
     """New versions of Orb-it from its public copy (orbs/common/orbit_update.py)."""
     import orbit_update as U
     up = card("Updates")
-    if U.is_source():
-        up.pack_start(row("Updates come from this computer", "Publish them with bash /customizations/publishing/publish"),
-                      False, False, 0)
-        return up
+    source = U.is_source()                              # where updates are published from: never updates itself
     store = P.Store(U.CFG, {"mode": "ask"}, ())
     state_box = Gtk.Box(spacing=6)
     st_dot = dot(GREEN, 7)
@@ -3062,13 +3059,18 @@ def updates_card(win):
     btns.pack_start(update_btn, False, False, 0)
     up.pack_start(btns, False, False, 0)
 
+    if source:
+        ver.set_tooltip_text("The version you last published (updates come from this computer)")
+
     def show(res=None):
-        st = U.state()
-        res = res or st.get("latest") or {}
-        installed = st.get("version") or ""
-        ver.sub_label.set_text(installed or "Installed before updates were noted")
+        res = res or U.state().get("latest") or {}
+        commit, installed = U.installed()
+        ver.sub_label.set_text(installed or ("Nothing published yet" if source else
+                                             "Installed before updates were noted"))
         kind = res.get("state")
-        avail = kind == "available" and res.get("commit") != st.get("commit")
+        avail = kind == "available" and res.get("commit") != commit and not source
+        if kind == "current" and res.get("commit") != commit and commit:
+            kind = None                                  # (published or updated since that check)
         if avail:
             st_dot.set_color(AMBER)
             st_txt.set_text(f"{res.get('version', 'A new version')} is out")
@@ -3079,6 +3081,9 @@ def updates_card(win):
         elif kind == "current":
             st_dot.set_color(GREEN)
             st_txt.set_text("Up to date")
+        elif kind == "elsewhere":
+            st_dot.set_color(AMBER)
+            st_txt.set_text("GitHub has changes made elsewhere")
         else:
             st_dot.set_color("#93a1ac")
             st_txt.set_text("Not checked yet")
@@ -3095,7 +3100,9 @@ def updates_card(win):
             check_btn.set_sensitive(True)
             show(res)
             win.say({"available": f"{res.get('version', 'A new version')} is out",
-                     "current": "Orb-it is up to date"}.get(res.get("state"), "Couldn't check: " + res.get("error", "")))
+                     "current": "Orb-it is up to date",
+                     "elsewhere": "GitHub has a version this computer didn't publish"}.get(
+                res.get("state"), "Couldn't check: " + res.get("error", "")))
         P.in_background(lambda: U.check(force=True), done)
 
     def update_now():
@@ -3138,6 +3145,9 @@ def updates_card(win):
     check_btn.connect("clicked", lambda *_: check_now())
     update_btn.connect("clicked", lambda *_: update_now())
     show()
+    last = U.state().get("latest") or {}
+    if last.get("commit") != U.installed()[0] and last.get("state") != "available":
+        P.in_background(U.check, show)                   # (published or updated since the last check: ask once)
     return up
 
 
