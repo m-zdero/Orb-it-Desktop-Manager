@@ -25,7 +25,7 @@ git clone https://github.com/m-zdero/Orb-it-Desktop-Manager
 cd Orb-it-Desktop-Manager && ./install.sh
 ```
 
-Everything goes in `/customizations` (the installer asks for your password once to make that folder, which then belongs to you). Each part has its own installer, which the main one runs for you; it asks before changing anything that isn't its own, and keeps a copy of anything it replaces. Then open **Orb-it** from your app launcher.
+Everything goes in `/customizations` (the installer asks for your password once to make that folder, which then belongs to you). Each part has its own installer, which the main one runs for you; it asks before changing anything that isn't its own, and keeps a copy of anything it replaces. Then open **Orb-it** from your app launcher. The [user guide](USER-GUIDE.md) walks through every page, orb and setting.
 
 Options: `./install.sh --yes` takes the suggested answer to every question, `--keep-icons` keeps your current icon theme, and `--no-dock` skips Launchpad.
 

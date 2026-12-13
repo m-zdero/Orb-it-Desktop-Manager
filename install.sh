@@ -68,7 +68,7 @@ if [ "$SRC" != "$C" ]; then
             echo "$C/$p is there already and doesn't look like Orb-it. Move it away first."; exit 1
         fi
     done
-    for p in "${PARTS[@]}" setup-fancy-split-dock.sh README.md LICENSE CHANGES.md; do
+    for p in "${PARTS[@]}" setup-fancy-split-dock.sh README.md USER-GUIDE.md LICENSE CHANGES.md; do
         [ -e "$SRC/$p" ] && cp -a "$SRC/$p" "$C/"
     done
     cp -a "$SRC/install.sh" "$C/install.sh"
