@@ -676,7 +676,7 @@ class Window(Gtk.ApplicationWindow):
         bb = Gtk.Box(spacing=12)
         bb.set_margin_start(8)
         bb.set_margin_bottom(22)
-        bb.pack_start(P.Picture(P.LOGO_SVG, 38), False, False, 0)
+        bb.pack_start(P.OrbitLogo(38), False, False, 0)     # the moons turn slowly around the planet
         names = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         names.pack_start(label("Orb-it", "brand"), False, False, 0)
         names.pack_start(label("revolving around you", "sub"), False, False, 0)
@@ -879,9 +879,10 @@ class Window(Gtk.ApplicationWindow):
         self._css = prov
         self.queue_draw()
 
-    def sheet(self, title, text, content=None, buttons=()):
+    def sheet(self, title, text, content=None, buttons=(), close="Cancel"):
         """A card over the dimmed window: title, text, anything else (content), then Cancel and the
-        given buttons. Cancel is focused, so a stray Enter does nothing."""
+        given buttons. Cancel is focused, so a stray Enter does nothing. close: its words, for a sheet
+        that's only to read ("Close")."""
         back = self.get_focus() if self._sheet is None else getattr(self, "_sheet_return", None)
         self._close_sheet()
         self._sheet_return = back                    # (the keyboard goes back there once it's closed)
@@ -908,7 +909,7 @@ class Window(Gtk.ApplicationWindow):
         btns = Gtk.Box(spacing=10)
         btns.set_halign(Gtk.Align.END)
         btns.set_margin_top(6)
-        cancel = button("Cancel", self._close_sheet)
+        cancel = button(close, self._close_sheet)
         self._sheet_cancel = cancel                  # a page can count down on it (close_sheet_soon)
         btns.pack_start(cancel, False, False, 0)
         for b in buttons:
@@ -1199,6 +1200,18 @@ class Window(Gtk.ApplicationWindow):
             return
         GLib.idle_add(lambda: (self._scroll_to(widget), False)[1])     # (once it's laid out)
 
+    def _scroll_to_top(self, widget):
+        """Scroll the page so this widget starts near the top."""
+        w = widget.get_parent()
+        while w is not None:
+            if isinstance(w, Gtk.ScrolledWindow) and w.get_child() is not None:
+                xy = widget.translate_coordinates(w.get_child(), 0, 0)
+                if xy is not None:
+                    adj = w.get_vadjustment()
+                    adj.set_value(min(max(adj.get_lower(), xy[1] - 12), adj.get_upper() - adj.get_page_size()))
+                return
+            w = w.get_parent()
+
     def _scroll_to(self, widget):
         if not widget.get_mapped():
             return
@@ -1230,8 +1243,15 @@ class App(Gtk.Application):
         self.add_action(go)
 
     def show_page(self, page):
+        """A page by its name; "updates" is Universe-all, scrolled to its Updates card (the inbox's link)."""
         self.activate()
-        if self.win and page in getattr(self.win, "nav_buttons", {}):
+        if not self.win:
+            return
+        card = getattr(self.win, "_updates_card", None) if page == "updates" else None
+        if card is not None:
+            self.win.go("all")
+            GLib.timeout_add(150, lambda: (self.win._scroll_to_top(card), False)[1])   # (once it's laid out)
+        elif page in getattr(self.win, "nav_buttons", {}):
             self.win.go(page)
 
     def do_activate(self):

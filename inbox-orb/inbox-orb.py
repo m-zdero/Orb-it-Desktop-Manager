@@ -950,6 +950,78 @@ class Inbox(Gtk.Window):
         self.items.remove(it["id"])
         self._changed()
 
+    # ---------------- where a notification goes
+    UPDATERS = ("dnf app center", "discover", "software updates", "software", "packagekit", "dnfdragora",
+                "nobara updater", "update manager")
+
+    def _link_for(self, it):
+        """(label, target) for a notification's link, or None: Orb-it's update alerts open its Updates card,
+        network ones the network settings, update ones the app that has them; another app's notification
+        opens that app, when it says which it is."""
+        if it.get("kind") == "alert":
+            return ("Open Updates", ("orbit", "updates")) if str(it.get("key", "")).startswith("update:") else None
+        if it.get("kind") != "note":
+            return None                                   # (an agent has its own buttons)
+        app = (it.get("app") or "").strip()
+        low, desk = app.lower(), (it.get("desktop") or "").strip()
+        if low == "network management" or "networkmanagement" in desk.lower() or "network-manager" in desk.lower():
+            return ("Network settings", ("cmd", ["systemsettings", "kcm_networkmanagement"]))
+        words = f"{it.get('summary', '')} {it.get('body', '')}".lower()
+        updates = low in self.UPDATERS or ("update" in words and "available" in words)
+        info = self._app_info(desk, app if updates else None)
+        if info is None or info.get_id() in ("org.kde.plasmashell.desktop",):
+            return None
+        if updates:
+            if info.get_id().startswith("org.kde.discover"):
+                return ("See updates", ("cmd", ["plasma-discover", "--mode", "update"]))
+            return ("See updates", ("app", info.get_id()))
+        return (f"Open {info.get_display_name()}", ("app", info.get_id()))
+
+    @staticmethod
+    def _app_info(desk, name=None):
+        """The app a notification came from: by the desktop entry it named, else (name) by its name."""
+        for d in ([desk, desk + ".desktop"] if desk else []):
+            try:
+                info = Gio.DesktopAppInfo.new(d)
+            except TypeError:
+                info = None
+            if info is not None:
+                return info
+        if name:
+            for group in Gio.DesktopAppInfo.search(name) or []:
+                for d in group:
+                    info = Gio.DesktopAppInfo.new(d)
+                    if info is not None and info.get_display_name().lower() == name.lower():
+                        return info
+        return None
+
+    def follow(self, target):
+        """Go where a notification's link points, and close the inbox."""
+        how, what = target
+        ctx = Gdk.Display.get_default().get_app_launch_context()
+        try:
+            if how == "orbit":
+                start = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "orb-it",
+                                     "start-orb-it.sh")
+                subprocess.Popen([start, "--page", what], start_new_session=True,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            elif how == "app":
+                Gio.DesktopAppInfo.new(what).launch([], ctx)
+            elif shutil.which(what[0]):
+                env = dict(os.environ)
+                tok = self._activation_token()
+                if tok:
+                    env["XDG_ACTIVATION_TOKEN"] = tok
+                subprocess.Popen(what, start_new_session=True, env=env,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                self.flash(f"{what[0]} isn't installed")
+                return
+        except (OSError, GLib.Error) as e:
+            self.flash(f"Couldn't open it: {e}")
+            return
+        self.set_open(False)
+
     def flash(self, text, secs=5):
         """A short message under the Notifications heading that goes away by itself."""
         self.flash_lbl.set_text(text)
@@ -1765,16 +1837,22 @@ class Inbox(Gtk.Window):
         v.pack_start(label(it.get("summary", ""), "row-text", ellipsize=True), False, False, 0)
         if it.get("body"):
             v.pack_start(label(it["body"], "row-dim", ellipsize=True), False, False, 0)
+        link = self._link_for(it)
         acts = it.get("actions") if self.server.serving else None
         if acts and it.get("sender") and not self.server.alive(it["sender"]):
             acts = [a for a in acts if self._ourselves(it, a[0])]   # the app has quit: only what Orb-it can do
-        if acts:                                          # the app's own buttons, as on a popup
+        if acts or link:                                  # the app's own buttons, as on a popup, and where it goes
             ab = Gtk.Box(spacing=6)
             ab.set_margin_top(3)
-            for key, lbl in acts:
+            for key, lbl in acts or []:
                 b = Gtk.Button(label=lbl)
                 b.set_name("act")
                 b.connect("clicked", lambda *x, key=key: self.act(it, key))
+                ab.pack_start(b, False, False, 0)
+            if link:
+                b = Gtk.Button(label=link[0])
+                b.set_name("act")
+                b.connect("clicked", lambda *x, target=link[1]: self.follow(target))
                 ab.pack_start(b, False, False, 0)
             v.pack_start(ab, False, False, 0)
         r.pack_start(v, True, True, 0)

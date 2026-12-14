@@ -302,7 +302,7 @@ class Watch:
             first = ((latest.get("news") or [["", ""]])[0][1] or "")[:110]
             keys.add("update:available")
             self._raise(out, "update:available", "Orb-it", f"Orb-it {latest.get('version', '')} is out".strip(),
-                        (first + " · " if first else "") + "Orb-it → Universe-all → Update")
+                        first or "What's new is on Orb-it's Updates card")
         if show and done and now - float(done.get("at") or 0) < 86400:
             k = f"update:done:{done.get('version')}"
             keys.add(k)

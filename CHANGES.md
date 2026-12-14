@@ -1,5 +1,8 @@
 # What's new in Orb-it
 
+## 2026-12-14 09:53
+updated Orb-it layout for App themes.
+
 ## 2026-12-13 18:17
 Added battery percentage to the time card. Fixed the margin in the inbox card.
 

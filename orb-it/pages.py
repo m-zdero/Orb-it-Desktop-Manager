@@ -2555,6 +2555,9 @@ def universe(win):
     apps_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
     ap.pack_start(apps_box, False, False, 0)
     ap_scanning = [False]
+    apps_all = [False]                                     # the whole list showing (Show more), kept across redraws
+    apps_more = [None]                                     # its button, for the keyboard to stay on
+    APPS_SHOWN = 3
 
     def render_apps():
         for ch in apps_box.get_children():
@@ -2566,6 +2569,7 @@ def universe(win):
         d = AT.state()
         found = d.get("found") or {}
         syncing = bool(KP and KP.is_on())
+        app_rows = []                                       # (row, needs a look): the first few show, the rest fold
         for app in AT.APPS:
             f = found.get(app.id)
             if not f or (app.id == "claude" and P.ai_hidden()):
@@ -2603,12 +2607,30 @@ def universe(win):
                     return True, (f"{name} follows the style" if want else f"{name} is back to its own colours")
                 in_background(go, lambda r: (win.say(r[1]), render_apps()))
             sw.connect("notify::active", flip)
-            apps_box.pack_start(row(app.name, sub_, sw), False, False, 0)
+            app_rows.append((row(app.name, sub_, sw), bool(rec.get("note")), app.name))
+        folded = [(r, name) for i, (r, look, name) in enumerate(app_rows) if i >= APPS_SHOWN and not look]
+        hidden = [r for r, _n in folded]
+        for r, _look, _name in app_rows:
+            if apps_all[0] or r not in hidden:
+                apps_box.pack_start(r, False, False, 0)
+        if folded:
+            def fold(*_):
+                apps_all[0] = not apps_all[0]
+                render_apps()
+                if apps_more[0] is not None:
+                    apps_more[0].grab_focus()
+            names = [n for _r, n in folded]
+            more = button("Show fewer" if apps_all[0] else "Show all", fold)
+            if apps_all[0]:
+                apps_box.pack_start(row("All apps", f"Showing all {len(app_rows)}", more), False, False, 0)
+            else:
+                sub_m = ", ".join(names) if len(names) <= 2 else f"{names[0]}, {names[1]}, and {len(names) - 2} more"
+                apps_box.pack_start(row("More apps", sub_m, more), False, False, 0)
+            apps_more[0] = more
         nyet = {k: v for k, v in (d.get("not_yet") or {}).items()
                 if not (P.ai_hidden() and k in ("codex", "opencode"))}
         if nyet:
-            txt = "; ".join(f"{v['name']} ({v['why']})" for v in nyet.values())
-            apps_box.pack_start(row("Can't follow it", txt), False, False, 0)
+            apps_box.pack_start(cant_follow_row(win, list(nyet.values())), False, False, 0)
         if RA is not None and not P.ai_hidden():
             ags = recipe_agents()
             sub_ = ("Pick an app; " + (display(ags[0]) if len(ags) == 1 else "your agent") + " writes a recipe for it "
@@ -3028,8 +3050,36 @@ def universe(win):
         full.get_children()[-1].set_text(M.strip_dim(note).split("  ")[0].capitalize() if note else "")
     win.status.listeners.append(show)
     refresh_history()
-    right.pack_start(updates_card(win), False, False, 0)
+    win._updates_card = updates_card(win)               # (orb-it --page updates scrolls to it)
+    right.pack_start(win._updates_card, False, False, 0)
     return pg
+
+
+def cant_follow_row(win, apps):
+    """Apps that can't follow the style: two by name, and Show all for the whole list with why."""
+    apps = sorted(apps, key=lambda v: v["name"].lower())
+    if len(apps) <= 2:
+        return row("Can't follow it", "; ".join(f"{v['name']} ({v['why']})" for v in apps))
+    sub_ = f"{apps[0]['name']}, {apps[1]['name']}, and {len(apps) - 2} more"
+
+    def show():
+        grid = Gtk.Grid(column_spacing=18, row_spacing=8)
+        for i, v in enumerate(apps):
+            n = label(v["name"], wrap=True)
+            n.set_valign(Gtk.Align.START)
+            n.set_xalign(0)
+            w = label(v["why"][:1].upper() + v["why"][1:], "sub", wrap=True)
+            w.set_max_width_chars(36)
+            w.set_xalign(0)
+            grid.attach(n, 0, i, 1, 1)
+            grid.attach(w, 1, i, 1, 1)
+        sc = Gtk.ScrolledWindow()
+        sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        sc.set_propagate_natural_height(True)
+        sc.set_max_content_height(440)
+        sc.add(grid)
+        win.sheet("Apps that can't follow the style", "Each one, with what it does instead", sc, close="Close")
+    return row("Can't follow it", sub_, button("Show all", lambda *_: show()))
 
 
 def updates_card(win):

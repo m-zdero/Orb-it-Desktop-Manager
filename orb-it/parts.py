@@ -661,6 +661,89 @@ def icon_svg(name, color=None, width=1.8):
             f'stroke-linecap="round" stroke-linejoin="round">{inner}</svg>')
 
 
+class OrbitLogo(Gtk.DrawingArea):
+    """Orb-it's logo, live: the five moons turn slowly around the planet (once every 30 seconds), drawn as LOGO_SVG
+    is, in the current style. Drawn in step with the screen's refresh (GTK's frame clock), so it moves smoothly;
+    still when the desktop has animations off; idle while the window isn't showing."""
+    MOONS = (("#3fd6d0", -90), ("#4fb3ff", -18), ("#b58cff", 54), ("#ffc247", 126), ("#f27fe0", 198))
+    TURN_S = 30.0          # seconds for one turn
+
+    def __init__(self, size):
+        super().__init__()
+        self.size = size
+        self._tick = 0
+        self._t0 = None
+        _PICTURES.add(self)
+        self.set_size_request(size, size)
+        self.set_valign(Gtk.Align.CENTER)
+        self.connect("draw", self._draw)
+        self.connect("map", lambda *_: self._run(True))
+        self.connect("unmap", lambda *_: self._run(False))
+
+    @staticmethod
+    def _moving():
+        st = Gtk.Settings.get_default()
+        try:
+            return bool(st.get_property("gtk-enable-animations")) if st is not None else True
+        except TypeError:
+            return True
+
+    def _run(self, on):
+        if on and not self._tick and self._moving():
+            self._tick = self.add_tick_callback(self._step)
+        elif not on and self._tick:
+            self.remove_tick_callback(self._tick)
+            self._tick = 0
+
+    def _step(self, _w, clock):
+        if not self._moving():
+            self._tick = 0
+            self.queue_draw()
+            return GLib.SOURCE_REMOVE
+        self._now = clock.get_frame_time() / 1e6         # the time this frame will be shown
+        self.queue_draw()
+        return GLib.SOURCE_CONTINUE
+
+    def _angle(self):
+        if not self._moving():
+            return 0.0
+        now = getattr(self, "_now", None) or GLib.get_monotonic_time() / 1e6
+        if self._t0 is None:
+            self._t0 = now
+        return ((now - self._t0) / self.TURN_S) * 360.0
+
+    def _draw(self, w, cr):
+        def rgb(hexc):
+            c = RECOLOR(hexc) if RECOLOR else hexc
+            c = c if isinstance(c, str) and c.startswith("#") and len(c) == 7 else hexc
+            return tuple(int(c[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        disc, rim, inner = disc_colours()
+        cr.save()
+        cr.scale(self.size / 64.0, self.size / 64.0)
+        cr.arc(32, 32, 31, 0, 2 * math.pi)
+        cr.set_source_rgb(*rgb(disc))
+        cr.fill()
+        cr.arc(32, 32, 30, 0, 2 * math.pi)
+        cr.set_source_rgb(*rgb(rim))
+        cr.set_line_width(2)
+        cr.stroke()
+        cr.arc(32, 32, 19, 0, 2 * math.pi)
+        cr.set_source_rgb(*rgb(inner))
+        cr.set_line_width(1.6)
+        cr.stroke()
+        cr.arc(32, 32, 8.5, 0, 2 * math.pi)
+        cr.set_source_rgb(*rgb("#4fb3ff"))
+        cr.fill()
+        turn = self._angle()
+        for col, deg in self.MOONS:
+            a = math.radians(deg + turn)
+            cr.arc(32 + 19 * math.cos(a), 32 + 19 * math.sin(a), 4.6, 0, 2 * math.pi)
+            cr.set_source_rgb(*rgb(col))
+            cr.fill()
+        cr.restore()
+        return False
+
+
 class Picture(Gtk.DrawingArea):
     """An SVG drawn sharp at any scale. ring=True puts it inside a dark orb with a coloured rim."""
     def __init__(self, svg, size, ring=None, inner=0.5):

@@ -203,8 +203,10 @@ PEEKMETA
 // Holds the Fancy Tasks dock visible
 //   - for LOGIN_SECONDS after login, and
 //   - while the desktop is shown (Meta+D / peek at desktop),
-// by switching its panel to "always visible" and back. The panel's own hiding
-// mode is saved in its config first and restored exactly afterwards.
+// by switching its panel to "windows go below" and back: shown above the windows without reserving
+// any room, so the space windows tile into never changes (an always-visible panel reserves its
+// height, and a tiling script fits windows above it). The panel's own hiding mode is saved in its
+// config first and restored exactly afterwards.
 
 const LOGIN_SECONDS = 10;
 const DOCK_PLUGIN = "io.github.daydve.fancytasksng";
@@ -226,9 +228,9 @@ for (var i = 0; i < ps.length; i++) {
     found = true;
     p.currentConfigGroup = ["SplitDockPeek"];
     if (action === "hold") {
-        if (p.hiding !== "none") {
+        if (p.hiding !== "windowsgobelow") {
             p.writeConfig("savedHiding", p.hiding);
-            p.hiding = "none";
+            p.hiding = "windowsgobelow";
         }
     } else {
         var saved = p.readConfig("savedHiding", "");
