@@ -35,9 +35,7 @@ org.filezillaproject.Filezilla.desktop	folder-sync
 com.digitalgex.RustDiff.desktop	diff
 qt6-designer.desktop	layout-template
 qt6-linguist.desktop	speech
-org.kde.kate.desktop	file-pen-line
 com.mitchellh.ghostty.desktop	ghost
-org.kde.konsole.desktop	terminal
 
 # --- Web / comms ---
 org.mozilla.firefox.desktop	globe
@@ -47,12 +45,6 @@ FFPWA-01M7XJNV7XVA6RB8SNBTWYGVVT.desktop	pen-tool
 FFPWA-01M7XHWKP1TSMENS23A4302TX3.desktop	sticky-note
 FFPWA-01M96HARB44F8MQE29PMQQKP8W.desktop	sun-dim
 webapp-manager.desktop	app-window
-kdeconnect	smartphone
-org.kde.kaddressbook.desktop	contact
-org.kde.akonadiimportwizard.desktop	import
-org.kde.merkuro.calendar	calendar-days
-org.kde.merkuro.contact	users
-org.kde.merkuro.mail	mail-open
 
 # --- Creative / media ---
 blender.desktop	orbit
@@ -60,12 +52,10 @@ org.inkscape.Inkscape.desktop	spline
 ai.storyteller.artcraft-launcher.desktop	palette
 ai.storyteller.photocraft.desktop	wand-sparkles
 com.jeffser.Pigment.desktop	pipette
-org.kde.kdenlive.desktop	film
 fr.handbrake.ghb.desktop	clapperboard
 org.videolan.VLC.desktop	traffic-cone
 org.jellyfin.JellyfinDesktop.desktop	tv
 gpu-screen-recorder.desktop	video
-org.kde.spectacle.desktop	scan
 org.gnome.Snapshot.desktop	camera
 com.github.ryonakano.reco.desktop	mic
 pavucontrol-qt.desktop	volume-2
@@ -86,20 +76,11 @@ winetricks.desktop	wine
 # --- Office / notes ---
 md.obsidian.Obsidian.desktop	gem
 org.onlyoffice.desktopeditors.desktop	files
-org.kde.okular.desktop	file-text
 de.hummdudel.Libellus.desktop	book-open-text
 org.gnome.Todo.desktop	list-checks
-org.kde.kcalc.desktop	calculator
-org.kde.kcharselect.desktop	type
 io.github.johnfactotum.Runemaster.desktop	omega
-org.kde.plasma.emojier.desktop	smile
 
 # --- System ---
-org.kde.dolphin.desktop	folder
-org.kde.ark.desktop	archive
-org.kde.filelight.desktop	chart-pie
-org.kde.kfind.desktop	file-search
-org.kde.partitionmanager.desktop	hard-drive
 nobara-drive-mount-manager.desktop	folder-input
 com.github.nobara-project.nobaradrivermanager.desktop	cpu
 com.github.cosmicfusion.nobara-kernel-manager.desktop	nut
@@ -115,15 +96,57 @@ timeshift-gtk.desktop	history
 com.pikaos.falcondgui.desktop	gauge
 io.github.ilya_zlobintsev.LACT.desktop	fan
 org.openrgb.OpenRGB.desktop	rainbow
-org.kde.plasma-systemmonitor.desktop	activity
-org.kde.kinfocenter.desktop	info
-org.kde.khelpcenter.desktop	life-buoy
-org.kde.kjournaldbrowser.desktop	scroll-text
-org.kde.drkonqi.coredump.gui.desktop	bug
-org.kde.kdebugsettings.desktop	bug-play
-org.kde.kwalletmanager.desktop	wallet
-org.kde.kmenuedit.desktop	square-menu
-kdesystemsettings.desktop	settings
-systemsettings.desktop	settings
 system-config-language.desktop	languages
 ulauncher.desktop	rocket
+
+# --- Hyprland desktop (the settings apps, terminals, file managers Orb-it opens) ---
+kitty.desktop	square-terminal
+foot.desktop	square-terminal
+footclient.desktop	square-terminal
+Alacritty.desktop	square-terminal
+org.wezfurlong.wezterm.desktop	square-terminal
+org.gnome.Nautilus.desktop	folder
+thunar.desktop	folder
+nemo.desktop	folder
+pcmanfm-qt.desktop	folder
+org.gnome.TextEditor.desktop	file-pen-line
+org.gnome.Papers.desktop	file-text
+org.pwmt.zathura.desktop	file-text
+org.gnome.Calculator.desktop	calculator
+qalculate-gtk.desktop	calculator
+pavucontrol.desktop	volume-2
+com.saivert.pwvucontrol.desktop	volume-2
+blueman-manager.desktop	bluetooth
+nm-connection-editor.desktop	network
+nwg-displays.desktop	monitor-cog
+wdisplays.desktop	monitor-cog
+nwg-look.desktop	palette
+nwg-drawer.desktop	layout-grid
+io.missioncenter.MissionCenter.desktop	activity
+net.nokyan.Resources.desktop	activity
+gnome-system-monitor.desktop	activity
+btop.desktop	activity
+org.gnome.baobab.desktop	chart-pie
+org.gnome.DiskUtility.desktop	hard-drive
+gparted.desktop	hard-drive
+org.gnome.FileRoller.desktop	archive
+xarchiver.desktop	archive
+it.mijorus.smile.desktop	smile
+hyprpicker.desktop	pipette
+com.gabm.satty.desktop	scan
+swappy.desktop	scan
+imv.desktop	image
+org.gnome.Loupe.desktop	image
+mpv.desktop	image-play
+qt6ct.desktop	settings
+xfce4-power-manager-settings.desktop	settings
+cachyos-hello.desktop	hand
+org.cachyos.KernelManager.desktop	nut
+pamac-manager.desktop	package
+octopi.desktop	package
+hardinfo2.desktop	info
+org.gnome.Calendar.desktop	calendar-days
+org.gnome.Contacts.desktop	contact
+org.gnome.Evolution.desktop	mail-open
+org.mozilla.Thunderbird.desktop	mail-open
+system-config-printer.desktop	printer

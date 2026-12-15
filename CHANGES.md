@@ -1,29 +1,10 @@
-# What's new in Orb-it
+# What's new in Orb-it (Hyprland edition)
 
-## 2026-12-15 00:30
-fixed notification indicator when pulsing is off.
-
-## 2026-12-14 23:17
-fixed issues with keyboard navigation.
-
-## 2026-12-14 19:05
-fixed issue with x11 redrawing orb pop-ups as regular windows.
-
-## 2026-12-14 09:53
-updated Orb-it layout for App themes.
-
-## 2026-12-13 18:17
-Added battery percentage to the time card. Fixed the margin in the inbox card.
-
-## 2026-12-13 16:32
-Wake-ups: each orb's watchdog now notices when the computer has just woken. It ignores the first 30 seconds while the screen and KWin come back. After that, it watches as usual, so a real freeze is still logged and still restarted.
-
-## 2026-12-13 13:36 (2)
-Added the user manual.
-
-## 2026-12-13 13:36
-Added manual update.
-
-## 2026-12-13 13:17
-Automatic update functionality implemented.
-
+## 2026-12-15
+The first Hyprland edition: Orb-it made for Hyprland only.
+The orbs take the place of a bar. Bars your setup already has (Waybar, Noctalia's…) can be turned off as you install.
+Orb-it keeps one file of its own in your Hyprland config: the shortcuts, and what starts at login.
+Launchpad's dock is Orb-it's own split dock: your apps either side of the app grid.
+Lines becomes the icon theme for GTK apps, and Qt apps that use qt6ct.
+Mission Control's words open Hyprland's tools: the screenshot, clipboard history, sound, network, Bluetooth and display settings.
+Packages are offered with pacman, paru or yay (or dnf).

@@ -11,20 +11,13 @@ mkdir -p "$BACKUP_DIR"
 
 ITEMS=(
     ".local/bin/mission-control"
-    ".local/bin/open-dashboard"
     ".local/bin/ulauncher-clean"
     ".local/bin/backup-launcher"
     ".local/bin/mission_control_math.py"
     ".local/share/applications"
-    ".local/share/kwin/scripts/hyprkwin/contents/code/rules.js"
-    ".local/share/kwin/scripts/hyprkwin/contents/code/driver.js"
     ".config/ulauncher"
     ".config/mission-control"
-    ".config/autostart/ulauncher.desktop"
-    ".config/kwinrulesrc"
-    ".config/kglobalshortcutsrc"
-    ".config/kwinrc"
-    ".config/ghostty"
+    ".config/orbs/shortcuts.json"
 )
 
 for rel in "${ITEMS[@]}"; do
@@ -137,11 +130,10 @@ check_deps \
     'required|cmd:python3|python3|Python 3' \
     'required|cmd:ulauncher|ulauncher|Ulauncher (the Mission Control window)' \
     'required|py:import gi; gi.require_version("Gtk", "3.0"); from gi.repository import Gtk|gtk3|GTK 3 for Python' \
-    'optional|cmd:ghostty|ghostty|Ghostty (runs “$” commands; Konsole is used if it is missing)' \
+    'optional|anycmd:kitty foot alacritty ghostty wezterm|kitty|a terminal (runs “$” commands)' \
     'optional|cmd:wl-copy|wl-clipboard|wl-copy (copies calculator answers)' \
     'optional|cmd:notify-send|libnotify|notify-send (Mission Control notifications)' \
-    'optional|anycmd:kstart kioclient|/usr/bin/kioclient|kioclient (opens apps the way the app menu does)' \
-    'optional|anycmd:qdbus-qt6 qdbus6 qdbus|/usr/bin/qdbus-qt6|qdbus-qt6 (log out / restart / shut down, clipboard, app dashboard)' \
+    'optional|anycmd:gtk-launch|gtk3|gtk-launch (opens apps the way an app menu does)' \
     'optional|cmd:rg|ripgrep|ripgrep (faster search inside files)' \
     "optional|path:$HOME/.local/bin/zen-twilight|manual|Zen Twilight (web searches; your default browser is used without it): download from zen-browser.app and link it to ~/.local/bin/zen-twilight"
 
@@ -166,22 +158,20 @@ if [ -d "$SCRIPT_DIR/customizations-mission-control" ]; then
     chmod +x /customizations/mission-control/*
     ln -sf /customizations/mission-control/mission-control "$HOME/.local/bin/mission-control"
     ln -sf /customizations/mission-control/ulauncher-clean "$HOME/.local/bin/ulauncher-clean"
-    ln -sf /customizations/mission-control/open-dashboard "$HOME/.local/bin/open-dashboard"
     ln -sf /customizations/mission-control/backup-launcher "$HOME/.local/bin/backup-launcher"
     ln -sf /customizations/mission-control/mission_control_math.py "$HOME/.local/bin/mission_control_math.py"
 fi
-for b in mission-control open-dashboard ulauncher-clean backup-launcher; do
+for b in mission-control ulauncher-clean backup-launcher; do
     if [ -e "$HOME/.local/bin/$b" ]; then chmod +x "$HOME/.local/bin/$b"; fi
 done
-QDBUS=$(command -v qdbus-qt6 || command -v qdbus6 || command -v qdbus || true)
-[ -n "$QDBUS" ] && "$QDBUS" org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
+python3 /customizations/orbs/common/hypr_setup.py write >/dev/null 2>&1 || true    # Mission Control's shortcut
 
-pkill -TERM -f "ulauncher.main" >/dev/null 2>&1 || true
-pkill -TERM -f "/usr/bin/ulauncher" >/dev/null 2>&1 || true
+pkill -u "$(id -u)" -TERM -f "ulauncher.main" >/dev/null 2>&1 || true
+pkill -u "$(id -u)" -TERM -f "/usr/bin/ulauncher" >/dev/null 2>&1 || true
 sleep 1
 [ -x "$HOME/.local/bin/ulauncher-clean" ] && nohup "$HOME/.local/bin/ulauncher-clean" --hide-window >/dev/null 2>&1 &
 
-echo "Restore complete! Ulauncher restarted and KWin reconfigured."
+echo "Restore complete! Ulauncher restarted and Mission Control's shortcut put back."
 RESTORE
 chmod +x "$STAGING/restore.sh"
 

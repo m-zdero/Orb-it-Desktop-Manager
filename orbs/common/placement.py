@@ -36,7 +36,7 @@ ORBS = ("inbox", "system", "workspace", "time", "focus")
 MISSION = "mission"                 # Mission Control: where the launcher opens (from an orb), not an orb program
 PLACEABLE = ORBS + (MISSION,)
 CENTRE_ANY = True                   # any orb may take the centre; False: only Mission Control (the fallback)
-DOCK = "dock"                       # the split dock (a Plasma panel): three spots wide, kept at its middle spot
+DOCK = "dock"                       # Launchpad, the split dock: three spots wide, kept at its middle spot
 DOCK_SPOTS = ("t2", "t3", "t4", "b2", "b3", "b4", "l2", "r2")
 DEFAULT = {"b1": "inbox", "t1": "system", "t3": "workspace", "t5": "time", "b5": "focus",
            "b3": DOCK, CENTRE: MISSION}                                       # as they were
@@ -323,8 +323,7 @@ def put(d, screen_key, spot, orb):
     return d
 
 
-# ================================================================== the dock (a Plasma panel)
-DOCK_WIDGET = "io.github.daydve.fancytasksng"
+# ================================================================== the dock (Launchpad: hyprland/dock.py)
 DOCK_NAMES = {"t2": "top left", "t3": "top centre", "t4": "top right", "b2": "bottom left", "b3": "bottom centre",
               "b4": "bottom right", "l2": "left side", "r2": "right side"}
 DOCK_PLACES = {"t2": ("top", "left"), "t3": ("top", "center"), "t4": ("top", "right"),
@@ -332,67 +331,40 @@ DOCK_PLACES = {"t2": ("top", "left"), "t3": ("top", "center"), "t4": ("top", "ri
                "l2": ("left", "center"), "r2": ("right", "center")}
 
 
-def _plasma(script, timeout=15):
-    import shutil
-    import subprocess
-    q = next((shutil.which(x) for x in ("qdbus6", "qdbus-qt6", "qdbus") if shutil.which(x)), None)
-    if not q:
-        return None
-    try:
-        r = subprocess.run([q, "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell.evaluateScript", script],
-                           capture_output=True, text=True, timeout=timeout)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return r.stdout if r.returncode == 0 else None
-
-
-def _dock_panels_js(body):
-    return ("var ps=panels(); var out=[]; for (var i=0;i<ps.length;i++){ var p=ps[i]; var ws=p.widgets(); "
-            "var has=false; for (var j=0;j<ws.length;j++) if (ws[j].type=='" + DOCK_WIDGET + "') has=true; "
-            "if (!has) continue; " + body + " }")
+def _dock_module():
+    here = os.path.join(os.environ.get("CUSTOMIZATIONS") or "/customizations", "hyprland")
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import dock
+    return dock
 
 
 def dock_panel():
-    """{"spot", "x", "y", "w", "h"}: where the split dock's panel is (the screen it's on, as x, y, w, h), or None
-    (no dock, or Plasma can't be asked)."""
-    got = _plasma(_dock_panels_js(
-        "var g=screenGeometry(p.screen); out.push(JSON.stringify({location: String(p.location), "
-        "alignment: String(p.alignment), x: g.x, y: g.y, w: g.width, h: g.height}));") + " print(out[0] || 'none');")
-    if not got or got.strip().startswith("none"):
+    """{"spot", "x", "y", "w", "h"}: where the dock is (its spot, and the screen it's on), or None when it isn't
+    running."""
+    try:
+        D = _dock_module()
+        if not D.pids():
+            return None
+        spot, screen = D.spot()
+    except Exception:
+        return None
+    if not spot:
         return None
     try:
-        info = json.loads(got.strip().splitlines()[0])
-    except (ValueError, IndexError):
-        return None
-    loc, al = info.get("location"), info.get("alignment")
-    spot = next((s for s, v in DOCK_PLACES.items() if v == (loc, al)), None) or \
-        {"top": "t3", "bottom": "b3", "left": "l2", "right": "r2"}.get(loc)
-    info["spot"] = spot
+        found = screens()
+    except Exception:
+        found = []
+    s_ = next((x for x in found if x["key"] == screen), None) or (found[0] if found else None)
+    info = {"spot": spot}
+    if s_:
+        info.update({"x": s_["x"], "y": s_["y"], "w": s_["w"], "h": s_["h"]})
     return info
 
 
 def move_dock(spot):
-    """The dock's panel to this spot's edge and end (it stays on its screen). True if Plasma moved it.
-    A panel that hides: its hiding is switched off and back on after the move, so Plasma watches the new edge for
-    the pointer (otherwise it keeps watching the old one until the pointer has been there once)."""
-    if spot not in DOCK_PLACES:
-        return False
-    loc, al = DOCK_PLACES[spot]
-    got = _plasma(_dock_panels_js(
-        f"var h=String(p.hiding); p.location='{loc}'; p.alignment='{al}'; "
-        "if (h!='none') p.hiding='none'; out.push(p.id+'='+h);") + " print(out.join(' ') || 'none');")
-    if not got or got.strip().startswith("none"):
-        return False
-    hides = {}
-    for part in got.split():
-        pid, _, h = part.partition("=")
-        if pid.isdigit() and h and h != "none":
-            hides[pid] = h
-    if hides:
-        import time
-        time.sleep(0.8)                                    # (Plasma settles the panel on its new edge first)
-        _plasma("var ps=panels(); var back=" + json.dumps(hides) + "; for (var i=0;i<ps.length;i++){ "
-                "var h=back[String(ps[i].id)]; if (h) ps[i].hiding=h; } print('ok');")
+    """The dock to where the map now puts it (it's restarted there). True if it's where it should be."""
+    _hypr_sync_dock()
     return True
 
 
@@ -405,41 +377,21 @@ def dock_screen(info, found):
 
 
 def sync_dock(d, found=None):
-    """Move the dock's panel to where the layout of its screen puts it (if that layout has it, and it isn't
-    there already). True if it moved."""
-    if _hypr() is not None:                # Hyprland: the dock is nwg-dock-hyprland, started where the map says
-        return _hypr_sync_dock()
-    info = dock_panel()
-    if info is None:
-        return False
-    if found is None:
-        found = screens()
-    want = dock_spot(layout(d, dock_screen(info, found)))
-    return bool(want and want != info["spot"] and move_dock(want))
+    """The dock to where the layout puts it (started, moved, or stopped when it's off the map). True if it moved."""
+    return _hypr_sync_dock()
 
 
 def _hypr_sync_dock():
-    """Restart the Hyprland dock if the map moved it (or took it off, or put it back)."""
+    """Restart the dock if the map moved it (or took it off, or put it back)."""
     import subprocess
     dock = os.path.join(os.environ.get("CUSTOMIZATIONS") or "/customizations", "hyprland", "dock.py")
     if not os.path.isfile(dock):
         return False
     try:
-        want = subprocess.run([sys.executable, dock, "args"], capture_output=True, text=True, timeout=10).stdout.strip()
-        now = subprocess.run(["pgrep", "-u", str(os.getuid()), "-a", "-x", "nwg-dock-hyprla"], capture_output=True,
-                             text=True, timeout=5).stdout.strip()
+        out = subprocess.run([sys.executable, dock, "sync"], capture_output=True, text=True, timeout=20).stdout
     except (OSError, subprocess.SubprocessError):
         return False
-    have = now.split(" ", 1)[1] if " " in now else ""
-    if want.startswith("(off the map)"):
-        if now:
-            subprocess.run([sys.executable, dock, "stop"], capture_output=True, timeout=10)
-            return True
-        return False
-    if have == want:
-        return False
-    subprocess.Popen([sys.executable, dock, "restart"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return True
+    return out.strip() not in ("as it should be", "off the map")
 
 
 def on_map(orb, keys=None, d=None):
@@ -662,8 +614,8 @@ def panel_rect(spot, mon_w, mon_h, w, h, v=None, hd=None, drop=False):
 
 # ================================================================== screens
 def screens():
-    """[{"key", "name", "x", "y", "w", "h", "primary"}] for each monitor, main screen first. Names come from KDE's
-    screen settings when it can say (DP-1, HDMI-A-1 …), else the monitor's model."""
+    """[{"key", "name", "x", "y", "w", "h", "primary"}] for each monitor, main screen first. Names come from Hyprland
+    (DP-1, HDMI-A-1 …), else the monitor's model."""
     import gi
     try:
         gi.require_version("Gdk", "3.0")                   # (the orbs' GTK; without it, a warning in orbs status)
@@ -676,15 +628,15 @@ def screens():
     prim = disp.get_primary_monitor()
     mons = [disp.get_monitor(i) for i in range(disp.get_n_monitors())]
     geos = [m.get_geometry() for m in mons]
-    kde = _kde_outputs(tuple((g.x, g.y, g.width, g.height) for g in geos))
-    kde_main = next(((o.get("x"), o.get("y")) for o in kde if o.get("priority") == 1), None)
+    outs = _outputs(tuple((g.x, g.y, g.width, g.height) for g in geos))
+    main_xy = next(((o.get("x"), o.get("y")) for o in outs if o.get("priority") == 1), None)
     out = []
     for i, (m, g) in enumerate(zip(mons, geos)):
-        conn = next((o["name"] for o in kde if (o.get("x"), o.get("y")) == (g.x, g.y)), None)
+        conn = next((o["name"] for o in outs if (o.get("x"), o.get("y")) == (g.x, g.y)), None)
         model = (m.get_model() or "").strip()
         key = conn or f"{model or 'screen'}@{g.x},{g.y}"
-        if kde_main is not None:                           # KDE's main screen (on Wayland GTK may not know it)
-            primary = (g.x, g.y) == kde_main
+        if main_xy is not None:                            # Hyprland's first screen (GTK may not know a main one)
+            primary = (g.x, g.y) == main_xy
         else:
             primary = m == prim or (prim is None and i == 0)
         out.append({"key": key, "name": conn or model or f"Screen {i + 1}", "model": model, "x": g.x, "y": g.y,
@@ -693,39 +645,38 @@ def screens():
     return out
 
 
-_kde_cache = {}
+_out_cache = {}
 
 
-def _kde_outputs(geos=None):
-    """[{"name", "x", "y", "priority"}] from kscreen-doctor (KDE's own names for the screens), or []. Asked once for
-    each arrangement of screens (geos), then again only every minute."""
+def _outputs(geos=None):
+    """[{"name", "x", "y", "priority"}] from Hyprland (its own names for the screens), or []. Asked once for each
+    arrangement of screens (geos), then again only every minute."""
     import time
-    hit = _kde_cache.get(geos)
+    hit = _out_cache.get(geos)
     if geos is not None and hit and time.monotonic() - hit[0] < 60:
         return hit[1]
-    res = _ask_kscreen()
+    res = _ask_outputs()
     if geos is not None:
-        _kde_cache.clear()
-        _kde_cache[geos] = (time.monotonic(), res)
+        _out_cache.clear()
+        _out_cache[geos] = (time.monotonic(), res)
     return res
 
 
 def orb_zone():
-    """The orbs' layer-shell exclusive zone. -1 (the whole screen, panels or not) as on KDE, and on Hyprland with
-    Orb-it's own bar, whose pills leave room for them. On Hyprland with a bar of yours instead (Orb-it's Hyprland
-    page: Orb-it's bar off), 0: the orbs sit below your bar, not on top of it."""
+    """The orbs' layer-shell exclusive zone. -1 (the whole screen, bars or not): the orbs take the place of a bar.
+    0 when you kept a bar of your own (Orb-it's Hyprland page): the orbs sit below it."""
     if _hypr() is None:
         return -1
     try:
         with open(os.path.join(os.path.expanduser("~"), ".config", "orbs", "hyprland.json")) as f:
-            bar = json.load(f).get("bar", True)
+            below = bool(json.load(f).get("orbs_below_bar", False))
     except (OSError, ValueError, AttributeError):
-        bar = True
-    return -1 if bar else 0
+        below = False
+    return 0 if below else -1
 
 
 def _hypr():
-    """orb_desktop.hypr() on Hyprland, else None."""
+    """orb_desktop.hypr(): Hyprland's sockets (None if Hyprland can't be reached)."""
     try:
         import orb_desktop
         return orb_desktop.hypr() if orb_desktop.is_hyprland() else None
@@ -733,30 +684,14 @@ def _hypr():
         return None
 
 
-def _ask_kscreen():
-    import shutil
-    import subprocess
+def _ask_outputs():
     h = _hypr()
-    if h is not None:                      # Hyprland: its monitors (no main screen there: the first one is)
-        res = []
-        for m in sorted(h.monitors(), key=lambda m: m.get("id", 0)):
-            if not m.get("disabled"):
-                res.append({"name": m.get("name"), "x": m.get("x"), "y": m.get("y"),
-                            "priority": 1 if not res else 2})
-        return res
-    kd = shutil.which("kscreen-doctor")
-    if not kd:
+    if h is None:
         return []
-    try:
-        out = subprocess.run([kd, "--json"], capture_output=True, text=True, timeout=5).stdout
-        data = json.loads(out)
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return []
-    res = []
-    for o in data.get("outputs") or []:
-        if o.get("enabled") and o.get("connected", True):
-            pos = o.get("pos") or {}
-            res.append({"name": o.get("name"), "x": pos.get("x"), "y": pos.get("y"), "priority": o.get("priority")})
+    res = []                               # (no main screen there: the first one is)
+    for m in sorted(h.monitors(), key=lambda m: m.get("id", 0)):
+        if not m.get("disabled"):
+            res.append({"name": m.get("name"), "x": m.get("x"), "y": m.get("y"), "priority": 1 if not res else 2})
     return res
 
 
@@ -771,7 +706,7 @@ def main_key():
 def main_monitor():
     """(Gdk.Monitor, geometry) of the main screen."""
     try:
-        m = screens()[0]["monitor"]                        # (KDE's main screen, when it can say)
+        m = screens()[0]["monitor"]                        # (Hyprland's first screen)
     except Exception:
         from gi.repository import Gdk
         disp = Gdk.Display.get_default()
@@ -1022,14 +957,14 @@ def arrange(spot, W, H, sizes, peers, gap=None):
 class PointerFix:
     """A click lands where it's drawn, even after the window moved with the pointer inside it.
 
-    KWin works out where the pointer is in a window from where the window was when the pointer came in, and keeps
+    The compositor works out where the pointer is in a window from where the window was when the pointer came in, and keeps
     doing so until the pointer leaves. A panel that opens to the left (or up) moves its window's corner while the
-    pointer is still on the orb, so KWin went on reporting the pointer where the orb used to be in the window:
+    pointer is still on the orb, so the compositor went on reporting the pointer where the orb used to be in the window:
     there, a click on the orb went to the bell (the log showed clicks on the orb arriving at the bell's place). This
     keeps where the window was when the pointer came in; a click after it has moved goes to what's really under
     the pointer.
 
-    Once the pointer moves, KWin works it out afresh (hover lands right again), so a move counts as coming in:
+    Once the pointer moves, the compositor works it out afresh (hover lands right again), so a move counts as coming in:
     only a click with the pointer still where it was when the window moved needs putting right. (Without this, a
     panel opened from its orb took the move to Clear all as stale too, and sent the click below it.)"""
 
@@ -1055,7 +990,7 @@ class PointerFix:
 
     def _moved(self, w, event):
         if self.heard is not None:
-            self.heard = self.place.origin()              # the pointer moved: KWin has where the window is now
+            self.heard = self.place.origin()              # the pointer moved: the compositor has where the window is now
         return False
 
     @staticmethod
@@ -1232,8 +1167,8 @@ class _SpotOn:
 
 
 def _screen_named(name, x=None, y=None):
-    """The key of the screen KDE calls name, or else the one holding the point (x, y) (KWin's coordinates: the
-    same layout as the screens'), or None."""
+    """The key of the screen Hyprland calls name, or else the one holding the point (x, y) (Hyprland's coordinates:
+    the same layout as the screens'), or None."""
     try:
         found = screens()
     except Exception:
@@ -1266,117 +1201,16 @@ def _hypr_mouse_screen():
 
 
 def pointer_screen():
-    """KDE's active screen (it follows the mouse only when "Active screen follows mouse" is on), or None."""
-    if _hypr() is not None:
-        return _hypr_mouse_screen()
-    try:
-        from gi.repository import Gio, GLib
-        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-        res = bus.call_sync("org.kde.KWin", "/KWin", "org.kde.KWin", "activeOutputName", None,
-                            GLib.VariantType("(s)"), Gio.DBusCallFlags.NONE, 300, None)
-        return _screen_named(res.unpack()[0])
-    except Exception:
-        return None
-
-
-_POINTER_JS = """
-var p = workspace.cursorPos;
-var n = "";
-try { var o = workspace.screenAt(p); if (o && o.name) n = String(o.name); } catch (e) {}
-callDBus(%s, %s, "org.customizations.OrbPointer", "Here", n, String(Math.round(p.x)), String(Math.round(p.y)));
-"""
-_POINTER_XML = """<node><interface name="org.customizations.OrbPointer">
-  <method name="Here"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/></method>
-</interface></node>"""
-_asks = [0]
+    """The screen the pointer is on (Hyprland says), or None."""
+    return _hypr_mouse_screen()
 
 
 def mouse_screen(then):
-    """then(key): the screen the mouse is on right now. KWin knows where the pointer is, so a short KWin script
-    asks it and calls back (whatever KDE's active-screen setting); if that can't answer within half a second,
-    KDE's active screen; then None. Runs then() once, from the main loop."""
-    import os
-    import tempfile
-    from gi.repository import Gio, GLib
-    if _hypr() is not None:                # Hyprland says where the pointer is when asked
-        key = _hypr_mouse_screen()
-        GLib.idle_add(lambda: (then(key), False)[1])
-        return
-    state = {"done": False, "reg": 0, "path": None}
-
-    def finish(key):
-        if state["done"]:
-            return
-        state["done"] = True
-        if state["reg"]:
-            try:
-                bus.unregister_object(state["reg"])
-            except Exception:
-                pass
-        if state["path"]:
-            try:
-                os.remove(state["path"])
-            except OSError:
-                pass
-        try:
-            bus.call("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript",
-                     GLib.Variant("(s)", (plugin,)), None, Gio.DBusCallFlags.NONE, 1000, None, None)
-        except Exception:
-            pass
-        then(key)
-
-    try:
-        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-    except Exception:
-        GLib.idle_add(lambda: (then(None), False)[1])
-        return
-    _asks[0] += 1
-    plugin = f"orbs-pointer-{os.getpid()}-{_asks[0]}"
-    obj = f"/org/customizations/OrbPointer/p{os.getpid()}_{_asks[0]}"
-
-    def called(conn, sender, path, iface, method, params, inv):
-        name, x, y = params.unpack()
-        inv.return_value(None)
-        try:
-            x, y = int(float(x)), int(float(y))
-        except ValueError:
-            x = y = None
-        key = _screen_named(name, x, y)
-        GLib.idle_add(lambda: (finish(key if key is not None else pointer_screen()), False)[1])
-
-    try:
-        info = Gio.DBusNodeInfo.new_for_xml(_POINTER_XML).interfaces[0]
-        state["reg"] = bus.register_object(obj, info, called, None, None)
-        fd, state["path"] = tempfile.mkstemp(prefix=plugin + "-", suffix=".js")
-        with os.fdopen(fd, "w") as f:
-            f.write(_POINTER_JS % (json.dumps(bus.get_unique_name()), json.dumps(obj)))
-
-        def loaded(conn, res):
-            try:
-                sid = conn.call_finish(res).unpack()[0]
-            except GLib.Error:
-                sid = -1
-            if sid < 0:
-                finish(pointer_screen())
-                return
-            def run(paths):
-                if not paths:
-                    return
-                def ran(conn, res):
-                    try:
-                        conn.call_finish(res)
-                    except GLib.Error:
-                        run(paths[1:])                     # (Plasma 5 keeps scripts at /<id>)
-                bus.call("org.kde.KWin", paths[0], "org.kde.kwin.Script", "run", None, None,
-                         Gio.DBusCallFlags.NONE, 1000, None, ran)
-            run([f"/Scripting/Script{sid}", f"/{sid}"])
-        bus.call("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "loadScript",
-                 GLib.Variant("(ss)", (state["path"], plugin)), GLib.VariantType("(i)"),
-                 Gio.DBusCallFlags.NONE, 1000, None, loaded)
-    except Exception:
-        GLib.idle_add(lambda: (finish(pointer_screen()), False)[1])
-        return
-    GLib.timeout_add(500, lambda: (None if state["done"] else finish(pointer_screen()), False)[1])
+    """then(key): the screen the mouse is on right now (Hyprland says where the pointer is, when asked), or None.
+    Runs then() once, from the main loop."""
+    from gi.repository import GLib
+    key = _hypr_mouse_screen()
+    GLib.idle_add(lambda: (then(key), False)[1])
 
 
 class Copies:
@@ -1399,7 +1233,7 @@ class Copies:
         self.inner, self.size = inner, size
         self.copies = {}                                   # screen key -> StandIn
         # The copy that was clicked stays (see-through) while the pointer is still on it: the panel opens right
-        # under the pointer there, and KWin doesn't tell a window the pointer is over it until the pointer moves,
+        # under the pointer there, and the compositor doesn't tell a window the pointer is over it until the pointer moves,
         # so a click on the panel's orb went nowhere. The copy takes that click (and closes the panel); once
         # the pointer leaves it, it goes.
         self._ghost_key = None
@@ -1642,7 +1476,7 @@ class Copies:
     def closed(self):
         """The panel has closed: the window goes back home, and the copies show where it isn't. With the pointer
         still on the orb there, it waits until the pointer leaves: a copy put in its place under a pointer that
-        hasn't moved wouldn't get the next click (KWin tells it the pointer is there only once it moves)."""
+        hasn't moved wouldn't get the next click (the compositor tells it the pointer is there only once it moves)."""
         if self.is_open():
             return                                         # (opened again meanwhile, maybe on another screen)
         if self._inside and self.place.screen_key != self.place.home() and not self._hidden():

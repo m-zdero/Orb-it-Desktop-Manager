@@ -1,10 +1,10 @@
 # Orb-it user guide
 
-Updated 13 December 2026 · [Orb-it: Desktop Manager](https://github.com/m-zdero/Orb-it-Desktop-Manager)
+Updated 15 December 2026 · [Orb-it: Desktop Manager](https://github.com/m-zdero/Orb-it-Desktop-Manager), Hyprland edition (the `hyprland` branch)
 
 ## Getting started
 
-Orb-it is the settings app for the orbs: five small round helpers that sit at the edges of your KDE Plasma desktop, plus the dock (Launchpad) and the launcher bar (Mission Control). Everything lives in `/customizations`, and Orb-it is where you change it all.
+Orb-it is the settings app for the orbs: five small round helpers that sit at the edges of your Hyprland desktop and take the place of a status bar, plus the dock (Launchpad) and the launcher bar (Mission Control). Everything lives in `/customizations`, and Orb-it is where you change it all.
 
 ### What's in the suite
 
@@ -12,12 +12,13 @@ Orb-it is the settings app for the orbs: five small round helpers that sit at th
 | --- | --- | --- |
 | Inbox orb | Notifications, alerts and your coding agents' requests | Inbox page |
 | System orb | Rings for CPU, memory, disk and more; temperature; virtual machines | System page |
-| Workspace orb | Previews of your virtual desktops and their windows | Workspace page |
+| Workspace orb | Previews of your workspaces and their windows | Workspace page |
 | Time orb | Clock, weather, moon, calendar, media, battery and tray | Time page |
 | Focus orb | A focus timer and a planner for the day | Focus page |
 | Launchpad | The split dock at a screen edge, and the Lines icons | Launchpad page |
 | Mission Control | The launcher bar that opens as an orb | Mission Control page |
 | Trajectory | Where every orb, the dock and the launcher sit | Trajectory page |
+| Hyprland | Orb-it's file in your Hyprland config, other bars, title bars | Hyprland page |
 | Universe-all | The style, sizes and behaviour shared by everything | Universe-all page |
 | Doctor | Checks everything and fixes what it can | Doctor page |
 
@@ -54,18 +55,17 @@ Each orb is a small circle at its spot on the screen. Click it, or press its sho
 | --- | --- | --- |
 | Inbox | Meta+F8 | Notifications, alerts, and your agents' sessions and requests |
 | System | Meta+F9 | Usage rings, temperature, and virtual machines |
-| Workspace | Meta+F10 | Previews of each virtual desktop |
+| Workspace | Meta+F10 | Previews of each workspace |
 | Time | Meta+F11 | Clock, calendar, weather, moon, media, battery and tray |
 | Focus | Meta+F12 | The focus timer and the day's plan |
 | Mission Control | Meta | The launcher bar |
-| Launchpad | Meta+Space | Shows the dock and puts the keyboard on its icons |
 | Close all orbs | Meta+Del | Closes every open orb |
 
-Each orb's page in Orb-it shows whether it's running, lets you change its shortcut, and holds its own settings.
+Each orb's page in Orb-it shows whether it's running, lets you change its shortcut, and holds its own settings. The shortcuts are binds in Orb-it's own Hyprland file (see Hyprland), so a change works at once.
 
 ### Inbox
 
-The Inbox is your notification service: apps' notifications land in it instead of popping up.
+The Inbox collects your notifications. With no other notification service running (mako, dunst, your shell's own), it is the service: apps' notifications land in it instead of popping up.
 
 - **Notifications:** how many to keep, when to tidy them away, a chime for each new one, and apps to ignore.
 - **Alerts:** the Inbox's own warnings, such as low disk space, an overheating CPU, a virtual machine stopping, and a heads-up before meetings.
@@ -80,14 +80,14 @@ The System orb shows rings for what you choose (up to six, outer to inner; drag 
 
 ### Workspace
 
-The Workspace orb previews each virtual desktop. You set the preview width, a strip of minimised windows, whether app icons come from Lines, and the number of workspaces. With only one workspace, the orb hides itself.
+The Workspace orb previews each workspace from 1 to the highest one in use, plus an empty one after it to start something new. You set the preview width and whether app icons come from Lines; the page shows the workspaces in use now. With only one workspace, the orb hides itself.
 
 ### Time
 
 - **Clock:** seconds, 24-hour time, and what shows on the orb (the time, or the weather filling it with the sky's colours).
 - **Battery:** a moon beside the orb while charging or low, and the low level.
 - **Sky report:** moon phase and weather (from Open-Meteo; only the place's coordinates are sent).
-- **Media, Calendar and Tray:** play controls while something plays, today's events, week numbers, app tray icons, and quick controls for volume, brightness, Wi-Fi, Bluetooth and airplane mode.
+- **Media, Calendar and Tray:** play controls while something plays, today's events (from .ics calendars: GNOME Calendar, Evolution or Thunderbird's), week numbers, app tray icons, and quick controls for volume, brightness (brightnessctl), Wi-Fi, Bluetooth and airplane mode. Their settings buttons open pavucontrol, nm-connection-editor, Blueman and nwg-displays.
 
 ### Focus
 
@@ -120,7 +120,7 @@ The map is a picture of your screen with 17 spots:
 
 ### Launchpad on the map
 
-The dock takes three spots in a row. It can sit at the top or bottom (left, centre or right) or in the middle of either side. Drag it, or click it and pick a place; the real dock moves with it, and any orbs in the way move to the spots it leaves. It shows dimmed on the map while it auto-hides (Launchpad → Always on screen off), as hidden orbs do.
+The dock takes three spots in a row. It can sit at the top or bottom (left, centre or right) or in the middle of either side. Drag it, or click it and pick a place; the real dock moves with it, and any orbs in the way move to the spots it leaves. It shows dimmed on the map while it hides until the pointer reaches it, as hidden orbs do.
 
 ### Kept layouts and screens
 
@@ -130,7 +130,7 @@ The dock takes three spots in a row. It can sit at the top or bottom (left, cent
 
 ## Launchpad
 
-Launchpad looks after your app icons and the dock. The dock is a split dock (Fancy Tasks NG 2.3.0 with Orb-it's changes): pinned and open apps sit in two halves either side of the app launcher. Where it sits is set on the Trajectory map. The line under the page title shows whether the dock is running and hiding, where it is, and its shortcut, which shows the dock and puts the keyboard on its icons.
+Launchpad looks after your app icons and the dock. The dock is Orb-it's split dock: pinned and open apps sit in two halves either side of a round app-grid button (nwg-drawer, or Mission Control without it). Where it sits is set on the Trajectory map. The line under the page title shows whether the dock is running and hiding, and where it is.
 
 ### Lines icons
 
@@ -144,17 +144,11 @@ Lines is the suite's own icon set: simple line drawings in the style's colours.
 
 ### The dock
 
-- **Always on screen:** on, the dock always shows. Off, it uses its own auto-hide and appears when you point at its edge.
-- **New apps go to:** the shorter half, the left, the right, or a side chosen by the kind of app. **Give an app a side** pins one app to a half.
-- **Keep the halves even:** keeps the halves within one icon of each other by moving the newest app across.
-- **Indicators:** the marks under running apps: on or off, their style, and which side of the icon.
+- **Dock:** on or off. **Which dock:** Orb-it's split dock, or nwg-dock-hyprland (one row with the app grid at its end).
+- **Icon size** and **Hide until the pointer reaches it**.
+- **Pinned:** the apps pinned to the dock, each with **Unpin**. Right-click an app in the dock to pin it, unpin it, or move it to the other half.
+- **Dock layout:** which half new apps go to (the shorter half, the left, the right, or a side chosen by the kind of app), **Keep the halves even**, and **Give an app a side** to keep one app in a half. The dock follows changes at once.
 - **Keyboard:** the arrow keys move through the dock on every edge, the sides included.
-
-### Dock upkeep
-
-- **Reload the dock** restarts the panel.
-- **Repair** puts the split dock's files back on Fancy Tasks NG and restarts the panel; your panels and pinned apps stay.
-- **Back up now** and **Restore…** keep copies of the dock, or the dock and all your panels, in `/customizations/backups`.
 
 ## Mission Control
 
@@ -195,7 +189,7 @@ Turn a step off to skip it, or drag it by its handle (⠿) to move it earlier or
 
 ### Look
 
-- **Theme:** **Orb-it (the orbs' style)** matches the orbs and keeps up with style changes while Keep KDE in sync is on. If Keep KDE in sync is off, the launcher keeps the colours it had when the theme was applied, until you choose Orb-it again or turn sync back on. Any other Ulauncher theme can be picked instead.
+- **Theme:** **Orb-it (the orbs' style)** matches the orbs and keeps up with style changes while Keep apps in sync is on. If Keep apps in sync is off, the launcher keeps the colours it had when the theme was applied, until you choose Orb-it again or turn sync back on. Any other Ulauncher theme can be picked instead.
 - **Opens on:** the screen your mouse is on, or your main screen.
 - **Opens as an orb:** on, it grows from an orb into a pill; off, it opens straight away.
 - **Orb always on screen:** on, the orb stays at its spot, the same size as the other orbs, and opens when clicked; off, it shows only when you press the shortcut. Like the other orbs, it's see-through until you point at it when Universe-all → Visibility → See-through until hovered is on.
@@ -211,13 +205,13 @@ Universe-all holds the settings every orb shares; a change here applies to the w
 ### Style
 
 - **Styles:** pick a saved style, or edit one: its colour swatches, its name and the font. **Reset to default** brings back the original look.
-- **Light or dark:** light, dark, or follow the system (light while your KDE colour scheme is light). Every style works in both.
-- **Follow system theme:** takes the colours from your KDE colour scheme instead.
-- **Keep KDE in sync:** your apps, panels and title bars take the orbs' style too, light or dark.
+- **Light or dark:** light, dark, or follow the system (light while your appearance settings prefer light). Every style works in both.
+- **Follow system theme:** takes the colours from your appearance settings (the accent colour GTK apps use) instead.
+- **Keep apps in sync:** your apps follow the orbs: light or dark, and the nearest accent colour, for GTK apps (and Qt apps through qt6ct).
 
 ### Apps that follow the style
 
-While Keep KDE in sync is on, apps with a recipe take the style as well, such as terminals, editors, Obsidian, and the Mission Control launcher. Each app has a switch: off gives it its own colours back. Orb-it looks for newly installed apps every 30 minutes, or when you press **Look now**. **Style another app** asks your agent to write a recipe for an app, which Orb-it tests on copies of its files before you approve it.
+While Keep apps in sync is on, apps with a recipe take the style as well, such as terminals, editors, Obsidian, and the Mission Control launcher. Each app has a switch: off gives it its own colours back. Orb-it looks for newly installed apps every 30 minutes, or when you press **Look now**. **Style another app** asks your agent to write a recipe for an app, which Orb-it tests on copies of its files before you approve it.
 
 ### Size, margins and visibility
 
@@ -236,9 +230,9 @@ Universe-all → Visibility has a switch for each orb and for Mission Control. C
 
 Hidden orbs show dimmed on the Trajectory map.
 
-### Keep KDE in sync and the launcher
+### Keep apps in sync and the launcher
 
-The launcher's Orb-it theme only keeps up with style changes while Keep KDE in sync is on. With it off, the launcher keeps the colours it had when the theme was applied; choose Orb-it again in Mission Control → Look to refresh them.
+The launcher's Orb-it theme only keeps up with style changes while Keep apps in sync is on. With it off, the launcher keeps the colours it had when the theme was applied; choose Orb-it again in Mission Control → Look to refresh them.
 
 ### Behaviour
 
@@ -255,6 +249,15 @@ The Updates card shows the version of Orb-it you have and whether it's up to dat
 - **When there's a new version:** Ask first (the default) or Update by itself. Orb-it checks once a day.
 - **Check now** asks GitHub straight away. **Update** appears when a new version is out, with what's new above it.
 
+## Hyprland
+
+The Hyprland page looks after Orb-it's part of your Hyprland config.
+
+- **Your config:** Orb-it keeps one file of its own (`~/.config/hypr/orbit.lua`, or `orbit.conf` for a `hyprland.conf` setup) with the orbs' and Mission Control's shortcuts and what starts at login. **Add Orb-it** adds the one line that loads it to your config (a copy of your config is kept beside it first); **Write it again** rewrites the file from Orb-it's settings; **Take Orb-it out** removes the line and sets the file aside. Your own lines always go in your own config.
+- **Shortcuts:** what Hyprland has for each orb and Mission Control, and anything else in your config on the same keys.
+- **Bars:** the orbs take the place of a bar. Other bars on screen (Waybar, Noctalia's…) each get a switch: off, Orb-it hides it at each login and the orbs take its place; on, the orbs sit below it. Orb-it's own small Waybar is there too, off unless you want it.
+- **Title bars:** Hyprland's hyprbars plugin, with a close button, in the orbs' colours. **Install hyprbars** builds it for your Hyprland once.
+
 ## Doctor
 
 Doctor checks every part of the suite and fixes what it safely can. Open it whenever something seems off; a dot beside it in the side bar means it has already found something.
@@ -265,15 +268,16 @@ Doctor checks every part of the suite and fixes what it safely can. Open it when
 
 | Card | What it checks |
 | --- | --- |
-| Orbs | Each orb is running (and its memory use), starts at login, has its shortcut, and hasn't frozen or stalled; the same for Launchpad and Mission Control (running, starts at login, shortcut). An orb off the Trajectory map is fine not running |
+| Orbs | Each orb is running (and its memory use), starts at login and has its shortcut (Orb-it's file is in your Hyprland config), and hasn't frozen or stalled; the same for Mission Control. An orb off the Trajectory map is fine not running |
 | Shared | The shared orb code and theme, and the Close all orbs shortcut |
 | Trajectory | The layout file, which orbs are placed, what's in the centre, kept layouts, and screens without a layout |
-| Launchpad | Fancy Tasks NG and the split dock's changes, the dock panel, and that the map matches where the panel is |
+| Launchpad | The dock is running where the Trajectory map has it |
+| Bars | Bars you chose to turn off are off, and whether the orbs sit over or below a bar you kept |
 | Mission Control | Ulauncher, the launcher's commands, running, starting at login, shortcut, settings, where it opens, and its backup |
 | Agents | Each linked agent's hooks and plan usage |
 | History and backup | The backup command, the last full backup, the history, and the GitHub copy |
 
-Doctor never deletes anything: a settings file it can't read is moved aside next to itself (with `.broken-` and the date added) so the defaults are used. Some fixes, such as repairing the dock, restart the part they fix.
+Doctor never deletes anything: a settings file it can't read is moved aside next to itself (with `.broken-` and the date added) so the defaults are used. Some fixes, such as starting the dock, restart the part they fix.
 
 ## AI options and agents
 
@@ -310,11 +314,11 @@ The same tools are available in a terminal:
 
 | Command | What it does |
 | --- | --- |
-| `orbs status` | Is everything in order: running, autostart, shortcuts, the dock, the launcher, backups, changes |
+| `orbs status` | Is everything in order: running, starting at login, shortcuts, the dock, the launcher, backups, changes |
 | `orbs doctor [--dry-run]` | Fixes what status finds that can be fixed safely (`--dry-run` only says what it would do) |
 | `orbs start\|stop\|restart [ORB…]` | All orbs, or the ones named: inbox, system, workspace, time, focus |
 | `orbs toggle ORB` | Opens or closes one orb, like its shortcut |
-| `orbs shortcuts` | Each orb's shortcut, and anything else using the same keys |
+| `orbs shortcuts` | Each orb's shortcut, and anything else in Hyprland on the same keys |
 | `orbs shortcut ORB KEYS [--override]` | Gives an orb (or `close`, for Close all orbs) a new shortcut, e.g. `orbs shortcut time Meta+T` |
 | `orbs vms` | Virtual machine software found, each machine, and what's in the System orb's panel |
 | `orbs save [MESSAGE]` | Records the current state in the history |
@@ -325,27 +329,26 @@ The same tools are available in a terminal:
 | `orbs push` | Copies the latest saves to GitHub now |
 | `orbs update [--yes]` | Installs a new version from the public copy, keeping files you've changed (--yes: without asking) |
 
-Launchpad and Mission Control each also keep their own backups, made and restored from their pages.
+Mission Control also keeps its own backups, made and restored from its page.
 
 ## Installing and updating
 
 ### Installing
 
 ```bash
-git clone https://github.com/m-zdero/Orb-it-Desktop-Manager
+git clone -b hyprland https://github.com/m-zdero/Orb-it-Desktop-Manager
 cd Orb-it-Desktop-Manager && ./install.sh
 ```
 
-The installer needs KDE Plasma 6 on Wayland. It makes `/customizations` (asking for the password once), then runs each part's own installer, which checks what it needs and offers to install it with dnf. It asks before switching the icons to Lines and before setting up Launchpad, and ends with `orbs doctor`. Options: `--yes` takes every suggested answer, `--keep-icons` keeps the current icons, `--no-dock` skips Launchpad.
+Run it from a Hyprland session. It makes `/customizations` (asking for the password once), then runs each part's own installer, which checks what it needs and offers to install it (pacman, paru or yay, or dnf). It asks before switching the icons to Lines, asks about each bar your setup already has, adds Orb-it's line to your Hyprland config (keeping a copy first) and offers the title bars, then starts the orbs, Mission Control and the dock and ends with `orbs doctor`. Options: `--yes` takes every suggested answer, `--keep-icons` keeps the current icons.
 
 ### How updates work
 
-- The inbox checks the public repository once a day; no GitHub account is needed.
+- The inbox checks the public repository's `hyprland` branch once a day; no GitHub account is needed.
 - **Ask first:** an inbox alert says "Orb-it … is out", then **Update** on the Updates card (or `orbs update` in a terminal) installs it. **Update by itself:** it installs, then the inbox says "Updated to …".
 - An update changes only Orb-it's own files in `/customizations`. Settings, Orb-it's state and backups are never touched.
 - A file you changed stays as yours, and the new one goes beside it as `NAME.update-new`. Files a new version no longer has are moved to `~/.cache/orbit-update`, not deleted.
 - The history is saved before and after, and only the orbs whose code changed restart.
-- An install from the first public copy (13 December 2026) has no updater yet: `git pull && ./install.sh` in the folder you installed from adds it.
 
 ## Troubleshooting
 
@@ -356,10 +359,11 @@ Start with Doctor: it finds most problems and fixes many of them. For anything e
 | An orb is missing | Check it's on the Trajectory map, then its page for a red "not running" dot; Run doctor starts it |
 | An orb froze | The watchdog restarts it; the log of where it was stuck is in `~/.local/state/orbs/` |
 | The launcher doesn't open | Doctor → Mission Control: is it running, and does it have a shortcut? Then Restart at the top of the Mission Control page |
-| The launcher opens as an ordinary window, not at its spot | gtk-layer-shell is missing (Doctor says so); `sudo dnf install gtk-layer-shell`, then Restart |
-| The dock's arrow keys go the wrong way on a side | Launchpad → Dock upkeep → Repair |
-| The Trajectory map and the dock disagree | Doctor → Launchpad → Run doctor puts the dock on the map where the panel is |
-| An app ignores the style | Keep KDE in sync must be on, and the app's switch on under Apps that follow the style; press Look now for a new app |
+| The launcher opens as an ordinary window, not at its spot | gtk-layer-shell is missing (Doctor says so); `sudo pacman -S gtk-layer-shell`, then Restart |
+| A shortcut does nothing | Orb-it → Hyprland: is Orb-it's file in your config? **Add Orb-it**, or **Write it again**; the Shortcuts card shows anything else on those keys |
+| Another bar is back over the orbs | Orb-it → Hyprland → Bars: turn it off there (it's hidden again at each login) |
+| The dock isn't there | Launchpad → Dock: is it on, and on the Trajectory map? Run doctor starts it |
+| An app ignores the style | Keep apps in sync must be on, and the app's switch on under Apps that follow the style; press Look now for a new app |
 | An app shows its old icon | Launchpad → Upkeep → Redraw now |
 | An orb won't open or restart | It's off the Trajectory map, so it isn't running: put it back on a spot and it starts |
 | The Updates card says Couldn't check | GitHub couldn't be reached (offline?). Point at the status for the reason, then press Check now |
@@ -369,7 +373,9 @@ Start with Doctor: it finds most problems and fixes many of them. For anything e
 | File or folder | What's in it |
 | --- | --- |
 | `/customizations` | Every part of the suite, with its history |
-| `/customizations/backups` | Full, dock and launcher backups |
+| `/customizations/backups` | Full and launcher backups |
+| `~/.config/hypr/orbit.lua` (or `orbit.conf`) | Orb-it's part of your Hyprland config, written from its settings |
+| `~/.config/orbs/hyprland.json`, `dock.json`, `dock-pinned.json`, `dock-rules.json` | Bars and title bars; the dock, its pinned apps and its layout |
 | `~/.config/orbs/theme.json` | The style |
 | `~/.config/orbs/placement.json` | The Trajectory layouts |
 | `~/.config/mission-control/config.json` | Mission Control's settings |

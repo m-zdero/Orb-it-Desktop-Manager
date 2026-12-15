@@ -30,7 +30,6 @@ try:
 except Exception:
     MC = None
 
-BASE_DOCK = "2.3.0"                                    # the Fancy Tasks NG the split dock's changes were made for
 STATE = os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local", "state")
 
 
@@ -142,7 +141,7 @@ def check_trajectory(rep):
 
 # ================================================================== Launchpad
 def check_launchpad_hyprland(rep):
-    """On Hyprland the dock is nwg-dock-hyprland, started where the Trajectory map has the dock."""
+    """The dock: Orb-it's split dock (or nwg-dock-hyprland), started where the Trajectory map has the dock."""
     import shutil
     import subprocess
     W = "Launchpad: "
@@ -158,13 +157,15 @@ def check_launchpad_hyprland(rep):
     except Exception:
         on = True
     if not on:
-        rep.add(True, W + "dock", "off (Orb-it, Hyprland page)")
-    elif not shutil.which("nwg-dock-hyprland"):
-        rep.add(None, W + "dock", "nwg-dock-hyprland isn't installed (sudo pacman -S nwg-dock-hyprland)")
+        rep.add(True, W + "dock", "off (Orb-it, Launchpad → Dock)")
+    elif D.settings().get("kind") == "nwg" and not shutil.which("nwg-dock-hyprland"):
+        rep.add(None, W + "dock", "nwg-dock-hyprland isn't installed (sudo pacman -S nwg-dock-hyprland), or "
+                "choose Orb-it's split dock (Launchpad → Dock)")
     elif not spot:
         rep.add(True, W + "dock", "not on the Trajectory map, so it doesn't run")
     elif D.pids():
-        rep.add(True, W + "running", "nwg-dock-hyprland, " + PL.DOCK_NAMES.get(spot, spot))
+        rep.add(True, W + "running", ("nwg-dock-hyprland, " if D.settings().get("kind") == "nwg" else "the split dock, ")
+                + PL.DOCK_NAMES.get(spot, spot))
     else:
         rep.add(False, W + "running", "the dock isn't running",
                 fix=("start it", lambda: subprocess.run([sys.executable, os.path.join(C, "hyprland", "dock.py"), "start"],
@@ -173,113 +174,33 @@ def check_launchpad_hyprland(rep):
 
 
 def check_bars_hyprland(rep):
-    """Another bar on screen along with Orb-it's (they overlap): offered to be turned off."""
+    """Another bar on screen where the orbs are (the orbs take the place of a bar): offered to be turned off."""
     W = "Bars: "
     try:
         st = HS.settings()
-        if not st.get("bar", True):
-            rep.add(True, W + "Orb-it's bar", "off (the orbs sit below your own bar)")
-            return
         found = HS.other_bars()
     except Exception as e:
         rep.add(None, W + "check", f"couldn't ask Hyprland ({e})")
         return
     if not found:
-        rep.add(True, W + "Orb-it's bar", "the only bar on screen")
+        rep.add(True, W + "other bars", "none on screen: the orbs take the place of a bar")
     for b in found:
-        if b["can_hide"]:
-            rep.add(False, W + b["label"], "on screen along with Orb-it's bar",
-                    fix=(f"turn {b['label']} off while Orb-it's bar is on (hidden again at each login)",
+        if st.get("orbs_below_bar"):
+            rep.add(True, W + b["label"], "kept, with the orbs below it")
+        elif b["can_hide"]:
+            rep.add(False, W + b["label"], "on screen where the orbs are",
+                    fix=(f"turn {b['label']} off (the orbs take its place; hidden again at each login)",
                          lambda key=b["key"]: HS.set_hidden(key, True)))
         else:
-            rep.add(None, W + b["label"], "on screen along with Orb-it's bar: turn it off in its own settings, "
-                    "or Orb-it's bar off (Orb-it, Hyprland page)")
+            rep.add(None, W + b["label"], "on screen where the orbs are: turn it off in its own settings, or keep "
+                    "it with the orbs below it (Orb-it, Hyprland page)")
 
 
 def check_launchpad(rep):
-    W = "Launchpad: "
-    try:
-        import orb_desktop
-        if orb_desktop.is_hyprland():
-            import hypr_setup
-            global HS
-            HS = hypr_setup
-            return check_launchpad_hyprland(rep)
-    except ImportError:
-        pass
-    if LC is None:
-        rep.add(None, W + "checks", "Orb-it's Launchpad part couldn't be loaded")
-        return
-    v, has_rules = LC.dock_version()
-    if v is None:
-        rep.add(False, W + "running", "the split dock isn't set up")
-        rep.add(None, W + "Fancy Tasks NG", "isn't set up as the split dock (Launchpad → Repair, once Fancy Tasks NG "
-                f"{BASE_DOCK} is installed from Get New Widgets)")
-        return
-    ui = os.path.join(LC.DOCK_DIR, "contents", "ui")
-
-    def has(fname, text):
-        try:
-            with open(os.path.join(ui, fname), encoding="utf-8") as f:
-                return text in f.read()
-        except OSError:
-            return False
-    repair = ("repair the split dock (Plasma's panel restarts; your pinned apps stay)", lambda: _need(LC.repair_dock()))
-    if not (v == BASE_DOCK or v.startswith(BASE_DOCK + "-") or v.startswith(BASE_DOCK + "+")):
-        rep.add(None, W + "Fancy Tasks NG", f"{v}: the split dock's changes were made for {BASE_DOCK}")
-    elif not has_rules or not has("main.qml", "splitPos"):
-        rep.add(False, W + "Fancy Tasks NG", f"{v}, without the split dock's changes", fix=repair)
-    elif not has("main.qml", "tasks.config.reverseMode") or not has("Task.qml", "function _arrow("):
-        rep.add(False, W + "Fancy Tasks NG", f"{v}, with an older copy of the split dock (arrow keys go the wrong "
-                "way on a side edge)", fix=repair)
-    else:
-        rep.add(True, W + "Fancy Tasks NG", f"{v}, the split dock with its layout rules")
-
-    info = PL.dock_panel()
-    if info is None:
-        rep.add(False, W + "running", "no panel with the split dock found, or Plasma didn't answer")
-        rep.add(None, W + "panel", "no panel with the split dock found, or Plasma didn't answer")
-        return
-    rep.add(True, W + "running")
-    rep.add(True, W + "starts at login", "with Plasma: it's a panel")
-    try:
-        sc = LC.dock_shortcut()
-    except Exception:
-        sc = None
-    if sc and sc.get("shortcut"):
-        rep.add(True, W + "shortcut", sc["shortcut"])
-    elif sc is not None:
-        rep.add(None, W + "shortcut", "none set (click the shortcut at the top of Launchpad)")
-    hid = None
-    try:
-        hid = LC.dock_hiding()
-    except Exception:
-        pass
-    how = "" if hid is None else (" · always on screen" if hid["always"] else
-                                  " · " + LC.HIDING_NAMES.get(hid["mode"], "hides"))
-    rep.add(True, W + "panel", f"on the {PL.DOCK_NAMES.get(info['spot'], info['spot'] or 'screen')}{how}")
-
-    # the map and the panel agree (moving it in Plasma itself, or Plasma putting it back, can part them)
-    d = PL.load()
-    found = _screens()
-    key = PL.dock_screen(info, found) or PL.main_key()
-    lay = PL.layout(d, key)
-    on_map = PL.dock_spot(lay)
-    if on_map == info["spot"]:
-        rep.add(True, W + "on the Trajectory map", PL.DOCK_NAMES.get(on_map, on_map))
-        return
-    in_way = [PL.NAMES.get(lay[c], lay[c]) for c in PL.dock_cover(info["spot"]) if lay.get(c) in PL.PLACEABLE]
-
-    def follow():
-        dd = PL.load()
-        PL.save(PL.put(dd, key, info["spot"], PL.DOCK))
-    where = PL.DOCK_NAMES.get(info["spot"], info["spot"])
-    note = (f"the map has it on the {PL.DOCK_NAMES.get(on_map, on_map)}, the panel is on the {where}" if on_map
-            else f"not on the map; the panel is on the {where}")
-    rep.add(None, W + "on the Trajectory map",
-            note + (f" ({', '.join(in_way)} move to the spots it leaves)" if in_way and on_map else ""),
-            fix=(f"show Launchpad on the Trajectory map where the panel is ({where})", follow)
-            if (on_map or not in_way) else None)
+    import hypr_setup
+    global HS
+    HS = hypr_setup
+    return check_launchpad_hyprland(rep)
 
 
 def _need(res):
@@ -321,8 +242,8 @@ def check_mission(rep):
         return
     uv = _ulauncher_version()
     if uv is None:
-        rep.add(False, W + "Ulauncher", "isn't installed: the launcher window comes from it (sudo dnf install "
-                "ulauncher)")
+        rep.add(False, W + "Ulauncher", "isn't installed: the launcher window comes from it (from the AUR: "
+                "paru -S ulauncher; Fedora: sudo dnf install ulauncher)")
     elif uv and not uv.startswith("5."):
         rep.add(None, W + "Ulauncher", f"{uv}: the launcher's changes were made for Ulauncher 5, so some may not "
                 "take")
@@ -331,7 +252,7 @@ def check_mission(rep):
 
     bind = os.path.join(HOME, ".local", "bin")
     wrong = []
-    for b in ("mission-control", "ulauncher-clean", "open-dashboard", "backup-launcher", "mission_control_math.py"):
+    for b in ("mission-control", "ulauncher-clean", "backup-launcher", "mission_control_math.py"):
         src = os.path.join(zl, b)
         dst = os.path.join(bind, b)
         if os.path.exists(src) and os.path.realpath(dst) != os.path.realpath(src):
@@ -365,22 +286,16 @@ def check_mission(rep):
         rep.add(False, W + "running", "the launcher isn't running, so its shortcut does nothing",
                 fix=("start the launcher", lambda: _need(MC.restart())))
 
-    auto = [f for f in glob.glob(os.path.join(HOME, ".config", "autostart", "*.desktop"))
-            if "ulauncher-clean" in _read(f) and "Hidden=true" not in _read(f)]
-    if auto:
-        rep.add(True, W + "starts at login")
+    try:                                                  # (Hyprland starts it at login: Orb-it's Hyprland file)
+        import hypr_setup as _HS
+        started = _HS.included()
+    except Exception:
+        started = False
+    if started:
+        rep.add(True, W + "starts at login", "with Hyprland (Orb-it's Hyprland file)")
     else:
-        def add_auto():
-            os.makedirs(os.path.join(HOME, ".config", "autostart"), exist_ok=True)
-            path = os.path.join(HOME, ".config", "autostart", "ulauncher.desktop")
-            if os.path.exists(path):
-                set_aside(path)
-            with open(path, "w") as f:
-                f.write("[Desktop Entry]\nName=Ulauncher\nComment=Application launcher for Linux\n"
-                        f"Exec={os.path.join(bind, 'ulauncher-clean')} --hide-window\nIcon=ulauncher\n"
-                        "Terminal=false\nType=Application\nCategories=Utility;\nX-GNOME-Autostart-enabled=true\n")
-        rep.add(False, W + "starts at login", "no autostart entry starts the launcher",
-                fix=("add the launcher to autostart", add_auto))
+        rep.add(False, W + "starts at login", "Orb-it's Hyprland file isn't in your Hyprland config (Orb-it → "
+                "Hyprland → Add Orb-it)")
 
     keys = MC.shortcut() if MC else None
     if keys:
@@ -389,7 +304,7 @@ def check_mission(rep):
         rep.add(None, W + "shortcut", "none set, so only clicking its orb opens it (click the shortcut at the top of "
                 "Mission Control)")
     else:
-        rep.add(None, W + "shortcut", "KDE couldn't say which keys open it")
+        rep.add(None, W + "shortcut", "Orb-it couldn't say which keys open it")
 
     cfg = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "mission-control", "config.json")
     ok = _json_ok(cfg)

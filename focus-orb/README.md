@@ -32,8 +32,8 @@ into their folders, or run `update-orb-link.sh` yourself. Until they have it, th
 opens wide whenever the time orb is open.
 
 ## Following your calendar
-With **Follow my calendar** on (the default), the timer reads today's events from Merkuro
-(the same way the time orb's agenda does) and plans focus sessions and breaks in the free
+With **Follow my calendar** on (the default), the timer reads today's events from your .ics calendars
+(GNOME Calendar, Evolution or Thunderbird's; the same way the time orb's agenda does) and plans focus sessions and breaks in the free
 time between 9:00 and 17:00. The plan is listed in the panel under **Today's plan**.
 
 - **Blocks start by themselves** at these moments, if nothing is running: the work day
@@ -73,8 +73,8 @@ the session. Reset starts over with a fresh focus session at the start of the cy
 The timer runs on the clock, not on the program: it survives a restart, and if the
 computer sleeps through the end of a session it shows time's up when you're back.
 
-**Do Not Disturb while focusing** asks Plasma to hold notifications while a focus session
-runs (the same as the Do Not Disturb switch in the notifications applet) and lets them
+**Do Not Disturb while focusing** asks the notification service to hold notifications while a focus
+session runs (the inbox's own service does; so do others that take the standard request) and lets them
 through again when it ends, before the timer's own notification. Breaks never turn it on.
 
 ## Install

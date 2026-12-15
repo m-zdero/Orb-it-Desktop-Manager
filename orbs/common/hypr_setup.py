@@ -41,7 +41,9 @@ BINDS = [
     ("close", "Close all orbs", "inbox-orb/close-all-orbs.sh", "Meta+Del"),
     ("mission", "Mission Control", "hyprland/toggle-mission-control.sh", "Meta"),
 ]
-DEFAULT_SETTINGS = {"bar": True, "dock": True, "titlebars": False, "hide_bars": []}
+DEFAULT_SETTINGS = {"bar": False, "dock": True, "titlebars": False, "hide_bars": [], "orbs_below_bar": False}
+# bar: Orb-it's own Waybar pills (off: the orbs take the place of a bar). hide_bars: other bars Orb-it hides at each
+# login. orbs_below_bar: a bar of yours is kept, and the orbs sit below it instead of over it.
 
 
 def settings():
@@ -115,6 +117,7 @@ def _startup(st):
     """Commands to run once when Hyprland starts."""
     cmds = [f"{_sh_quote(os.path.join(C, 'orbs', 'orbs'))} start",
             _sh_quote(os.path.join(C, "mission-control", "ulauncher-clean"))]
+    cmds.append(_sh_quote(os.path.join(C, "hyprland", "hide-bars.sh")))   # (the bars you turned off, again)
     if st.get("bar"):
         cmds.append(_sh_quote(os.path.join(C, "hyprland", "start-bar.sh")))
     if st.get("dock"):
@@ -348,7 +351,7 @@ def _bar_layers():
     mons = h.monitors()
     found = []
     for ns, x, y, w, hh, pid in _layers():
-        if ns in ("dock", "orbs-keep-clear", "mission-control", "nwg-dock") or (pid and _own_pid(pid)):
+        if ns in ("dock", "orbs-keep-clear", "mission-control", "nwg-dock", "orbit-dock") or (pid and _own_pid(pid)):
             continue                                      # (the orbs, Orb-it's bar and its dock)
         if not 0 < hh <= 120:
             continue                                      # (a wallpaper or a full-screen layer isn't a bar)
@@ -465,18 +468,12 @@ def hidden_bars():
 def set_hidden(key, hidden):
     """Keep key on (or off) Orb-it's list of bars it hides while its own bar is on, and hide or show it now."""
     lst = [k for k in hidden_bars() if k != key] + ([key] if hidden else [])
-    save_settings(hide_bars=lst)
-    if hidden and settings().get("bar", True):
-        return hide_bar(key)
-    if not hidden:
-        return show_bar(key)
-    return True
+    save_settings(hide_bars=lst, orbs_below_bar=not hidden)   # (a bar kept: the orbs sit below it)
+    return hide_bar(key) if hidden else show_bar(key)
 
 
 def hide_chosen():
-    """At login (and when Orb-it's bar is turned on): hide the bars on Orb-it's list."""
-    if not settings().get("bar", True):
-        return
+    """At login: hide the bars on Orb-it's list (the orbs take their place)."""
     for k in hidden_bars():
         hide_bar(k)
 
@@ -510,3 +507,15 @@ def conflicts(keys, mine=None):
             continue
         out.append(f"{DT.key_to_hypr(keys)} → {b.get('dispatcher', '')} {arg}".strip())
     return out
+
+
+if __name__ == "__main__":                              # python3 hypr_setup.py write | include | status
+    import sys
+    what = sys.argv[1] if len(sys.argv) > 1 else "status"
+    if what == "write":
+        write()
+    elif what == "include":
+        write(reload=False)
+        sys.exit(0 if include() else 1)
+    else:
+        print(json.dumps(status(), indent=1))

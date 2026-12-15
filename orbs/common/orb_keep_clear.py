@@ -1,13 +1,13 @@
 """Keep windows clear of the orbs, edge by edge (Universe-all in Orb-it; "keep_clear" in
 ~/.config/orbs/theme.json, e.g. {"bottom": true}).
 
-For each edge that's on, an invisible strip along that edge tells KWin to keep maximized and tiled
+For each edge that's on, an invisible strip along that edge tells the compositor to keep maximized and tiled
 windows out of the room the orbs use there (screen margin + orb inset + orb size). The orbs themselves
 ignore it, so they stay in their corners.
 
 With more than one screen, each screen that has orbs gets its own strips.
 
-Every orb calls start() once. KWin adds up the strips on an edge, so exactly one orb holds each edge's
+Every orb calls start() once. Hyprland adds up the strips on an edge, so exactly one orb holds each edge's
 strip (on each screen): the one that gets its lock (in $XDG_RUNTIME_DIR). If that orb stops, its lock goes with it and
 another orb takes the edge over within a few seconds. A change of setting restarts the orbs, which
 read it again."""

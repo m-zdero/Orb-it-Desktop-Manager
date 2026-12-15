@@ -2,7 +2,7 @@
 
 Each file here tells Orb-it how to give one app the orbs' style, in steps it knows how to do and undo.
 Orb-it looks for apps every 30 minutes (and when you press Look now in Universe-all); an app with a recipe
-gets the style while **Keep KDE in sync** is on, and gets its own colours back when you switch it off.
+gets the style while **Keep apps in sync** is on, and gets its own colours back when you switch it off.
 
 These are the built-in recipes. To add one, or to change one, put a `.toml` file in
 `~/.config/orbs/app-recipes/`: a recipe there with the same `id` replaces the built-in one.
@@ -62,7 +62,7 @@ value = "{{mode}}"        # a string
 create = false            # leave it alone if the file isn't there (the app isn't set up yet)
 append = false            # true: add value to the list in key instead
 
-[[ini]]                   # one key in a group of an INI file (KDE's rc files): the rest stays as it is
+[[ini]]                   # one key in a group of an INI file (rc files): the rest stays as it is
 file = "{config}/myapprc"
 group = "General"         # [General]; added if it isn't there
 key = "ColorTheme"

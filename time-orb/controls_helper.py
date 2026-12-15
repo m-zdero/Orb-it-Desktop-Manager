@@ -4,7 +4,7 @@ gi.require_version('Gtk', '3.0')
 from gi.repository import Gtk, GdkPixbuf, Gio, GLib
 from sysmenu_helper import (popup_volume_menu, popup_brightness_menu, popup_display_menu,
                             popup_bluetooth_menu, popup_wifi_menu, apply_display_mode,
-                            QDBUS, DISPLAY_MODE_FILE)
+                            DISPLAY_MODE_FILE)
 
 GLYPH_FILES = [
     os.path.expanduser("~/.local/share/lines-icons/glyphs.json"),   # installed by lines-icons
@@ -39,9 +39,6 @@ _LUCIDE_MAP = {
     "battery-full-charged": "battery-charging",
 }
 
-PM = "org.kde.Solid.PowerManagement"
-BRI_PATH = "/org/kde/Solid/PowerManagement/Actions/BrightnessControl"
-KBD_PATH = "/org/kde/Solid/PowerManagement/Actions/KeyboardBrightnessControl"
 
 
 def _load_glyphs():
@@ -177,14 +174,6 @@ def _set_vol(val):
 
 
 def _toggle_mute():
-    # Plasma's own mute shortcut first, so the on-screen display still appears
-    if QDBUS:
-        try:
-            subprocess.run([QDBUS, "org.kde.kglobalaccel", "/component/kmix", "invokeShortcut", "mute"],
-                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
-            return
-        except Exception:
-            pass
     if shutil.which("wpctl"):
         subprocess.run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
@@ -194,14 +183,14 @@ def _toggle_mute():
 
 
 _BRI_MAX = {"screen": None, "kbd": None}
-# Outside Plasma (Hyprland) there's no PowerDevil to ask: brightnessctl does it instead, when it's installed
-BCTL = shutil.which("brightnessctl") if (os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
-                                         or not os.environ.get("KDE_FULL_SESSION")) else None
+BCTL = shutil.which("brightnessctl")             # (screen and keyboard brightness)
 KBD_DEV = "*::kbd_backlight"
 
 
 def _bctl(dev=None):
     """(current, max) from brightnessctl, or None."""
+    if not BCTL:
+        return None
     try:
         out = subprocess.check_output([BCTL, "-m"] + (["-d", dev] if dev else []) + ["info"], text=True,
                                       timeout=1, stderr=subprocess.DEVNULL).strip().splitlines()[0].split(",")
@@ -210,86 +199,38 @@ def _bctl(dev=None):
         return None
 
 
-def _qdbus_int(path, method):
-    if BCTL and not _solid():
-        got = _bctl(KBD_DEV if path == KBD_PATH else None)
-        if not got:
-            return None
-        return got[1] if method.endswith("Max") else got[0]
-    if not QDBUS:
-        return None
-    try:
-        return int(subprocess.check_output([QDBUS, PM, path, method], text=True, timeout=1).strip())
-    except Exception:
-        return None
-
-
-_SOLID = []
-
-
-def _solid():
-    """Plasma's power service answers (it does under KDE, not under Hyprland)."""
-    if not _SOLID:
-        ok = False
-        if QDBUS:
-            try:
-                ok = subprocess.run([QDBUS, PM, BRI_PATH, "brightnessMax"], capture_output=True,
-                                    timeout=1).returncode == 0
-            except Exception:
-                ok = False
-        _SOLID.append(ok)
-    return _SOLID[0]
-
-
 def _set_bri(val):
     v = max(5, min(100, int(round(val))))
-    if BCTL and not _solid():
+    if BCTL:
         spawn([BCTL, "-q", "set", f"{v}%"])
-        return
-    if _BRI_MAX["screen"] is None:
-        _BRI_MAX["screen"] = _qdbus_int(BRI_PATH, "brightnessMax")
-    mx = _BRI_MAX["screen"]
-    if mx:
-        spawn([QDBUS, PM, BRI_PATH, "setBrightness", str(int(round(mx * v / 100)))])
 
 
 def _set_kbd_pct(pct):
-    if BCTL and not _solid():
+    if BCTL:
         spawn([BCTL, "-q", "-d", KBD_DEV, "set", f"{int(pct)}%"])
-        return
-    if _BRI_MAX["kbd"] is None:
-        _BRI_MAX["kbd"] = _qdbus_int(KBD_PATH, "keyboardBrightnessMax")
-    mx = _BRI_MAX["kbd"]
-    if mx:
-        spawn([QDBUS, PM, KBD_PATH, "setKeyboardBrightness", str(int(round(mx * pct / 100)))])
 
 
 def _cycle_kbd_bri():
     levels = [0, 33, 66, 100]
-    cur = _qdbus_int(KBD_PATH, "keyboardBrightness")
-    if _BRI_MAX["kbd"] is None:
-        _BRI_MAX["kbd"] = _qdbus_int(KBD_PATH, "keyboardBrightnessMax")
-    mx = _BRI_MAX["kbd"]
-    if cur is None or not mx:
+    got = _bctl(KBD_DEV)
+    if not got or not got[1]:
         return
-    pct = int(round(cur / mx * 100))
+    pct = int(round(got[0] / got[1] * 100))
     _set_kbd_pct(next((l for l in levels if l > pct + 5), 0))
 
 
-def _open_kcm(mod):
-    try:                                          # outside KDE: the app that does the same job (pavucontrol…)
+def _open_settings(page):
+    """The app for a settings job ("sound", "network", "bluetooth", "displays"…), if one is installed."""
+    try:
         import orb_desktop
-        argv = orb_desktop.settings_cmd(mod)
+        argv = orb_desktop.settings_cmd(page)
     except ImportError:
         argv = None
     if argv is None:
-        cmd = "kcmshell6" if shutil.which("kcmshell6") else "systemsettings"
-        if not shutil.which(cmd):
-            if shutil.which("notify-send"):
-                subprocess.Popen(["notify-send", "-a", "Time orb", "No settings app for this here",
-                                  "Install pavucontrol, nm-connection-editor, blueman or nwg-displays"])
-            return
-        argv = [cmd, mod] if "kcmshell" in cmd else [cmd]
+        if shutil.which("notify-send"):
+            subprocess.Popen(["notify-send", "-a", "Time orb", "No settings app for this here",
+                              "Install pavucontrol, nm-connection-editor, blueman or nwg-displays"])
+        return
     subprocess.Popen(argv, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -381,7 +322,7 @@ def _cycle_display():
         mode = (int(open(DISPLAY_MODE_FILE).read().strip()) + 1) % 5
     except Exception:
         mode = 0
-    apply_display_mode(mode, _open_kcm)
+    apply_display_mode(mode, _open_settings)
 
 
 # ------------------------------------------------------------------ widget
@@ -439,13 +380,13 @@ def build_controls_box():
     v_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 2)
     v_scale.set_draw_value(False); v_scale.set_hexpand(True); v_scale.set_name("ctrl-slider")
     attach_slider(v_scale, _set_vol, "vol")
-    v_btn.connect("button-press-event", lambda w, ev: (popup_volume_menu(ev, _toggle_mute, refresh, _open_kcm), True)[1] if ev.button == 3 else ((_toggle_mute(), refresh(), True)[2] if ev.button == 1 else False))
+    v_btn.connect("button-press-event", lambda w, ev: (popup_volume_menu(ev, _toggle_mute, refresh, _open_settings), True)[1] if ev.button == 3 else ((_toggle_mute(), refresh(), True)[2] if ev.button == 1 else False))
     v_row.pack_start(v_btn, False, False, 0); v_row.pack_start(v_scale, True, True, 0)
 
     b_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
     b_lbl = Gtk.Button(); b_lbl.set_always_show_image(True); b_lbl.set_name("ctrl-icon-btn"); b_lbl.set_relief(Gtk.ReliefStyle.NONE)
     b_lbl.set_image(_svg_icon(["brightness-high", "display-brightness", "weather-clear"], "#e6eef3", 18))
-    b_lbl.connect("button-press-event", lambda w, ev: (popup_brightness_menu(ev, _set_bri, _set_kbd_pct, refresh, _open_kcm), True)[1] if ev.button == 3 else ((_cycle_kbd_bri(), True)[1] if ev.button == 1 else False))
+    b_lbl.connect("button-press-event", lambda w, ev: (popup_brightness_menu(ev, _set_bri, _set_kbd_pct, refresh, _open_settings), True)[1] if ev.button == 3 else ((_cycle_kbd_bri(), True)[1] if ev.button == 1 else False))
     b_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 5, 100, 2)
     b_scale.set_draw_value(False); b_scale.set_hexpand(True); b_scale.set_name("ctrl-slider")
     attach_slider(b_scale, _set_bri, "bri")
@@ -459,13 +400,13 @@ def build_controls_box():
         q_row.pack_start(btn, True, True, 0)
         return btn
 
-    disp_btn = make_qbtn(_cycle_display, lambda ev: popup_display_menu(ev, _open_kcm))
+    disp_btn = make_qbtn(_cycle_display, lambda ev: popup_display_menu(ev, _open_settings))
     disp_btn.set_image(_svg_icon(["video-display", "computer"], "#e6eef3", 16))
-    bt_btn = make_qbtn(_toggle_bt, lambda ev: popup_bluetooth_menu(ev, _toggle_bt, refresh, _open_kcm))
-    wifi_btn = make_qbtn(_toggle_wifi, lambda ev: popup_wifi_menu(ev, _toggle_wifi, refresh, _open_kcm))
+    bt_btn = make_qbtn(_toggle_bt, lambda ev: popup_bluetooth_menu(ev, _toggle_bt, refresh, _open_settings))
+    wifi_btn = make_qbtn(_toggle_wifi, lambda ev: popup_wifi_menu(ev, _toggle_wifi, refresh, _open_settings))
     # airplane mode: all radios off / back on. Right-click opens the network settings.
     plane_btn = make_qbtn(lambda: _toggle_airplane(lambda: (refresh(), GLib.timeout_add(1500, lambda: (refresh(), False)[1]))),
-                          lambda ev: _open_kcm("kcm_networkmanagement"))
+                          lambda ev: _open_settings("network"))
     plane_btn.set_tooltip_text("Airplane mode")
     for r in (v_row, b_row, q_row):
         box.pack_start(r, False, False, 0)
@@ -495,7 +436,7 @@ def build_controls_box():
         except ValueError:
             return
         if _BRI_MAX["screen"] is None:
-            _BRI_MAX["screen"] = _qdbus_int(BRI_PATH, "brightnessMax")
+            _BRI_MAX["screen"] = (_bctl() or (0, 0))[1]
         if _BRI_MAX["screen"]:
             b_scale.set_value(round(cur / _BRI_MAX["screen"] * 100))
 
@@ -524,10 +465,8 @@ def build_controls_box():
             run_async(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], on_vol)
         else:
             run_async(["pactl", "get-sink-volume", "@DEFAULT_SINK@"], lambda o: on_vol(_pactl_to_wpctl(o)))
-        if BCTL and not _solid():
-            run_async([BCTL, "-m", "info"], lambda o: on_bri((o or "").split(",")[2] if (o or "").count(",") >= 4 else ""))
-        else:
-            run_async([QDBUS, PM, BRI_PATH, "brightness"] if QDBUS else [], on_bri)
+        run_async([BCTL, "-m", "info"] if BCTL else [],
+                  lambda o: on_bri((o or "").split(",")[2] if (o or "").count(",") >= 4 else ""))
         run_async(["bluetoothctl", "show"], on_bt)
         run_async(["nmcli", "radio", "wifi"], on_wifi)
         plane = _airplane_on()

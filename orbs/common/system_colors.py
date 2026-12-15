@@ -1,35 +1,33 @@
-"""Follow system theme (Universe-all in Orb-it): the orbs' colours from your KDE colour scheme.
+"""Follow system theme (Universe-all in Orb-it): the orbs' colours from your desktop's appearance settings.
 
-KDE keeps the scheme and your accent colour in ~/.config/kdeglobals. From it:
-  main accent   your accent colour ([General] AccentColor, else the scheme's selection colour)
-  card          the lighter of the scheme's window and view backgrounds; background, the darker
-  second accent the scheme's link colour, or (when that's your accent again) a neighbour of it
+They're the GTK appearance settings every app reads (gsettings org.gnome.desktop.interface): light or dark from
+color-scheme, and your accent colour from accent-color (blue, teal, green…: the names GTK knows). From the accent:
+  main accent   the accent, lifted until it reads on the cards
+  card          a dark shade in the accent's hue; background, a step darker
+  second accent a neighbour of the accent on the colour wheel
   headings      a pale tint of the accent
-These are dark-mode colours: a light scheme gives its accent on a dark background of the same hue, and
-light mode (theme.py) makes its light version from them. An accent too dark to read is lifted until it is.
+These are dark-mode colours: light mode (theme.py) makes its light version from them.
 
-Light / Dark / Follow system (theme.json "mode"): with "system", the orbs are light while the scheme is light.
-The watching orb restarts them when the scheme turns from light to dark or back.
+Light / Dark / Follow system (theme.json "mode"): with "system", the orbs are light while color-scheme isn't dark.
+The watching orb restarts them when it turns from light to dark or back.
 
 theme.json: "follow_system": true while it's on; "colors_before_follow" keeps the style you had, for
-turning it off. While it's on, one orb (whichever holds the lock) watches kdeglobals: when the scheme or
-accent changes (Plasma's accent-from-wallpaper too), it writes the new colours and restarts the orbs.
-Orb-it restyles itself as well."""
+turning it off. While it's on, one orb (whichever holds the lock) watches the settings: when the scheme or
+accent changes, it writes the new colours and restarts the orbs. Orb-it restyles itself as well."""
 import colorsys
-import configparser
 import fcntl
 import json
 import os
 import subprocess
 
 CONFIG_HOME = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
-KDEGLOBALS = os.path.join(CONFIG_HOME, "kdeglobals")
+WATCH_DIR = os.path.join(CONFIG_HOME, "dconf")         # (where the settings are kept: its "user" file)
 THEME = os.path.join(CONFIG_HOME, "orbs", "theme.json")
 KEYS = ("teal", "blue", "heading", "card", "background")
 RUN = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/{os.getuid()}"
 
 
-# ------------------------------------------------------------------ reading KDE's colours
+# ------------------------------------------------------------------ colour arithmetic
 def _rgb(value):
     """(r, g, b) in 0..1 from "r,g,b[,a]" or "#rrggbb", or None."""
     if not value:
@@ -66,57 +64,54 @@ def _from_hls(h, l, s):
     return colorsys.hls_to_rgb(h % 1.0, max(0.0, min(1.0, l)), max(0.0, min(1.0, s)))
 
 
-def read_kde(path=KDEGLOBALS):
-    """{section: {key: value}} from kdeglobals, or {} if there isn't one."""
-    cp = configparser.ConfigParser(interpolation=None, strict=False)
-    cp.optionxform = str
+
+# ------------------------------------------------------------------ reading the appearance settings
+ACCENTS = {"blue": "#3584e4", "teal": "#2190a4", "green": "#3a944a", "yellow": "#c88800", "orange": "#ed5b00",
+           "red": "#e62d42", "pink": "#d56199", "purple": "#9141ac", "slate": "#6f8396"}
+
+
+def _get(key):
+    """One appearance setting (color-scheme, accent-color, gtk-theme), or None."""
     try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            cp.read_file(f)
-    except (OSError, configparser.Error):
-        return {}
-    return {s: dict(cp.items(s)) for s in cp.sections()}
-
-
-def scheme(kde=None):
-    """What there is to follow: {"name", "accent", "light"} (None if there's no kdeglobals)."""
-    kde = read_kde() if kde is None else kde
-    if not kde:
+        out = subprocess.run(["gsettings", "get", "org.gnome.desktop.interface", key], capture_output=True,
+                             text=True, timeout=3)
+    except (OSError, subprocess.SubprocessError):
         return None
-    pal = palette(kde)
-    win = _rgb(kde.get("Colors:Window", {}).get("BackgroundNormal"))
-    return {"name": kde.get("General", {}).get("ColorScheme") or "your colour scheme",
-            "accent": pal["teal"], "light": bool(win and _lum(win) > 0.35)}
+    v = out.stdout.strip().strip("'")
+    return v if out.returncode == 0 and v else None
 
 
-def palette(kde=None):
-    """The orbs' colours (teal, blue, heading, card, background) from the KDE scheme."""
-    kde = read_kde() if kde is None else kde
-    g = lambda sec, key: _rgb(kde.get(sec, {}).get(key))
-    accent = (g("General", "AccentColor") or g("Colors:Selection", "BackgroundNormal")
-              or g("Colors:View", "DecorationFocus") or _rgb("#3daee9"))
-    win = g("Colors:Window", "BackgroundNormal") or _rgb("#202326")
-    view = g("Colors:View", "BackgroundNormal") or _rgb("#141618")
+def read_settings():
+    """{"scheme", "accent", "theme"} as the settings have them ({} if they can't be read)."""
+    scheme_v = _get("color-scheme")
+    if scheme_v is None:
+        return {}
+    return {"scheme": scheme_v, "accent": _get("accent-color"), "theme": _get("gtk-theme")}
+
+
+def scheme(st=None):
+    """What there is to follow: {"name", "accent", "light"} (None if the settings can't be read)."""
+    st = read_settings() if st is None else st
+    if not st:
+        return None
+    pal = palette(st)
+    return {"name": st.get("theme") or "your appearance settings", "accent": pal["teal"],
+            "light": st.get("scheme") != "prefer-dark"}
+
+
+def palette(st=None):
+    """The orbs' colours (teal, blue, heading, card, background) from the accent colour."""
+    st = read_settings() if st is None else st
+    accent = _rgb(ACCENTS.get((st or {}).get("accent") or "", "#3584e4"))
     ah, al, a_s = _hls(accent)
-    if _lum(win) > 0.35:                       # a light scheme: the orbs stay dark, in the accent's hue
-        card = _from_hls(ah, 0.12, min(0.30, a_s))
-        bg = _from_hls(ah, 0.08, min(0.30, a_s))
-    else:
-        card, bg = sorted((win, view), key=_lum, reverse=True)
-        if _lum(card) - _lum(bg) < 0.004:      # the same: the background a step darker
-            h, l, s = _hls(card)
-            bg = _from_hls(h, l * 0.72, s)
+    card = _from_hls(ah, 0.12, min(0.30, a_s))
+    bg = _from_hls(ah, 0.08, min(0.30, a_s))
     while _contrast(accent, card) < 4.0 and _hls(accent)[1] < 0.92:   # readable on the cards
-        h, l, s = _hls(accent)
-        accent = _from_hls(h, l + 0.04, s)
-    link = g("Colors:View", "ForegroundLink")
-    if link and abs(_hls(link)[0] - _hls(accent)[0]) > 0.06 and _contrast(link, card) >= 3.0:
-        second = link
-    else:                                      # the link is the accent again: its neighbour on the wheel
-        h, l, s = _hls(accent)
-        second = _from_hls(h + 0.08, min(0.70, max(0.58, l - 0.06)), min(0.70, s))
-    h, l, s = _hls(accent)
-    heading = _from_hls(h, 0.88, min(0.55, s))
+        h, l, s_ = _hls(accent)
+        accent = _from_hls(h, l + 0.04, s_)
+    h, l, s_ = _hls(accent)
+    second = _from_hls(h + 0.08, min(0.70, max(0.58, l - 0.06)), min(0.70, s_))
+    heading = _from_hls(h, 0.88, min(0.55, s_))
     return {"teal": _hex(accent), "blue": _hex(second), "heading": _hex(heading), "card": _hex(card),
             "background": _hex(bg)}
 
@@ -209,7 +204,7 @@ def _check():
             _restart_orbs()
     except Exception:
         pass
-    try:                                               # Lines icons: colours that read on KDE's new colours
+    try:                                               # Lines icons: colours that read on the new colours
         import lines_colors
         lines_colors.apply()
     except Exception:
@@ -219,11 +214,11 @@ def _check():
 
 def _changed(_mon, f, _other, _event):
     from gi.repository import GLib
-    if f is None or f.get_basename() != "kdeglobals":
+    if f is None or f.get_basename() != "user":
         return
     if _pending[0]:
         GLib.source_remove(_pending[0])
-    _pending[0] = GLib.timeout_add(2000, _check)      # KDE writes it several times when the scheme changes
+    _pending[0] = GLib.timeout_add(2000, _check)      # (one change can write the settings several times)
 
 
 def _try_lock():
@@ -241,7 +236,8 @@ def _try_lock():
     _lock[0] = fd
     from gi.repository import Gio, GLib
     try:
-        mon = Gio.File.new_for_path(CONFIG_HOME).monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
+        os.makedirs(WATCH_DIR, exist_ok=True)
+        mon = Gio.File.new_for_path(WATCH_DIR).monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
         mon.connect("changed", _changed)
         _monitor[0] = mon
     except GLib.Error:
@@ -251,7 +247,7 @@ def _try_lock():
 
 
 def start():
-    """Each orb calls this (through orb_link): one of them watches kdeglobals; if it stops, another takes over."""
+    """Each orb calls this (through orb_link): one of them watches the settings; if it stops, another takes over."""
     try:
         from gi.repository import GLib
         if _try_lock():

@@ -1,6 +1,7 @@
-# Lines: line icon pack + auto-updater (KDE Plasma)
+# Lines: line icon pack + auto-updater
 
 Install:   ./install.sh          (or ./install.sh --no-apply to keep your current theme active)
+           Lines becomes the icon theme for GTK apps (gsettings and settings.ini) and Qt apps that use qt6ct.
 Remove:    ./uninstall.sh
 
 What it does
@@ -12,21 +13,21 @@ What it does
 - How a glyph is picked for an app: your map, then the curated map, then a keyword
   match on the app's name, description and categories. If nothing matches, it draws a
   monogram of the app's initials in a rounded square.
-- Launchers with an image-path icon or a shared system icon (like Konsole's
+- Launchers with an image-path icon or a shared system icon (like a terminal's
   "utilities-terminal") are re-pointed to a unique lines-* icon. The original value is
   saved in X-LineIcons-OriginalIcon, and `lines-icons-update --restore` puts it back.
 
 Colours
 - Orb-it (Launchpad → Look) colours the icons from its style: one colour per kind of app
   (from the launcher's categories), the style's accent, or plain. It writes ~/.config/lines-icons/colors.json
-  and redraws; the colours follow every style change and KDE's colour scheme. Without colors.json the
+  and redraws; the colours follow every style change, light or dark. Without colors.json the
   icons use the colour in config.ini.
 
 New apps
 - A new app gets a pictogram from its name and its icon's name (accessories-calculator is a calculator,
   org.gnome.Todo a to-do list); apps that already have their icon keep it. map.tsv still wins.
-- The app launcher button in your panels gets a Lines icon (a ring with a grid of dots) that follows the
-  colours, while Lines is your icon theme. Its old icon is kept and put back by --restore.
+- An app-launcher icon, "lines-app-launcher" (a ring with a grid of dots, like the dock's app grid button),
+  is drawn in the same colours while Lines is your icon theme, for app grids and menus that use it.
 
 Customise
 - Orb-it's Launchpad page does all of this: every app and its icon (pick a pictogram, your own letters or an

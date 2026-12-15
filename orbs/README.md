@@ -12,15 +12,15 @@ of everything in `/customizations`.
   `~/.local/state/orbs/<orb>-frozen.log` and restarts itself. `orbs status` shows when that
   last happened (for a week), and the inbox's health check mentions it.
 - `orbs doctor`: fixes what `status` found that's safe to fix by itself (starts an orb that isn't
-  running, rewrites a missing autostart entry, points a launcher or `backup-all` at the right
-  file, puts a shortcut back on the right launcher) and says what it did. `--dry-run` only says.
+  running, adds Orb-it's file back to your Hyprland config, points `backup-all` at the right
+  file) and says what it did. `--dry-run` only says.
 - `orbs start | stop | restart [ORB...]`: all of them, or just the ones named.
 - `orbs toggle ORB`: open/close one, like its shortcut.
 
 ## Shared code and the look
 `common/` holds what every orb uses: `orb_link.py` (the orbs telling each other where they are),
 `layout.py` (tall or wide), `theme.py` (colours, sizes, font) and `calendar_source.py` (today's
-events from Merkuro, for the focus orb's plan and the inbox's heads-ups). To change the look of all of
+events from your .ics calendars, for the focus orb's plan and the inbox's heads-ups). To change the look of all of
 them at once, put the changes in `~/.config/orbs/theme.json`, then `orbs restart`:
 
     {"colors": {"blue": "#5aa0ff", "heading": "#9fd0ff"}, "margin": 12}

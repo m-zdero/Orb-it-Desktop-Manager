@@ -30,7 +30,7 @@ try:
 except Exception:                        # an older orbs/common: the orbs work as before
     orb_fade = None
 try:
-    import system_colors                 # Follow system theme: one orb watches KDE's colours
+    import system_colors                 # Follow system theme: one orb watches your appearance settings
 except Exception:
     system_colors = None
 try:

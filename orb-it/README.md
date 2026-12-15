@@ -29,8 +29,8 @@ History and backup, the Doctor, and the orb buttons (Open, Restart, Stop, Restar
 Drawn but faded and not clickable until the orbs support them: New theme and Placement.
 
 ## Follow system theme
-Universe-all's Style can follow your KDE colour scheme (`orbs/common/system_colors.py`): your accent colour
-is the orbs' main accent, the scheme's window and view backgrounds their cards and background. A light scheme
-gives its accent on a dark background. Turning it off brings back the style you had; picking a style stops
-following. One orb watches `~/.config/kdeglobals` and restarts the orbs when the scheme or accent changes.
+Universe-all's Style can follow your appearance settings (`orbs/common/system_colors.py`): the accent colour
+GTK apps use (gsettings `accent-color`) is the orbs' main accent, with cards and background drawn from it, and
+light or dark follows `color-scheme`. Turning it off brings back the style you had; picking a style stops
+following. One orb watches your settings (`~/.config/dconf/user`) and restarts the orbs when they change.
 For now Claude Code and Codex share one set of agent settings.

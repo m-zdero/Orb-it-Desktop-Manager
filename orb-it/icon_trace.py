@@ -210,7 +210,7 @@ def clean(raw):
 
 
 def wrap(body, stroke, colour="#e8e8ec", note=""):
-    """The shapes as a Lines icon (Plasma's colour block: the updater gives it the colours you chose)."""
+    """The shapes as a Lines icon (the theme's colour block: the updater gives it the colours you chose)."""
     return (f'<svg xmlns="{SVGNS}" width="24" height="24" viewBox="0 0 24 24">'
             + (f"<!-- {note} -->" if note else "")
             + f'<style id="current-color-scheme" type="text/css">.ColorScheme-Text{{color:{colour};}}</style>'

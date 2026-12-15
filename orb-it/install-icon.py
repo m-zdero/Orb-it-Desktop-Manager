@@ -2,8 +2,8 @@
 """Give Orb-it its own launcher and icon. In the Lines icon theme: the Orb-it logo drawn in the Lines style
 (monochrome lines, in the colour and stroke width set in ~/.config/lines-icons/config.ini). In any other icon
 theme (hicolor, which every theme falls back to): the coloured moons around the centre, as Orb-it's header shows
-them (Orb-it keeps that one in the current style when it starts). Without the launcher, KDE shows a generic
-icon for Orb-it's window. Safe to run again; writes only Orb-it's own files."""
+them (Orb-it keeps that one in the current style when it starts). Without the launcher, Hyprland and the dock show a
+generic icon for Orb-it's window. Safe to run again; writes only Orb-it's own files."""
 import configparser
 import math
 import os
@@ -14,7 +14,7 @@ HOME = os.path.expanduser("~")
 DATA = os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share")
 CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
 HERE = os.path.dirname(os.path.realpath(__file__))
-APP_ID = "org.customizations.OrbIt"            # Orb-it's application id: KDE matches its window to this launcher
+APP_ID = "org.customizations.OrbIt"            # Orb-it's application id: its window is matched to this launcher
 
 
 def icon(color="#e8e8ec", sw=1.75, R=8.75, rm=2.2, rc=3.0, margin=0.7, thin=0.5):
@@ -81,7 +81,7 @@ def main():
         except OSError:
             pass
     for cmd in (["gtk-update-icon-cache", "-q", "-t", "-f", os.path.join(DATA, "icons", "hicolor")],
-                ["kbuildsycoca6"], ["update-desktop-database", os.path.join(DATA, "applications")]):
+                ["update-desktop-database", os.path.join(DATA, "applications")]):
         if shutil.which(cmd[0]):
             subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
     others = []

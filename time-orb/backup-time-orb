@@ -14,17 +14,11 @@ mkdir -p "$BACKUP_DIR" "$STAGING/time-orb" "$STAGING/home"
 ( cd "$SRC" && tar -cf - --exclude=__pycache__ --exclude='*.pyc' . ) | tar -xf - -C "$STAGING/time-orb"
 [ -d /customizations/orbs/common ] && cp -a /customizations/orbs/common "$STAGING/orbs-common"   # shared orb code, so this restores on its own
 
-for rel in .config/autostart/time-orb.desktop .config/kglobalshortcutsrc; do
+# its settings, and the shortcuts picked in Orb-it (Orb-it's Hyprland file is written from them)
+for rel in .config/time-orb .config/orbs/shortcuts.json; do
     if [ -e "$HOME/$rel" ]; then
         mkdir -p "$STAGING/home/$(dirname "$rel")"
         cp -a "$HOME/$rel" "$STAGING/home/$rel"
-    fi
-done
-# Plasma 6 keeps custom command shortcuts (like Meta+F11 -> toggle-time-orb.sh) as launchers
-for f in "$HOME"/.local/share/applications/*.desktop; do
-    if [ -f "$f" ] && grep -q "toggle-time-orb.sh\|start-time-orb.sh" "$f"; then
-        mkdir -p "$STAGING/home/.local/share/applications"
-        cp -a "$f" "$STAGING/home/.local/share/applications/"
     fi
 done
 

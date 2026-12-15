@@ -10,7 +10,7 @@ agents (Codex and Claude Code) and your notifications.
 
 **The moon** beside it (like the battery moon by the clock) counts notifications you haven't
 looked at, and pulses three times when one arrives. It collects every desktop notification
-(Plasma still shows its popups as usual), plus "Finished" and "Waiting for you" from the agents.
+(your notification daemon still shows its popups as usual), plus "Finished" and "Waiting for you" from the agents.
 
 - **Click** the orb or the moon: opens the inbox. The panel grows up and to the right out of the
   corner: approvals (each with **Go to terminal**, which brings that agent's terminal window
@@ -23,8 +23,8 @@ looked at, and pulses three times when one arrives. It collects every desktop no
 - **Esc, or clicking elsewhere:** closes it. **Meta+F8** (`toggle-inbox-orb.sh`): opens and closes it.
 - **Meta+Del** (`close-all-orbs.sh`): closes every open orb panel at once: system, workspaces,
   time orb, focus orb and inbox.
-- The bell button in the panel turns on Do Not Disturb (Plasma holds its popups; the inbox
-  still collects them). Click it again to turn it off.
+- The bell button in the panel turns on Do Not Disturb (the notification service holds its popups;
+  the inbox still collects them). Click it again to turn it off.
 
 ## During a focus session
 With **Hold during focus sessions** on (the default), while the focus orb is running a focus
@@ -33,11 +33,11 @@ count or pulse for it until the session ends, then pulses once for what came in.
 When the focus orb has Do Not Disturb on for the session, the footer says "Do Not Disturb (focus)".
 
 ## The notification service
-Plasma only runs its notification service while its Notifications widget is on a panel. When
-nothing else provides one, the inbox does: apps get proper answers, every notification lands
+On Hyprland a notification service (mako, dunst, swaync, or your shell's own) runs only if your setup
+starts one. When nothing else provides one, the inbox does: apps get proper answers, every notification lands
 here (no popups), and the moon and chime show what's new. A notification's own buttons (say,
 Snooze on a calendar reminder) appear on its row and work as on a popup; dismissing one here
-tells the app, and an app taking one back removes it here. If Plasma's service starts later,
+tells the app, and an app taking one back removes it here. If another service starts later,
 it takes over and the inbox goes back to listening in, as before.
 
 The bell is Do Not Disturb: new notifications still arrive, without pulsing the moon or
@@ -62,11 +62,11 @@ and comes back.
 - **Something wrong with the orbs**: every 6 hours (`health_hours`) the inbox runs the same
   checks as `orbs status`, and raises what's still wrong a minute later (an orb not running,
   a shortcut gone, hooks missing, no backup for a week). More than three at once: one alert.
-- **Calendar reminders** (Plasma's "Calendar Reminders" notifications) are tidied away once the
+- **Calendar reminders** (GNOME Calendar's reminder notifications) are tidied away once the
   event they're about has ended, matched by title against today's events. One that doesn't match
   any event goes after 24 hours like other notifications.
 - **A calendar event coming up**: 5 minutes before it starts (`meeting_heads_up_min`), from
-  your Merkuro calendar. This one gets through a focus session's hold. (The focus orb already
+  your calendar (.ics files: GNOME Calendar, Evolution or Thunderbird's). This one gets through a focus session's hold. (The focus orb already
   ends a running focus session a few minutes before an event.)
 
 ## The agents
@@ -81,7 +81,7 @@ waits up to a minute (`approval_wait`) for your answer here, then asks in the te
 usual. It doesn't wait at all when its terminal is the window in front (you're right there),
 when the inbox isn't running, or once you answer in the terminal; and switching to its terminal
 while it waits counts as answering there, so it stops waiting and asks there straight away. This also
-works when the agent runs inside tmux: the inbox finds the Konsole window showing its tmux
+works when the agent runs inside tmux: the inbox finds the terminal window showing its tmux
 session (and "Go to terminal" brings that window forward).
 
 When the agent is already asking in its terminal (it stopped waiting, or its terminal was in
@@ -116,7 +116,7 @@ the inbox when it ends, when its process exits, or after 12 hours without news.
 
 ## Tidying up
 Notifications go away by themselves when they no longer apply:
-- when the app that sent one takes it back, or you dismiss it in Plasma (a popup that just
+- when the app that sent one takes it back, or you dismiss its popup (a popup that just
   times out stays in the inbox)
 - when an app replaces one with a newer version (only the newest is kept)
 - "Waiting for you" once that agent has moved on or ended; "Finished" once it's working again
@@ -135,22 +135,18 @@ Notifications go away by themselves when they no longer apply:
 ## Install
     /customizations/inbox-orb/install.sh
 
-It checks for missing packages, starts the inbox at login and now, offers to add the agent hooks,
-binds Meta+F8, takes Meta+F9 off KWin's "Present Windows (current desktop)" for the system orb
-(Ctrl+F9 keeps it), and
-adds the inbox to `backup-all`. If Plasma hasn't registered the shortcut yet it works after you
-log out and back in.
+It checks for missing packages, starts the inbox now, offers to add the agent hooks, and adds the inbox
+to `backup-all`. Orb-it's Hyprland file starts it at login and binds Meta+F8 (Orb-it → Hyprland).
 
 ## Files
 - `inbox-orb.py`: the widget
 - `store.py`: the notifications and agent sessions; no GTK
-- `desktop.py`: listens for notifications; brings a terminal forward (through a one-off KWin script)
+- `desktop.py`: listens for notifications; brings a terminal forward (through Hyprland's socket)
 - `agent-event`: what the agent hooks run
 - `claude-statusline-tap`: passes Claude's usage to the inbox on its way to your status line
 - `usage.py`: reads Claude's and Codex's usage; no GTK
 - `alerts.py`: the inbox's own alerts (disk, CPU temperature, WinBoat, usage); no GTK
 - `install_hooks.py`: adds or removes those hooks (and, with `--statusline`, the tap)
-- `shortcuts.py`: changes shortcuts in the running Plasma session
 - shared with the other orbs, in /customizations/orbs/common: `layout.py`, `orb_link.py`, `theme.py`,
   `calendar_source.py` (for the meeting heads-ups)
 - `start-inbox-orb.sh`, `toggle-inbox-orb.sh`, `backup-inbox-orb`: as for the other orbs

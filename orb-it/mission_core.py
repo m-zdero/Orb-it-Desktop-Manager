@@ -23,8 +23,6 @@ except Exception:              # Mission Control isn't set up here
 CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
 UL_SETTINGS = os.path.join(CONF, "ulauncher", "settings.json")
 UL_THEMES = (os.path.join(CONF, "ulauncher", "user-themes"), "/usr/share/ulauncher/themes")
-TOGGLE = "net.local.ulauncher-toggle.desktop"           # the global shortcut that opens Mission Control
-TOGGLE_FILE = os.path.join(HOME, ".local", "share", "applications", TOGGLE)
 BACKUPS = os.path.join(C, "backups")
 SCREENS = (("mouse-pointer-monitor", "The screen your mouse is on"), ("default-monitor", "Your main screen"))
 
@@ -120,7 +118,7 @@ def _at():
 
 
 def orbit_state():
-    """(follows, syncing): the launcher has the orbs' style from its recipe; Keep KDE in sync is on (so it keeps up
+    """(follows, syncing): the launcher has the orbs' style from its recipe; Keep apps in sync is on (so it keeps up
     with style changes)."""
     try:
         AT = _at()
@@ -130,7 +128,7 @@ def orbit_state():
     except Exception:
         follows = False
     try:
-        import kde_push as KP
+        import style_sync as KP
         syncing = KP.is_on()
     except Exception:
         syncing = False
@@ -236,119 +234,34 @@ def open_launcher():
 
 
 # ------------------------------------------------------------------ the shortcut
-def _kread():
-    k = shutil.which("kreadconfig6") or shutil.which("kreadconfig5")
-    if not k:
-        return None
-    ok, out = _run([k, "--file", "kglobalshortcutsrc", "--group", "services", "--group", TOGGLE, "--key",
-                    "_launch"], timeout=10)
-    return out.strip() if ok else None
-
-
 def _hs():
-    """orbs/common/hypr_setup on Hyprland, else None."""
+    """orbs/common/hypr_setup: Mission Control's shortcut is a bind in Orb-it's Hyprland file."""
     common = os.path.join(C, "orbs", "common")
     if common not in sys.path:
         sys.path.insert(0, common)
-    try:
-        import orb_desktop
-        if orb_desktop.is_hyprland():
-            import hypr_setup
-            return hypr_setup
-    except Exception:
-        pass
-    return None
+    import hypr_setup
+    return hypr_setup
 
 
 def shortcut():
-    """The keys that open Mission Control ("Meta", "Meta+Space"…), "" for none, or None if KDE can't say."""
-    hs = _hs()
-    if hs is not None:
-        return hs.keys_for("mission")
-    got = _kread()
-    if got is None:
-        return None
-    return got.split("\t")[0].strip()
-
-
-# Qt's key codes, for handing a shortcut to KDE's shortcut server (KWin, on Wayland) over D-Bus
-QT_MODS = {"Meta": 0x10000000, "Ctrl": 0x04000000, "Alt": 0x08000000, "Shift": 0x02000000}
-QT_MOD_KEYS = {"Meta": 0x01000022, "Ctrl": 0x01000021, "Alt": 0x01000023, "Shift": 0x01000020}
-QT_KEYS = {"Space": 0x20, "Esc": 0x01000000, "Tab": 0x01000001, "Backspace": 0x01000003, "Return": 0x01000004,
-           "Ins": 0x01000006, "Del": 0x01000007, "Print": 0x01000009, "Home": 0x01000010, "End": 0x01000011,
-           "Left": 0x01000012, "Up": 0x01000013, "Right": 0x01000014, "Down": 0x01000015, "PgUp": 0x01000016,
-           "PgDown": 0x01000017, "Menu": 0x01000055}
-ACTION = [TOGGLE, "_launch", "ulauncher", "Launch ulauncher"]
-
-
-def key_code(keys):
-    """"Meta+Space" as Qt's number for it (Meta on its own: the Meta key), or None if it can't say."""
-    parts = [p for p in keys.split("+") if p]
-    if not parts:
-        return None
-    *mods, last = parts
-    code = 0
-    for m in mods:
-        if m not in QT_MODS:
-            return None
-        code |= QT_MODS[m]
-    if last in QT_MOD_KEYS:
-        return code | QT_MOD_KEYS[last]
-    if last in QT_KEYS:
-        return code | QT_KEYS[last]
-    if len(last) == 1:
-        return code | ord(last.upper())
-    if last[:1] == "F" and last[1:].isdigit() and 1 <= int(last[1:]) <= 35:
-        return code | (0x01000030 + int(last[1:]) - 1)
-    return None
-
-
-def _accel(method, args, reply=None):
-    """A call to KDE's shortcut server (org.kde.kglobalaccel), or None if it isn't there."""
+    """The keys that open Mission Control ("Meta", "Meta+Space"…), "" for none, or None if it can't say."""
     try:
-        from gi.repository import Gio, GLib
-        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-        return bus.call_sync("org.kde.kglobalaccel", "/kglobalaccel", "org.kde.KGlobalAccel", method, args,
-                             GLib.VariantType(reply) if reply else None, Gio.DBusCallFlags.NONE, 5000, None)
+        return _hs().keys_for("mission")
     except Exception:
         return None
 
 
 def set_shortcut(keys):
-    """keys ("Meta+Space", or "" for none) open Mission Control. (ok, what happened)."""
-    hs = _hs()
-    if hs is not None:                                  # Hyprland: a bind in Orb-it's Hyprland file
-        clash = hs.conflicts(keys) if keys else []
-        hs.save_keys("mission", keys)
-        if not hs.included():
-            return True, "Shortcut saved: it works once Orb-it is in your Hyprland config (Hyprland page)"
-        return True, "Shortcut saved: it works now" + (f" (also on {clash[0]} in your config)" if clash else "")
-    if not os.path.exists(TOGGLE_FILE):                 # the launcher KDE's shortcut runs
-        os.makedirs(os.path.dirname(TOGGLE_FILE), exist_ok=True)
-        with open(TOGGLE_FILE, "w") as f:
-            f.write("[Desktop Entry]\nExec=ulauncher-toggle\nName=ulauncher\nNoDisplay=true\nStartupNotify=false\n"
-                    "Type=Application\nX-KDE-GlobalAccel-CommandShortcut=true\n")
-    code = key_code(keys) if keys else None
-    if keys and code is None:
-        return False, f"KDE can't use “{keys}” as a shortcut"
-    k = shutil.which("kwriteconfig6") or shutil.which("kwriteconfig5")
-    if not k:
-        return False, "kwriteconfig6 isn't installed"
-    ok, out = _run([k, "--file", "kglobalshortcutsrc", "--group", "services", "--group", TOGGLE, "--key",
-                    "_launch", keys or "none"], timeout=10)
-    if not ok:
-        return False, out[-200:] or "KDE didn't take it"
-    # straight to KDE's shortcut server, so the keys work now; then ask it what it has, to be sure
-    from gi.repository import GLib
-    want = [([code],)] if code is not None else []
-    _accel("setForeignShortcutKeys", GLib.Variant("(asa(ai))", (ACTION, want)))
-    got = _accel("shortcutKeys", GLib.Variant("(as)", (ACTION,)), "(a(ai))")
-    if got is not None:
-        have = [list(seq) for (seq,) in got.unpack()[0]]
-        if (code is None and not any(have)) or [code] in have:
-            return True, "Shortcut saved: it works now"
-    ok2, _ = _run(["systemctl", "--user", "try-restart", "plasma-kglobalaccel.service"], timeout=20)
-    return True, "Shortcut saved: it works after you log out and back in"
+    """keys ("Meta+Space", or "" for none) open Mission Control: a bind in Orb-it's Hyprland file. (ok, what happened)."""
+    try:
+        hs = _hs()
+    except Exception as e:
+        return False, f"Couldn't reach Orb-it's Hyprland file: {e}"
+    clash = hs.conflicts(keys) if keys else []
+    hs.save_keys("mission", keys)
+    if not hs.included():
+        return True, "Shortcut saved: it works once Orb-it is in your Hyprland config (Hyprland page)"
+    return True, "Shortcut saved: it works now" + (f" (also on {clash[0]} in your config)" if clash else "")
 
 
 # ------------------------------------------------------------------ upkeep: back up, restore

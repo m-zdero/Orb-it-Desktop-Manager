@@ -1,100 +1,11 @@
 #!/usr/bin/env bash
-# Install the inbox orb: checks dependencies, starts it at login and now, adds its hooks to
-# Claude Code and Codex (asks first; keeps backups), binds Meta+F8, frees Meta+F9 from KWin's "Present
-# Windows (window class)" to the inbox (Ctrl+F7 still does that), and adds it to backup-all.
+# Install the inbox orb: checks dependencies, starts it now (Hyprland starts it at login: hyprland/install.sh), adds
+# its hooks to Claude Code and Codex (asks first; keeps backups), and adds it to backup-all. Its shortcut (Meta+F8)
+# is in Orb-it's Hyprland file.
 set -euo pipefail
 HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
-# ---- dependency check -------------------------------------------------------
-# Each entry: "required|optional" | test | dnf package (or "manual") | what it's for
-#   tests: cmd:NAME, anycmd:"A B C" (any of them on PATH), py:CODE (python3 -c CODE works), path:FILE
-#   package: a dnf package name or a file path (dnf installs whatever provides it)
-# Lists what's missing, offers to install the packages with dnf, and explains
-# anything that has to be installed by hand.
-_dep_ok() {
-    local test="$1" c
-    case "$test" in
-        cmd:*)    command -v "${test#cmd:}" >/dev/null 2>&1 ;;
-        anycmd:*) for c in ${test#anycmd:}; do command -v "$c" >/dev/null 2>&1 && return 0; done; return 1 ;;
-        py:*)     python3 -c "${test#py:}" >/dev/null 2>&1 ;;
-        path:*)   [ -e "${test#path:}" ] ;;
-        *)        return 1 ;;
-    esac
-}
-check_deps() {
-    local d level test pkg desc ok
-    local -a miss_req=() miss_opt=() pkgs=() manual=()
-    for d in "$@"; do
-        IFS='|' read -r level test pkg desc <<<"$d"
-        ok=0
-        _dep_ok "$test" && ok=1
-        [ "$ok" = 1 ] && continue
-        if [ "$level" = required ]; then miss_req+=("$desc"); else miss_opt+=("$desc"); fi
-        if [ "$pkg" = manual ]; then
-            manual+=("$desc")
-        elif [[ " ${pkgs[*]} " != *" $pkg "* ]]; then
-            pkgs+=("$pkg")
-        fi
-    done
-    [ ${#miss_req[@]} -eq 0 ] && [ ${#miss_opt[@]} -eq 0 ] && return 0
-
-    echo
-    if [ ${#miss_req[@]} -gt 0 ]; then
-        echo "Missing (needed):"
-        printf '  - %s\n' "${miss_req[@]}"
-    fi
-    if [ ${#miss_opt[@]} -gt 0 ]; then
-        echo "Missing (optional, some features won't work without them):"
-        printf '  - %s\n' "${miss_opt[@]}"
-    fi
-
-    if [ ${#pkgs[@]} -gt 0 ]; then
-        if ! command -v dnf >/dev/null 2>&1; then
-            echo "Install these with your package manager: ${pkgs[*]}"
-        elif [ -t 0 ]; then
-            read -r -p "Install ${pkgs[*]} with dnf now? [Y/n] " ans
-            if [[ ! "$ans" =~ ^[Nn] ]]; then
-                # skip packages your repos don't have instead of failing the whole install
-                sudo dnf install -y --skip-unavailable "${pkgs[@]}" 2>/dev/null \
-                    || sudo dnf install -y --skip-broken "${pkgs[@]}" \
-                    || echo "dnf could not install everything; see the messages above."
-            fi
-        else
-            echo "To install them: sudo dnf install ${pkgs[*]}"
-        fi
-    fi
-    if [ ${#manual[@]} -gt 0 ]; then
-        echo "Install these by hand:"
-        printf '  - %s\n' "${manual[@]}"
-    fi
-
-    # re-check what's needed after the install attempt
-    local -a still=()
-    for d in "$@"; do
-        IFS='|' read -r level test pkg desc <<<"$d"
-        [ "$level" = required ] || continue
-        ok=0
-        _dep_ok "$test" && ok=1
-        [ "$ok" = 1 ] || still+=("$desc")
-    done
-    if [ ${#still[@]} -gt 0 ]; then
-        echo
-        echo "Still missing something this needs:"
-        printf '  - %s\n' "${still[@]}"
-        if [ -t 0 ]; then
-            read -r -p "Continue anyway? [y/N] " ans
-            [[ "$ans" =~ ^[Yy] ]] || exit 1
-        else
-            exit 1
-        fi
-    fi
-    echo
-}
-# -----------------------------------------------------------------------------
-
-for _cd in "$HERE/../orbs/common/check_deps.sh" "${CUSTOMIZATIONS:-/customizations}/orbs/common/check_deps.sh"; do
-    [ -f "$_cd" ] && { . "$_cd"; break; }        # (dnf or pacman; KDE-only needs left out elsewhere)
-done
-type orbit_kde >/dev/null 2>&1 || orbit_kde() { [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; }
+# ---- dependency check (orbs/common/check_deps.sh: dnf or pacman) -----------------
+. "$(dirname "$HERE")/orbs/common/check_deps.sh" 2>/dev/null || . "${CUSTOMIZATIONS:-/customizations}/orbs/common/check_deps.sh"
 check_deps \
     'required|cmd:python3|python3|Python 3' \
     'required|py:import gi|python3-gobject|PyGObject (python3-gobject)' \
@@ -105,16 +16,8 @@ check_deps \
     "optional|path:$HOME/.local/share/lines-icons/glyphs.json|manual|Lines icon pack, for matching icons: run install.sh from the lines-icons folder (built-in copies are used until then)"
 
 chmod +x "$HERE/inbox-orb.py" "$HERE/agent-event" "$HERE/claude-statusline-tap" "$HERE/close-all-orbs.sh" "$HERE/start-inbox-orb.sh" "$HERE/toggle-inbox-orb.sh" "$HERE/backup-inbox-orb" \
-    "$HERE/install_hooks.py" "$HERE/shortcuts.py"
+    "$HERE/install_hooks.py"
 
-mkdir -p "$HOME/.config/autostart"
-cat > "$HOME/.config/autostart/inbox-orb.desktop" << DESK
-[Desktop Entry]
-Type=Application
-Name=Inbox Orb
-Exec=$HERE/start-inbox-orb.sh
-X-KDE-AutostartScript=true
-DESK
 
 # ---- agent hooks ---------------------------------------------------------------
 echo
@@ -146,71 +49,6 @@ else
     echo "(--remove takes it all out again)."
 fi
 
-if orbit_kde; then
-# ---- Meta+F8 --------------------------------------------------------------------
-SHORTCUT="Meta+F8"
-APPS="$HOME/.local/share/applications"
-mkdir -p "$APPS"
-cat > "$APPS/inbox-orb-toggle.desktop" << DESK
-[Desktop Entry]
-Type=Application
-Name=Toggle Inbox Orb
-Exec=$HERE/toggle-inbox-orb.sh
-NoDisplay=true
-StartupNotify=false
-X-KDE-GlobalAccel-CommandShortcut=true
-DESK
-kbuildsycoca6 >/dev/null 2>&1 || true
-echo
-# KWin uses Meta+F9 (with Ctrl+F9) for "Toggle Present Windows (Current desktop)", and the system
-# orb's shortcut is Meta+F9: take Meta+F9 off KWin (Ctrl+F9 keeps working).
-if out=$(python3 "$HERE/shortcuts.py" free kwin Expose "Meta+F9" 2>&1) && [[ "$out" == ok* ]]; then
-    echo "$out (Ctrl+F9 still toggles Present Windows for the current desktop)"
-elif command -v kwriteconfig6 >/dev/null 2>&1; then
-    cur="$(kreadconfig6 --file kglobalshortcutsrc --group kwin --key Expose 2>/dev/null || true)"
-    if [ -n "$cur" ]; then
-        active="${cur%%,*}"; rest="${cur#*,}"
-        active="$(printf '%s' "$active" | sed -e 's/\\tMeta+F9//; s/^Meta+F9\\t//; s/^Meta+F9$/none/')"
-        kwriteconfig6 --file kglobalshortcutsrc --group kwin --key Expose "$active,$rest"
-        echo "Took Meta+F9 off Present Windows (current desktop) in kglobalshortcutsrc (after you log out and back in)."
-    fi
-fi
-if command -v kwriteconfig6 >/dev/null 2>&1; then
-    kwriteconfig6 --file kglobalshortcutsrc --group services --group inbox-orb-toggle.desktop --key _launch "$SHORTCUT"
-fi
-out=$(python3 "$HERE/shortcuts.py" bind inbox-orb-toggle.desktop "$SHORTCUT" 2>&1 || true)
-case "$out" in
-    ok*) echo "Bound $SHORTCUT to open/close the inbox." ;;
-    *)   echo "Bound $SHORTCUT to open/close the inbox (takes effect after you log out and back in)." ;;
-esac
-
-# ---- Meta+Del: close every open orb panel -----------------------------------------
-cat > "$APPS/orbs-close-all.desktop" << DESK
-[Desktop Entry]
-Type=Application
-Name=Close All Orbs
-Exec=$HERE/close-all-orbs.sh
-NoDisplay=true
-StartupNotify=false
-X-KDE-GlobalAccel-CommandShortcut=true
-DESK
-kbuildsycoca6 >/dev/null 2>&1 || true
-CLOSE_KEY="Meta+Del"
-if grep -qE "(=|\\\\t)Meta\\+Del(,|\\\\t|\$)" "$HOME/.config/kglobalshortcutsrc" 2>/dev/null \
-        && ! grep -q "orbs-close-all" "$HOME/.config/kglobalshortcutsrc" 2>/dev/null; then
-    echo "$CLOSE_KEY is already used by something else; add a shortcut for $HERE/close-all-orbs.sh in System Settings → Shortcuts."
-else
-    command -v kwriteconfig6 >/dev/null 2>&1 && \
-        kwriteconfig6 --file kglobalshortcutsrc --group services --group orbs-close-all.desktop --key _launch "$CLOSE_KEY"
-    out=$(python3 "$HERE/shortcuts.py" bind orbs-close-all.desktop "$CLOSE_KEY" 2>&1 || true)
-    case "$out" in
-        ok*) echo "Bound $CLOSE_KEY to close every open orb panel." ;;
-        *)   echo "Bound $CLOSE_KEY to close every open orb panel (takes effect after you log out and back in)." ;;
-    esac
-fi
-else
-    echo "Not KDE: its shortcut comes from Orb-it's Hyprland file (Orb-it, Hyprland page)."
-fi
 
 # ---- backup-all: add the inbox as a part, once (keeps a copy of the script as it was) ----
 BA="/customizations/workspace-orb/backup-all"

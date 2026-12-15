@@ -856,17 +856,17 @@ class Inbox(Gtk.Window):
                 return
 
             def answered(yes):
-                note["how"] += f" kwin_says_in_front={yes}"
+                note["how"] += f" hyprland_says_in_front={yes}"
                 (there if yes else here)()
             self.front.ask_mark(mark, answered)
-            GLib.timeout_add(3000, here)                  # no answer from KWin: treat it as not in front
+            GLib.timeout_add(3000, here)                  # no answer from Hyprland: treat it as not in front
             return
         term = set(DT.terminal_pids(pids))
 
         def front(pid):
             (there if pid and pid in term else here)()
         self.front.ask(front)
-        GLib.timeout_add(800, here)                     # no answer from KWin: treat it as not in front
+        GLib.timeout_add(800, here)                     # no answer from Hyprland: treat it as not in front
 
     def raise_agent(self, s):
         DT.raise_window(s.get("pids") or [s.get("pid")], self._pane(s))
@@ -874,7 +874,7 @@ class Inbox(Gtk.Window):
     # ---------------- notifications
     def _missed(self, app, summary, body, desktop=None, at=None):
         """A calendar reminder for an event already behind you (the ones you missed come again at login)."""
-        rem = "reminder" in (app or "").lower() or (desktop or "").startswith("org.kde.kalendarac")
+        rem = "reminder" in (app or "").lower() or (desktop or "").startswith("org.gnome.Calendar")
         return rem and self.watch.missed_reminder(summary, body, time.time() if at is None else at)
 
     def _on_notification(self, app, summary, body, hints, serial=0, replaces_id=0):
@@ -906,10 +906,11 @@ class Inbox(Gtk.Window):
         if item is not None and actions:
             acts = [[k, lbl or ("Open" if k == "default" else k)] for k, lbl in actions][:3]
             self.items.set_field(item["id"], "actions", acts)
-            # for when the app has quit by the time you press a button (Spectacle does, a few seconds after
-            # its screenshot): what Orb-it can still do itself with the files it named
-            urls = hints.get("x-kde-urls") or []
-            paths = [u[7:] if u.startswith("file://") else u for u in urls if isinstance(u, str)]
+            # for when the app has quit by the time you press a button (screenshot tools do, a few seconds
+            # after the screenshot): what Orb-it can still do itself with the picture it named
+            urls = [hints.get(k) for k in ("image-path", "image_path")]
+            paths = [u[7:] if u.startswith("file://") else u for u in urls
+                     if isinstance(u, str) and (u.startswith("file://") or u.startswith("/"))]
             if paths:
                 from urllib.parse import unquote
                 self.items.set_field(item["id"], "files", [unquote(x) for x in paths][:4])
@@ -940,7 +941,7 @@ class Inbox(Gtk.Window):
 
     def act(self, it, key):
         """One of a notification's actions, chosen here: the app gets it as if clicked in a popup. If the app
-        has quit since (Spectacle does), Orb-it does what it can itself: open the file, or annotate it."""
+        has quit since (screenshot tools do), Orb-it does what it can itself: open the file, or annotate it."""
         sender = it.get("sender")
         alive = bool(sender) and self.server.alive(sender)
         lbl = dict((k, l) for k, l in it.get("actions") or []).get(key, key)
@@ -954,8 +955,8 @@ class Inbox(Gtk.Window):
         self._changed()
 
     # ---------------- where a notification goes
-    UPDATERS = ("dnf app center", "discover", "software updates", "software", "packagekit", "dnfdragora",
-                "nobara updater", "update manager")
+    UPDATERS = ("software updates", "software", "packagekit", "pamac", "octopi", "arch-update", "update manager",
+                "cachyos-update", "topgrade")
 
     def _link_for(self, it):
         """(label, target) for a notification's link, or None: Orb-it's update alerts open its Updates card,
@@ -970,18 +971,16 @@ class Inbox(Gtk.Window):
         if low == "network management" or "networkmanagement" in desk.lower() or "network-manager" in desk.lower():
             try:
                 import orb_desktop
-                net = orb_desktop.settings_cmd("kcm_networkmanagement")
+                net = orb_desktop.settings_cmd("network")
             except ImportError:
-                net = ["systemsettings", "kcm_networkmanagement"]
+                net = ["nm-connection-editor"]
             return ("Network settings", ("cmd", net)) if net else None
         words = f"{it.get('summary', '')} {it.get('body', '')}".lower()
         updates = low in self.UPDATERS or ("update" in words and "available" in words)
         info = self._app_info(desk, app if updates else None)
-        if info is None or info.get_id() in ("org.kde.plasmashell.desktop",):
+        if info is None:
             return None
         if updates:
-            if info.get_id().startswith("org.kde.discover"):
-                return ("See updates", ("cmd", ["plasma-discover", "--mode", "update"]))
             return ("See updates", ("app", info.get_id()))
         return (f"Open {info.get_display_name()}", ("app", info.get_id()))
 
@@ -1073,15 +1072,13 @@ class Inbox(Gtk.Window):
             return None
         lbl = dict((k, l) for k, l in it.get("actions") or []).get(key, "").lower()
         who = (it.get("app", "") + " " + it.get("desktop", "")).lower()
-        if "annotat" in lbl or ("edit" in lbl and "spectacle" in who):
-            if "spectacle" in who and shutil.which("spectacle"):
-                return [["spectacle", "--edit-existing", files[0]],
-                        ["spectacle", "--new-instance", "--edit-existing", files[0]]]
-            return None
+        if "annotat" in lbl or ("edit" in lbl and ("screenshot" in who or "hyprshot" in who or "grim" in who)):
+            return [c for c in (["satty", "--filename", files[0]], ["swappy", "-f", files[0]]) if shutil.which(c[0])] \
+                or None
         if "folder" in lbl or "directory" in lbl or "location" in lbl:
             return [["xdg-open", os.path.dirname(files[0])]]
         if key == "default" or lbl in ("open", "view", "show", "") or lbl.startswith("open"):
-            return [["xdg-open", files[0]], ["kde-open", files[0]], ["gio", "open", files[0]]]
+            return [["xdg-open", files[0]], ["gio", "open", files[0]]]
         return None
 
     def _act_ourselves(self, it, key):
@@ -1089,7 +1086,7 @@ class Inbox(Gtk.Window):
         notification stays and a message says so; what each said is in actions.log."""
         cmds = [c for c in self._ourselves(it, key) or [] if shutil.which(c[0])]
         lbl = dict((k, l) for k, l in it.get("actions") or []).get(key, key)
-        what = "Spectacle" if "spectacle" in " ".join(" ".join(c) for c in cmds[:1]) else \
+        what = cmds[0][0].capitalize() if cmds and cmds[0][0] in ("satty", "swappy") else \
             os.path.basename((it.get("files") or ["it"])[0])
         tok = self._activation_token()
 
@@ -1145,7 +1142,7 @@ class Inbox(Gtk.Window):
             self.items.set_field(item_id, "nid", nid)
 
     def _on_note_closed(self, nid, reason):
-        # 2: you dismissed it in Plasma · 3: the app that sent it took it back. Either way it's
+        # 2: you dismissed it in your notification popups · 3: the app that sent it took it back. Either way it's
         # no longer something to look at. (1 is just the popup timing out: keep it.)
         if reason in (2, 3) and self.items.remove_where(lambda i: i.get("nid") == nid):
             self._changed()

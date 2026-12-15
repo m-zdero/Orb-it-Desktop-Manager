@@ -1,18 +1,15 @@
 #!/usr/bin/env python3
-"""Workspace orb: a circle at the top centre showing the current virtual desktop as a
-pattern of dots (1-9), each desktop in its own colour.
+"""Workspace orb: a circle at the top centre showing the current workspace as a
+pattern of dots (1-9), each workspace in its own colour.
 
-Click it (or Meta+F10 via toggle-workspace-orb.sh) to open a row of previews of every desktop
-along the top of the screen. Click a preview to switch to that desktop.
+Click it (or Meta+F10 via toggle-workspace-orb.sh) to open a row of previews of every workspace
+along the top of the screen. Click a preview to switch to that workspace.
 
 Open:   arrows choose  ·  Enter switch  ·  1-9 jump  ·  Esc close
-Closed: scroll on the orb to step through desktops
+Closed: scroll on the orb to step through workspaces
 
-The previews are drawn from the window layout that the "workspace-orb" KWin script sends
-over D-Bus; without it the orb still works, the previews just show no windows.
-
-On Hyprland the workspaces and windows come from Hyprland's own sockets instead (orbs/common/orb_desktop.py):
-workspaces 1 to the highest one in use, plus one empty one after it to start something new."""
+The workspaces and windows come from Hyprland's own sockets (orbs/common/orb_desktop.py): workspaces 1 to the
+highest one in use, plus one empty one after it to start something new."""
 import atexit, json, math, os, signal, sys, time
 import gi
 gi.require_version("Gtk", "3.0")
@@ -34,7 +31,7 @@ try:
     from orb_link import OrbLink
 except ImportError:
     OrbLink = None
-try:                                     # KDE or Hyprland (orb_desktop.py: Hyprland's sockets)
+try:                                     # Hyprland's sockets (orb_desktop.py)
     import orb_desktop as DT  # noqa: E402
 except ImportError:
     DT = None
@@ -115,9 +112,6 @@ IFACE_XML = f"""<node><interface name="{SERVICE}">
   <method name="Update"><arg type="s" name="json" direction="in"/></method>
   <method name="Toggle"/>
 </interface></node>"""
-SCRIPT_NAME = "workspace-orb"
-SCRIPT_JS = os.path.expanduser(f"~/.local/share/kwin/scripts/{SCRIPT_NAME}/contents/code/main.js")
-VDM = ("org.kde.KWin", "/VirtualDesktopManager", "org.kde.KWin.VirtualDesktopManager")
 
 PIDFILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/{os.getuid()}", "workspace-orb.pid")
 LINES_APPS = os.path.expanduser("~/.local/share/icons/Lines/scalable/apps")
@@ -269,7 +263,7 @@ class WorkspaceOrb(Gtk.Window):
         self.opened_at = 0.0
         self.desks = []          # [{"id", "name"}] in order
         self.cur = None          # current desktop id
-        self.wins = []           # windows, bottom to top, from the KWin script
+        self.wins = []           # windows, bottom to top, from Hyprland
         self.screen_geo = None   # {"x","y","w","h"} of all screens together
         self.hover = -1
         self.sel = -1
@@ -279,7 +273,7 @@ class WorkspaceOrb(Gtk.Window):
         self.layout = None      # (columns, card width, card height)
 
         GtkLayerShell.init_for_window(self)
-        # KWin treats layer surfaces named "dock" as panels, so window borders stay put.
+        # "dock": Orb-it's bar detection (orbs/common/hypr_setup.py) never takes an orb for a bar
         GtkLayerShell.set_namespace(self, "dock")
         GtkLayerShell.set_layer(self, GtkLayerShell.Layer.TOP)
         self.open = False
@@ -361,13 +355,14 @@ class WorkspaceOrb(Gtk.Window):
 
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         self._export_service()
-        self.hy = DT.hypr() if DT and DT.is_hyprland() else None
+        self.hy = DT.hypr() if DT else None
         self._hy_pending = 0
         if self.hy is not None:
             self.hy.listen(self._hypr_event)
             self._hypr_refresh()
         else:
-            self._kde_watch()
+            print("workspace-orb: Hyprland isn't answering; the orb waits for it", file=sys.stderr)
+            GLib.timeout_add_seconds(3, self._find_hyprland)
 
         self.show_all()
         self.strip.hide()
@@ -376,14 +371,14 @@ class WorkspaceOrb(Gtk.Window):
             self.hide()                           # no spot on this screen
         self.resize(1, 1)
 
-    def _kde_watch(self):
-        self.bus.signal_subscribe(VDM[0], VDM[2], None, VDM[1], None, Gio.DBusSignalFlags.NONE,
-                                  lambda *a: self._read_vdm(), None)
-        self.bus.signal_subscribe("org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged",
-                                  "/org/freedesktop/DBus", "org.kde.KWin", Gio.DBusSignalFlags.NONE,
-                                  lambda *a: GLib.timeout_add_seconds(2, lambda: (self._read_vdm(), False)[1]), None)
-        self._read_vdm()
-        GLib.timeout_add(600, lambda: (self._kick_script(), False)[1])
+    def _find_hyprland(self):
+        """Hyprland wasn't answering at the start (a login still starting): try again until it does."""
+        self.hy = DT.hypr() if DT else None
+        if self.hy is None:
+            return True
+        self.hy.listen(self._hypr_event)
+        self._hypr_refresh()
+        return False
 
     # ---------------- Hyprland: data in (its event socket says what changed; its other socket says how things are)
     HY_EVENTS = {"workspace", "workspacev2", "createworkspace", "createworkspacev2", "destroyworkspace",
@@ -475,41 +470,9 @@ class WorkspaceOrb(Gtk.Window):
             self._set_current(data["cur"])
         self._redraw_cards()
 
-    def _read_vdm(self):
+    def _read_layout(self):
         if getattr(self, "hy", None) is not None:
             self._hypr_refresh()
-            return
-        def done(conn, res):
-            try:
-                props = conn.call_finish(res).unpack()[0]
-            except GLib.Error:
-                return
-            desks = sorted(props.get("desktops") or [], key=lambda d: d[0])
-            if desks:
-                self._set_desks([{"id": d[1], "name": d[2]} for d in desks])
-            if props.get("current"):
-                self._set_current(props["current"])
-        self.bus.call(VDM[0], VDM[1], "org.freedesktop.DBus.Properties", "GetAll",
-                      GLib.Variant("(s)", (VDM[2],)), GLib.VariantType("(a{sv})"),
-                      Gio.DBusCallFlags.NONE, 1500, None, done)
-
-    def _kick_script(self):
-        """Restart the KWin helper so it sends a snapshot right away (it also sends one every 5 s)."""
-        if getattr(self, "hy", None) is not None or not os.path.isfile(SCRIPT_JS):
-            return
-        def call(method, args, then=None):
-            def done(conn, res):
-                try:
-                    conn.call_finish(res)
-                except GLib.Error:
-                    pass
-                if then:
-                    then()
-            self.bus.call("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", method, args, None,
-                          Gio.DBusCallFlags.NONE, 3000, None, done)
-        call("unloadScript", GLib.Variant("(s)", (SCRIPT_NAME,)),
-             lambda: call("loadScript", GLib.Variant("(ss)", (SCRIPT_JS, SCRIPT_NAME)),
-                          lambda: call("start", None)))
 
     def _set_desks(self, desks):
         if [d["id"] for d in desks] != [d["id"] for d in self.desks] or \
@@ -539,7 +502,7 @@ class WorkspaceOrb(Gtk.Window):
 
     def _name(self, i):
         if 0 <= i < len(self.desks):
-            return self.desks[i]["name"] or (f"Workspace {i + 1}" if getattr(self, "hy", None) else f"Desktop {i + 1}")
+            return self.desks[i]["name"] or f"Workspace {i + 1}"
         return ""
 
     # ---------------- D-Bus: switching
@@ -549,17 +512,6 @@ class WorkspaceOrb(Gtk.Window):
         did = self.desks[i]["id"]
         if self.hy is not None:
             self.hy.focus_workspace(int(did))
-            self._set_current(did)
-            return
-        def done(conn, res):
-            try:
-                conn.call_finish(res)
-            except GLib.Error:      # older KWin: switch by number instead
-                self.bus.call("org.kde.KWin", "/KWin", "org.kde.KWin", "setCurrentDesktop",
-                              GLib.Variant("(i)", (i + 1,)), None, Gio.DBusCallFlags.NONE, 1500, None, None)
-        self.bus.call(VDM[0], VDM[1], "org.freedesktop.DBus.Properties", "Set",
-                      GLib.Variant("(ssv)", (VDM[2], "current", GLib.Variant("s", did))), None,
-                      Gio.DBusCallFlags.NONE, 1500, None, done)
         self._set_current(did)
 
     # ---------------- the orb
@@ -951,7 +903,7 @@ class WorkspaceOrb(Gtk.Window):
         ctx = self.box.get_style_context()
         if value:
             self.opened_at = time.monotonic()
-            self._read_vdm()
+            self._read_layout()
             self.sel = self._index(self.cur)
             self.hover = -1
             ctx.add_class("open")

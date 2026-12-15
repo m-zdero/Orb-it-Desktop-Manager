@@ -106,19 +106,11 @@ def launchpad(win):
     pg.pack_start(label("LINES ICONS", "h"), False, False, 0)
     grid, (left, right) = PG.columns(0, 0)
     pg.pack_start(grid, False, False, 0)
-    try:                                                   # on Hyprland the dock is nwg-dock-hyprland
-        import hyprland_page as HP
-        hypr = HP.active()
-    except Exception:
-        HP, hypr = None, False
-    pg.pack_start(label("DOCK" if hypr else "SPLIT DOCK", "h"), False, False, 0)
+    import hyprland_page as HP                             # the dock: Orb-it's split dock (hyprland/split_dock.py)
+    pg.pack_start(label("DOCK", "h"), False, False, 0)
     grid2, (dleft, dright) = PG.columns(0, 0)
-    if hypr:
-        hgrid, (hleft, hright) = PG.columns(0, 0)
-        pg.pack_start(hgrid, False, False, 0)
-        HP.dock_cards(win, hleft, hright)                 # (the Plasma dock's cards are made but not shown)
-    else:
-        pg.pack_start(grid2, False, False, 0)
+    pg.pack_start(grid2, False, False, 0)
+    HP.dock_cards(win, dleft, dright)
 
     st = {"apps": None, "skip": [], "query": ""}
     lines_cards = []
@@ -213,7 +205,7 @@ def launchpad(win):
     def offer_reload():
         # the dock keeps the icons it has drawn (a new one shows only when an icon is drawn afresh, at another
         # size, as when you point at it): a reload shows the new one straight away
-        if K.dock_version()[0] is not None:
+        if K.dock_running():
             win.offer("The dock shows the new icon once it reloads", "Reload the dock",
                       lambda: P.in_background(K.reload_dock, lambda res: win.say("Dock reloaded")), secs=10)
 
@@ -669,52 +661,8 @@ def launchpad(win):
 
     # ------------------------------------------------------------------ Dock layout
     dl = card("Dock layout")
-    always = Gtk.Switch()
-    always.set_sensitive(False)                         # (until Plasma says how the dock hides)
-    always_row = row("Always on screen", "Looking at the dock…", always)
-    dl.pack_start(always_row, False, False, 0)
-    hide_st = {"quiet": False, "mode": "autohide"}
-
-    def hiding_text(on):
-        text = ("On: it never hides. Off: it " if on else "Off: it ") + K.HIDING_NAMES.get(hide_st["mode"], "hides") + \
-            (" (and shows at login and with Meta+D)" if hide_st["mode"] == "autohide" else "")
-        for w in _labels(always_row):
-            if w.get_style_context().has_class("sub"):
-                w.set_text(text)
-                break
-
-    def got_hiding(h):
-        if isinstance(h, Exception) or h is None:
-            for w in _labels(always_row):
-                if w.get_style_context().has_class("sub"):
-                    w.set_text("The dock isn't running, so this can't be changed now")
-            return
-        hide_st.update(quiet=True, mode=h["mode"])
-        always.set_active(h["always"])
-        always.set_sensitive(True)
-        hide_st["quiet"] = False
-        hiding_text(h["always"])
-
-    def flip_hiding(*_):
-        if hide_st["quiet"]:
-            return
-        on = always.get_active()
-        always.set_sensitive(False)
-
-        def done(ok):
-            always.set_sensitive(True)
-            if ok is True:
-                hiding_text(on)
-                strip_show()
-                win.say("The dock stays on screen" if on else "The dock hides again")
-            else:
-                hide_st["quiet"] = True
-                always.set_active(not on)
-                hide_st["quiet"] = False
-                win.say("Couldn't change the dock: Plasma didn't answer")
-        P.in_background(lambda: K.set_dock_always(on), done)
-    always.connect("notify::active", flip_hiding)
-    P.in_background(K.dock_hiding, got_hiding)
+    dl.pack_start(label("Which half of the dock each app goes to: the split dock follows these as you change them.",
+                        "sub", wrap=True), False, False, 0)
     r = K.rules()
     place = Gtk.ComboBoxText()
     for v, text in (("shorter", "The half with fewer icons"), ("left", "Always the left"),
@@ -744,19 +692,10 @@ def launchpad(win):
     dleft.pack_start(dl, False, False, 0)
 
     def push(msg=None):
-        rr = dict(r)
-
-        def done(ok):
-            if isinstance(ok, Exception) or not ok:
-                dock_note.set_text("Saved. The dock isn't running, or can't take settings now: Orb-it hands them "
-                                   "over next time it's open with the dock running (after Repair, if the dock has "
-                                   "no layout rules yet)")
-            else:
-                dock_note.set_text("")
-            if msg:
-                win.say(msg)
-        K.save_rules(rr)
-        P.in_background(lambda: K.push_rules(rr, st.get("all")), done)
+        K.save_rules(dict(r))                               # (the dock watches this file)
+        dock_note.set_text("")
+        if msg:
+            win.say(msg)
 
     def fill_kinds():
         for c in kinds_box.get_children():
@@ -844,175 +783,16 @@ def launchpad(win):
     balance.connect("notify::active", lambda w, _: (r.update(balance=w.get_active()), push()))
     order.connect("changed", lambda w: (r.update(order=w.get_active_id()), push()))
 
-    # ------------------------------------------------------------------ Indicators
-    ind = card("Indicators")
-    ind.pack_start(label("The marks under running apps, in both halves of the dock.", "sub", wrap=True),
-                   False, False, 0)
-    ind_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-    ind.pack_start(ind_body, False, False, 0)
-    dright.pack_start(ind, False, False, 0)
-    IND = ("indicatorsEnabled", "indicatorStyle", "indicatorLocation", "indicatorSize", "indicatorLength",
-           "indicatorRadius", "indicatorMaxLimit", "indicatorDimInactive", "indicatorDesaturate")
-
-    def fill_indicators(vals):
-        for c in ind_body.get_children():
-            ind_body.remove(c)
-        if not vals:
-            ind_body.pack_start(label("The dock isn't running (or Plasma can't be reached)", "sub"), False, False, 0)
-            ind_body.show_all()
-            return
-        quiet = {"on": True}
-
-        def num(k, d):
-            try:
-                return int(float(vals.get(k) or d))
-            except ValueError:
-                return d
-
-        def put(k, v):
-            if quiet["on"]:
-                return
-            P.in_background(lambda: K.set_dock_settings({k: v}))
-        on = Gtk.Switch()
-        on.set_active(num("indicatorsEnabled", 0) == 1)
-        on.connect("notify::active", lambda w, _: put("indicatorsEnabled", 1 if w.get_active() else 0))
-        ind_body.pack_start(row("Show indicators", None, on), False, False, 0)
-        sty = Gtk.ComboBoxText()
-        sty.append("0", "A line")
-        sty.append("1", "Dashes, one per window")
-        sty.set_active_id(str(num("indicatorStyle", 0)))
-        sty.connect("changed", lambda w: put("indicatorStyle", int(w.get_active_id())))
-        ind_body.pack_start(row("Style", None, sty), False, False, 0)
-        loc = Gtk.ComboBoxText()
-        for v, t in (("0", "Top"), ("1", "Bottom"), ("2", "Left"), ("3", "Right")):
-            loc.append(v, t)
-        loc.set_active_id(str(num("indicatorLocation", 0)))
-        loc.connect("changed", lambda w: put("indicatorLocation", int(w.get_active_id())))
-        ind_body.pack_start(row("Where", "Which side of the icon", loc), False, False, 0)
-        for k, name, sub, lo, hi, unit, d in (
-                ("indicatorSize", "Thickness", None, 1, 12, "px", 4),
-                ("indicatorLength", "Length", "Of each dash", 2, 40, "px", 8),
-                ("indicatorRadius", "Roundness", None, 0, 100, "%", 0),
-                ("indicatorMaxLimit", "Most dashes", "One per window, up to…", 5, 10, "", 5)):
-            box = Gtk.Box(spacing=8)
-            sp = Gtk.SpinButton(adjustment=Gtk.Adjustment(value=max(lo, min(hi, num(k, d))), lower=lo, upper=hi,
-                                                          step_increment=1, page_increment=5), digits=0)
-            sp.set_numeric(True)
-            sp.set_width_chars(4)
-            sp.get_style_context().add_class("num")
-            sp.connect("value-changed", lambda w, k=k: put(k, int(w.get_value())))
-            box.pack_start(sp, False, False, 0)
-            u = label(unit, "unit")
-            u.set_width_chars(3)
-            box.pack_start(u, False, False, 0)
-            ind_body.pack_start(row(name, sub, box), False, False, 0)
-        for k, name, sub in (("indicatorDimInactive", "Dim windows you're not using", None),
-                             ("indicatorDesaturate", "Grey out minimised windows", None)):
-            sw = Gtk.Switch()
-            sw.set_active(str(vals.get(k)).lower() == "true")
-            sw.connect("notify::active", lambda w, _, k=k: put(k, w.get_active()))
-            ind_body.pack_start(row(name, sub, sw), False, False, 0)
-        ind_body.show_all()
-        quiet["on"] = False
-
-    # ------------------------------------------------------------------ Dock upkeep
-    du = card("Dock upkeep")
-    du_state = label("", "sub", wrap=True)
-    du.pack_start(du_state, False, False, 0)
-    db = Gtk.Box(spacing=8)
-    db.pack_start(button("Reload the dock", lambda: run_dock(K.reload_dock, "Reloading the dock", "Dock reloaded")),
-                  False, False, 0)
-    db.pack_start(button("Repair", lambda: confirm_repair()), False, False, 0)
-    du.pack_start(db, False, False, 0)
-    db2 = Gtk.Box(spacing=8)
-    db2.pack_start(button("Back up now", lambda: run_dock(K.backup_dock, "Backing up the dock", "Dock backed up",
-                                                          fill_backups)), False, False, 0)
-    db2.pack_start(button("Restore…", lambda: pick_backup()), False, False, 0)
-    du.pack_start(db2, False, False, 0)
-    backups_note = label("", "sub", wrap=True)
-    du.pack_start(backups_note, False, False, 0)
-    dright.pack_start(du, False, False, 0)
-
-    def show_dock_state():
-        v, has_rules = K.dock_version()
-        if v is None:
-            du_state.set_text("Fancy Tasks NG isn't set up as the split dock here. Repair sets it up (Fancy Tasks NG "
-                              "2.3.0 needs to be installed from Get New Widgets first).")
-        elif not has_rules:
-            du_state.set_text(f"Fancy Tasks NG {v}, without the layout rules yet: Repair adds them.")
-        else:
-            du_state.set_text(f"Fancy Tasks NG {v}, the split dock with its layout rules.")
-
-    def fill_backups():
-        bs = K.dock_backups()
-        backups_note.set_text(f"{len(bs)} backup{'s' if len(bs) != 1 else ''} in {K.BACKUPS}" +
-                              (f", the newest {bs[0][1]}" if bs else ""))
-
-    def run_dock(fn, start, done_msg, then=None):
-        win.say(start)
-
-        def done(res):
-            if isinstance(res, Exception):
-                win.say(str(res))
-            elif res[0]:
-                win.say(done_msg)
-            else:
-                win.sheet("That didn't work", (res[1] or "No message")[-600:], None)
-            show_dock_state()
-            if then:
-                then()
-            GLib.timeout_add_seconds(6, lambda: (load_indicators(), False)[1])
-        P.in_background(fn, done)
-
-    def confirm_repair():
-        win.sheet("Repair the split dock?", "Puts the split dock's files back on Fancy Tasks NG (with the layout "
-                  "rules) and restarts the panel. Your panels and pinned apps stay as they are.", None,
-                  (button("Repair", lambda: (win._close_sheet(),
-                                             run_dock(K.repair_dock, "Repairing the dock", "Dock repaired",
-                                                      lambda: push())), primary=True),))
-
-    def pick_backup():
-        bs = K.dock_backups()
-        if not bs:
-            win.sheet("No backups yet", "Back up now makes one.", None)
-            return
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        for p, when in bs[:8]:
-            line = Gtk.Box(spacing=8)
-            line.pack_start(label(when, "rowlabel"), True, True, 0)
-            line.pack_start(button("Dock", lambda p=p: (win._close_sheet(), run_dock(
-                lambda: K.restore_dock(p), "Restoring the dock", "Dock restored"))), False, False, 0)
-            line.pack_start(button("Dock and panels", lambda p=p: (win._close_sheet(), run_dock(
-                lambda: K.restore_dock(p, layout=True), "Restoring the dock and panels", "Dock and panels restored"))),
-                False, False, 0)
-            box.pack_start(line, False, False, 0)
-        win.sheet("Restore the dock", "Dock: its files and settings. Dock and panels: your panel layout and pinned "
-                  "apps from then too. What's there now is saved first (in ~/.cache).", box)
-
-    def load_indicators():
-        P.in_background(lambda: K.dock_settings(IND), lambda v: fill_indicators(None if isinstance(v, Exception)
-                                                                               else v))
-        return False
-
     def load_everything():
         def done(apps):
             st["all"] = apps if not isinstance(apps, Exception) else []
             fill_sides()
             fill_skip()
         P.in_background(K.installed_apps, done)
-        if hypr:                                           # no Plasma dock to ask about
-            load_apps()
-            show_upkeep()
-            return False
-        if os.path.exists(K.RULES):                           # the dock has the rules you set, even if it was
-            P.in_background(lambda: K.push_rules(dict(r)))  # repaired or restored since
         load_apps()
         show_upkeep()
         fill_kinds()
         fill_sides()
-        load_indicators()
-        show_dock_state()
-        fill_backups()
         return False
 
     fill_apps()

@@ -1,5 +1,4 @@
-"""Orb-it on Hyprland: the Hyprland page (its config, status bar, title bars) and Launchpad's dock cards.
-Shown only when Orb-it runs under Hyprland; on KDE nothing here is used."""
+"""Orb-it on Hyprland: the Hyprland page (its config, bars, title bars) and Launchpad's dock cards."""
 import os
 import subprocess
 import sys
@@ -59,17 +58,11 @@ def _apply_setup(key, value):
     if key == "bar":
         own = os.path.join(HOME, ".config", "orbs", "waybar", "config.jsonc")
         if value:
-            HS.hide_chosen()                          # the bars you turned off for it
             subprocess.Popen([os.path.join(HY, "start-bar.sh")], start_new_session=True,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            said = "Saved · Orb-it's bar started"
-        else:                                         # Orb-it's off: the bars it was hiding come back
-            subprocess.run(["pkill", "-u", str(os.getuid()), "-f", "waybar -c " + own])
-            HS.show_chosen()
-            said = "Saved · Orb-it's bar is off" + (" · your bar is back" if HS.hidden_bars() else "")
-        subprocess.run(["orbs", "restart"], capture_output=True, timeout=60,
-                       env=dict(os.environ, PATH=P.user_path()))   # (on top of a bar, or below it)
-        return said
+            return "Saved · Orb-it's bar started"
+        subprocess.run(["pkill", "-u", str(os.getuid()), "-f", "waybar -c " + own])
+        return "Saved · Orb-it's bar is off"
     if key == "dock":
         subprocess.run([sys.executable, os.path.join(HY, "dock.py"), "restart" if value else "stop"],
                        capture_output=True, timeout=15)
@@ -148,10 +141,11 @@ def hyprland(win):
     right.pack_start(sc, False, False, 0)
 
     # ---------------- status bar
-    bc = card("Status bar")
+    bc = card("Bars")
     have_bar = bool(P.which("waybar"))
-    bc.pack_start(row("Orb-it's bar", "Waybar with Orb-it's look, its pills between the orbs. Off: the orbs sit below "
-                      "your own bar, and any bar turned off for Orb-it's (below) comes back" if have_bar else
+    bc.pack_start(label("The orbs take the place of a bar.", "sub", wrap=True), False, False, 0)
+    bc.pack_start(row("Orb-it's bar (optional)", "Waybar pills between the orbs: workspaces, the window's name, "
+                      "sound, network and the clock" if have_bar else
                       "Waybar isn't installed (sudo pacman -S waybar, or sudo dnf install waybar)",
                       P.switch(store, "bar")), False, False, 0)
     bb = Gtk.Box(spacing=10)
@@ -186,20 +180,25 @@ def hyprland(win):
             others.pack_start(label("OTHER BARS", "h"), False, False, 0)
             for key, lab, can in rows:
                 if not can:
-                    others.pack_start(row(lab, "On screen too. Orb-it can't turn this one off: switch it off in its "
-                                               "own settings, or turn Orb-it's bar off above"), False, False, 0)
+                    others.pack_start(row(lab, "On screen. Orb-it can't turn this one off: the orbs sit below it "
+                                               "(switch it off in its own settings to have only the orbs)"), False, False, 0)
                     continue
                 sw = Gtk.Switch()
                 sw.set_active(key in hidden)
 
                 def flip(w, _p, key=key, lab=lab):
                     on = w.get_active()
-                    win.say(("Hiding " if on else "Showing ") + lab + "…")
-                    P.in_background(lambda: HS.set_hidden(key, on),
-                                    lambda r: win.say(lab + (" is hidden while Orb-it's bar is on" if on else " is back")))
+                    win.say(("Turning " + lab + " off…") if on else ("Bringing " + lab + " back…"))
+
+                    def work():
+                        HS.set_hidden(key, on)
+                        subprocess.run(["orbs", "restart"], capture_output=True, timeout=60,
+                                       env=dict(os.environ, PATH=P.user_path()))   # (over the edge, or below a bar)
+                    P.in_background(work, lambda r: win.say(lab + (" is off: the orbs take its place" if on
+                                                                   else " is back, with the orbs below it")))
                 sw.connect("notify::active", flip)
-                others.pack_start(row(lab, "Off while Orb-it's bar is on (hidden again at each login; its own "
-                                           "settings aren't changed)", sw), False, False, 0)
+                others.pack_start(row(lab + " off", "The orbs take its place (it's hidden again at each login; its "
+                                                    "own settings aren't changed)", sw), False, False, 0)
             others.show_all()
         P.in_background(ask, got)
     bc.connect("map", fill_others)
@@ -220,25 +219,29 @@ def hyprland(win):
 
 
 def dock_cards(win, dleft, dright):
-    """Launchpad's dock on Hyprland: nwg-dock-hyprland, where the Trajectory map has the dock."""
-    import json
+    """Launchpad's dock on Hyprland: Orb-it's split dock (or nwg-dock-hyprland), where the Trajectory map has it."""
     setup = HyprStore(HS.HYPR_SETTINGS, HS.DEFAULT_SETTINGS, _apply_setup)
 
     def restart_dock(_key, _value):
         subprocess.run([sys.executable, os.path.join(HY, "dock.py"), "restart"], capture_output=True, timeout=15)
+        GLib.idle_add(lambda: (fill_pins(), False)[1])
         return "Saved · dock restarted"
     st = HyprStore(os.path.join(HOME, ".config", "orbs", "dock.json"),
-                   {"size": 44, "autohide": False, "launcher": True}, restart_dock)
-    dc = card("nwg-dock-hyprland")
-    have = bool(P.which("nwg-dock-hyprland"))
-    dc.pack_start(row("Dock", "Your pinned and open apps, where the Trajectory map puts the dock" if have else
-                      "nwg-dock-hyprland isn't installed (it's in the solopasha/hyprland COPR)",
-                      P.switch(setup, "dock")), False, False, 0)
+                   {"kind": "orbit", "size": 44, "autohide": False, "launcher": True}, restart_dock)
+    dc = card("Dock")
+    dc.pack_start(row("Dock", "Your pinned and open apps either side of the app grid, where the Trajectory map "
+                      "puts the dock", P.switch(setup, "dock")), False, False, 0)
+    kind = Gtk.ComboBoxText()
+    kind.append("orbit", "Orb-it's split dock")
+    kind.append("nwg", "nwg-dock-hyprland")
+    kind.set_active_id(st.get("kind") if st.get("kind") in ("orbit", "nwg") else "orbit")
+    kind.connect("changed", lambda w: st.set("kind", w.get_active_id()))
+    dc.pack_start(row("Which dock", "The split dock: your apps either side of the app grid; nwg-dock-hyprland is one row with the "
+                      "app grid at the end", kind), False, False, 0)
     dc.pack_start(row("Icon size", None, P.number(st, "size", 24, 96, 2, "px")), False, False, 0)
     dc.pack_start(row("Hide until the pointer reaches it", None, P.switch(st, "autohide")), False, False, 0)
-    dc.pack_start(row("Apps button", "Opens nwg-drawer if it's installed, else Mission Control",
-                      P.switch(st, "launcher")), False, False, 0)
-    dc.pack_start(label("Pin an app: right-click it in the dock. The dock keeps its own list.", "sub", wrap=True),
+    dc.pack_start(label("Right-click an app in the dock to pin it, unpin it or move it to the other side. The app "
+                        "grid in the middle is nwg-drawer if it's installed, else Mission Control.", "sub", wrap=True),
                   False, False, 0)
     dleft.pack_start(dc, False, False, 0)
 
@@ -249,29 +252,49 @@ def dock_cards(win, dleft, dright):
     def fill_pins(*_):
         for w in pins.get_children():
             pins.remove(w)
-        names = pinned()
+        own = st.get("kind") != "nwg"
+        names = pinned(own)
         if not names:
             pins.pack_start(label("Nothing pinned yet: right-click an open app in the dock, then Pin.", "sub",
                                   wrap=True), False, False, 0)
         for n in names:
             name = app_name(n)
-            pins.pack_start(row(name, n if name != n else None), False, False, 0)
+            unpin = button("Unpin", lambda n=n: (unpin_app(n), fill_pins())) if own else None
+            pins.pack_start(row(name, n if name != n else None, unpin), False, False, 0)
         pins.show_all()
     pc.connect("map", fill_pins)
     dright.pack_start(pc, False, False, 0)
-    del json
 
 
 PINNED = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"), "nwg-dock-pinned")
+OWN_PINNED = os.path.join(HOME, ".config", "orbs", "dock-pinned.json")
 
 
-def pinned():
-    """The apps pinned to nwg-dock-hyprland (its own list: one app id a line)."""
+def pinned(own=True):
+    """The apps pinned to the dock: the split dock's list (dock-pinned.json), or nwg-dock-hyprland's own."""
+    import json
+    if own:
+        try:
+            with open(OWN_PINNED) as f:
+                v = json.load(f)
+            return [str(k) for k in v if isinstance(k, str)] if isinstance(v, list) else []
+        except (OSError, ValueError):
+            return []
     try:
         with open(PINNED) as f:
             return [l.strip() for l in f if l.strip()]
     except OSError:
         return []
+
+
+def unpin_app(key):
+    """Off the split dock's list (the dock sees the change at once)."""
+    import json
+    lst = [k for k in pinned(True) if k.lower() != key.lower()]
+    os.makedirs(os.path.dirname(OWN_PINNED), exist_ok=True)
+    with open(OWN_PINNED + ".tmp", "w") as f:
+        json.dump(lst, f, indent=1)
+    os.replace(OWN_PINNED + ".tmp", OWN_PINNED)
 
 
 def app_name(app_id):
@@ -286,31 +309,13 @@ def app_name(app_id):
     return app_id
 
 
-def dock_state():
-    """For Launchpad's line, as the Plasma dock's: (hiding or None when not running, {"spot"}, {"shortcut"})."""
-    import json
-    sys.path.insert(0, HY)
-    import dock as D
-    running = bool(D.pids())
-    spot, _screen = D.spot()
-    try:
-        with open(os.path.join(HOME, ".config", "orbs", "dock.json")) as f:
-            auto = bool(json.load(f).get("autohide"))
-    except (OSError, ValueError, AttributeError):
-        auto = False
-    return ({"always": not auto} if running else None), ({"spot": spot} if spot else None), {"shortcut": "None"}
-
-
 def offer_other_bars(win):
     """When Orb-it opens on Hyprland with its bar on: another bar on screen too (Noctalia's, a Waybar…) that it
     can turn off, and hasn't asked about yet: it asks, once for each kind of bar."""
-    if not active():
-        return False
-
     def ask():
         st = HS.settings()
-        if not st.get("bar", True):
-            return None
+        if st.get("orbs_below_bar"):
+            return None                               # (you kept your bar)
         asked = set(st.get("bars_asked") or [])
         return next((b for b in HS.other_bars() if b["can_hide"] and b["key"] not in asked
                      and b["key"] not in HS.hidden_bars()), None)
@@ -323,7 +328,8 @@ def offer_other_bars(win):
         def yes():
             win.say("Turning " + b["label"] + " off…")
             P.in_background(lambda: HS.set_hidden(b["key"], True),
-                            lambda r: win.say(b["label"] + " is off while Orb-it's bar is on (Hyprland page to undo)", 6))
-        win.offer(b["label"] + " is on screen with Orb-it's bar. Turn it off?", "Turn it off", yes, secs=15)
+                            lambda r: win.say(b["label"] + " is off: the orbs take its place (Hyprland page to undo)", 6))
+        win.offer(b["label"] + " is on screen. The orbs take the place of a bar: turn it off?", "Turn it off", yes,
+                  secs=15)
     P.in_background(ask, got)
     return False

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Hyprland: Mission Control's session and tool words, in place of Plasma's.
+# Hyprland: Mission Control's session and tool words (and the Time orb's settings buttons).
 #   session.sh logout | reboot | shutdown | lock | screenshot [region|full|window] | clipboard | apps | config
 #              settings audio|network|bluetooth|display
 set -u
@@ -26,8 +26,6 @@ case "${1:-}" in
             esac
             has wl-copy && wl-copy < "$f"
             say "Screenshot saved" "$f"
-        elif has spectacle; then
-            case "$how" in full) spectacle -f ;; window) spectacle -a ;; *) spectacle -r ;; esac
         else
             say "No screenshot tool" "Install hyprshot, or grim and slurp"
         fi ;;
@@ -51,7 +49,7 @@ case "${1:-}" in
         elif has rofi; then rofi -show drun
         else say "No app grid installed" "Install nwg-drawer, or type an app's name in Mission Control"
         fi ;;
-    settings)      # audio | network | bluetooth | display: the app that does Plasma's page's job
+    settings)      # audio | network | bluetooth | display: the app that does that job
         case "${2:-}" in
             audio)     apps="pavucontrol pwvucontrol" ;;
             network)   apps="nm-connection-editor" ;;

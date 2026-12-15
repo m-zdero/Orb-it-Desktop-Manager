@@ -62,7 +62,7 @@ def _home(p):
 
 
 def key_name(keyval):
-    """A key as KDE writes it in a shortcut (Space, F12, A…), or None for one it can't use."""
+    """A key as Orb-it writes it in a shortcut (Space, F12, A…), or None for one it can't use."""
     n = Gdk.keyval_name(keyval) or ""
     if n in KEY_NAMES:
         return KEY_NAMES[n]
@@ -1108,7 +1108,7 @@ def mission(win):
         ths = [(K.ORBIT_THEME, "")] + ths
         cur = u.get("theme-name")
         follows, syncing = K.orbit_state()
-        theme_note.set_text("Orb-it keeps up with the orbs' style while Keep KDE in sync is on (Universe-all)" +
+        theme_note.set_text("Orb-it keeps up with the orbs' style while Keep apps in sync is on (Universe-all)" +
                             ("" if syncing or cur != K.ORBIT_THEME else
                              ". It's off, so this is the style as it was when chosen"))
         if cur and cur not in [n for n, _t in ths]:

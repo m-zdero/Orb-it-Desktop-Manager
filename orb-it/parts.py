@@ -406,7 +406,7 @@ class Screen:
 
 class Login:
     """An agent's own sign-in, run inside Orb-it instead of a terminal window. It runs in a pseudo-terminal,
-    so it behaves just as it would in Konsole. on_text(text, urls) gets everything it has said so far, cleaned of
+    so it behaves just as it would in a terminal. on_text(text, urls) gets everything it has said so far, cleaned of
     terminal codes, plus the web addresses in it; on_exit(code) when it ends. send() types into it (a code
     pasted from the browser), stop() ends it. Nothing it says is kept anywhere."""
     import re as _re
@@ -525,9 +525,10 @@ class Login:
 
 
 def in_terminal(cmd, title="Orb-it", env=None, done_file=None):
-    """Something that asks questions (a sign-in, a yes/no) runs in a Konsole window. env: variables for it
-    (an agent account's own folder). done_file: gets the command's exit code when it ends, so the caller can
-    wait for that instead of poking at the program while you're using it."""
+    """Something that asks questions (a sign-in, a yes/no) runs in a terminal window (kitty, foot, Alacritty,
+    Ghostty…, whichever is installed). env: variables for it (an agent account's own folder). done_file: gets the
+    command's exit code when it ends, so the caller can wait for that instead of poking at the program while
+    you're using it."""
     import shlex
     script = 'export PATH="$HOME/.local/bin:$HOME/.opencode/bin:$PATH"; '   # where user installers put agents
     script += "".join(f"export {k}={shlex.quote(str(v))}; " for k, v in (env or {}).items())
@@ -535,11 +536,11 @@ def in_terminal(cmd, title="Orb-it", env=None, done_file=None):
     if done_file:
         script += f"; echo $? > {shlex.quote(done_file)}"
     script += '; echo; read -rp "Press Enter to close this window. "'
-    for term in (["konsole", "--hide-menubar", "-p", f"tabtitle={title}", "-e", "bash", "-lc", script],
-                 ["kitty", "--title", title, "bash", "-lc", script],          # (Hyprland setups often have
-                 ["foot", "-T", title, "bash", "-lc", script],                 #  one of these, not Konsole)
+    for term in (["kitty", "--title", title, "bash", "-lc", script],
+                 ["foot", "-T", title, "bash", "-lc", script],
                  ["alacritty", "-T", title, "-e", "bash", "-lc", script],
                  ["ghostty", f"--title={title}", "-e", "bash", "-lc", script],
+                 ["wezterm", "start", "--", "bash", "-lc", script],
                  ["xterm", "-T", title, "-e", "bash", "-lc", script]):
         try:
             subprocess.Popen(term, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -613,8 +614,8 @@ def app_icon_svg():
 
 
 def refresh_app_icon():
-    """Keep the icon KDE shows for Orb-it (when the icon theme isn't Lines, which has its own line-drawn one) in
-    the current style. Only writes, and asks KDE to look again, when it has changed."""
+    """Keep the icon apps show for Orb-it (when the icon theme isn't Lines, which has its own line-drawn one) in
+    the current style. Only writes, and asks for the icon cache to be refreshed, when it has changed."""
     data = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
     base = os.path.join(data, "icons", "hicolor")
     path = os.path.join(base, "scalable", "apps", "orb-it.svg")

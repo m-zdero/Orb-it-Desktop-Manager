@@ -450,7 +450,7 @@ def universe_strip(win):
     for ch in box.get_children():
         ch.set_can_focus(False)
 
-    dock = {"running": None, "asked": 0.0}               # Launchpad: the dock, asked of Plasma every 30 s at most
+    dock = {"running": None, "asked": 0.0}               # Launchpad: the dock, asked every 30 s at most
 
     def got_dock(h):
         dock["running"] = not isinstance(h, Exception) and h is not None
@@ -824,8 +824,8 @@ def placement_cards(win, changed=None):
 
     def ensure_dock(save=True, follow=True):
         """The layout of the dock's screen shows the dock where its panel really is, when those spots are free
-        of orbs (a layout from before the dock was on the map, or, with follow, the panel moved in Plasma
-        itself: only when the page opens, never while you move it here)."""
+        of orbs (a layout from before the dock was on the map: only when the page opens, never while you move it
+        here)."""
         info, key = state["dock"], state["dock_screen"]
         if not info or not info.get("spot"):
             return False
@@ -994,7 +994,7 @@ def placement_cards(win, changed=None):
                     state["dock"]["spot"] = want
                     win.say(f"Launchpad moved to the {SPOT.DOCK_NAMES[want]}")
                 else:
-                    win.say("Couldn't move Launchpad: Plasma didn't answer")
+                    win.say("Couldn't move Launchpad")
             P.in_background(lambda: SPOT.move_dock(want), moved_dock)
         if moved:
             P.APPLY.changed(moved)                 # restarts the orbs that moved
@@ -1352,7 +1352,7 @@ def placement_cards(win, changed=None):
             except Exception:
                 pass
         return info
-    P.in_background(dock_info, got_dock)                # (Plasma takes a moment)
+    P.in_background(dock_info, got_dock)                # (asking takes a moment)
     pl.connect("map", lambda *_: P.in_background(dock_info, got_dock))   # (again each time the page shows:
     return [pl, fav_card, scr_card]                     # Always on screen may have changed on Launchpad)
 
@@ -1402,22 +1402,13 @@ GDK_TO_KEY = {"Delete": "Del", "Insert": "Ins", "Page_Up": "PgUp", "Page_Down": 
               "Home": "Home", "End": "End", "Left": "Left", "Up": "Up", "Right": "Right", "Down": "Down"}
 
 
-CAPTURE = {"cancel": None, "acc": None}       # the shortcut being typed (one at a time), and Plasma's paused shortcuts
+CAPTURE = {"cancel": None}                    # the shortcut being typed (one at a time)
 
 
 def _shortcuts_paused(on):
-    """Plasma's own shortcuts pause while a new one is typed, so a combination it already uses reaches Orb-it
-    (KDE's settings do the same). Always resumed: when typing ends, and if Orb-it closes meanwhile."""
-    acc = CAPTURE.get("acc")
-    if on and acc is None:
-        acc = O.accel()
-        if acc is not None and acc.block(True):
-            CAPTURE["acc"] = acc
-            import atexit
-            atexit.register(lambda: CAPTURE["acc"] and CAPTURE["acc"].block(False))
-    elif not on and acc is not None:
-        acc.block(False)
-        CAPTURE["acc"] = None
+    """(Hyprland keeps its own binds while a new shortcut is typed: keys it already uses don't reach Orb-it, and
+    the check before setting it says what has them.)"""
+    return
 
 
 def key_part(win, ev):
@@ -1541,7 +1532,7 @@ def capture_shortcut(win, which, title, kbd):
 
 
 def confirm_shortcut(win, which, title, kbd, text, old):
-    """The keys have settled: ask before using them, saying what else in KDE has them now."""
+    """The keys have settled: ask before using them, saying what else in Hyprland has them now."""
     ctx = kbd.get_style_context()
     done = {"applied": False}
 
@@ -1594,9 +1585,9 @@ def confirm_shortcut(win, which, title, kbd, text, old):
             P.in_background(lambda: put(which, text, override=bool(owners)), result)
         go.connect("clicked", lambda *_: apply())
         if owners:
-            box.pack_start(lead(f"is already the shortcut for {owners[0]}. Use it for {title} instead? "
-                                f"It comes off {owners[0].split(' (')[0]}."), False, False, 0)
-            title_text = "Replace a KDE shortcut?"
+            box.pack_start(lead(f"is already bound in your Hyprland config ({owners[0]}). Use it for {title} "
+                                f"too? Take the other bind out of your config, or both run."), False, False, 0)
+            title_text = "Already in use"
         else:
             box.pack_start(lead(f"becomes the shortcut for {title}."), False, False, 0)
             title_text = "Use this shortcut?"
@@ -1607,57 +1598,7 @@ def confirm_shortcut(win, which, title, kbd, text, old):
     P.in_background(lambda: chk(which, text), checked)
 
 
-def dock_shortcut_check(_which, text):
-    """Launchpad's shortcut (the split dock's own: it shows the dock and puts the keyboard on its icons), before
-    setting it: as O.shortcut_check does for an orb."""
-    try:
-        code = O.key_code(text)
-    except ValueError as e:
-        return str(e), []
-    if not code & (O.MODS["meta"] | O.MODS["ctrl"] | O.MODS["alt"]):
-        return f"{text} has no Meta, Ctrl or Alt: on its own it would stop that key working everywhere else", []
-    for k, other in [(o[0], o[1]) for o in O.ORBS] + [("close", O.CLOSE_ALL[1])]:
-        if O.key_code(O.shortcut_for(k)) == code:
-            return f"{text} is already the shortcut for {other}", []
-    import launchpad_core as LCK
-    d = LCK.dock_shortcut()
-    if d is None:
-        return "The split dock wasn't found (or Plasma didn't answer)", []
-    acc = O.accel()
-    if acc is None:
-        return None, []
-    mine = f"activate widget {d['id']}"
-    return None, [f"{action} ({comp})" for c, a, comp, action in acc.by_key(code) if a != mine]
-
-
-def dock_shortcut_set(_which, text, override=False):
-    """Give Launchpad (the split dock) this shortcut. (ok, what happened)."""
-    import launchpad_core as LCK
-    d = LCK.dock_shortcut()
-    if d is None:
-        return False, "The split dock wasn't found"
-    acc = O.accel()
-    code = O.key_code(text)
-    if acc is not None:
-        mine = f"activate widget {d['id']}"
-        owners = [o for o in acc.by_key(code) if o[1] != mine]
-        if owners and not override:
-            return False, f"{text} is already the shortcut for {owners[0][3]} ({owners[0][2]})"
-        for c, a, _comp, _action in owners:            # taken over: it comes off what had it
-            acc.set(c, [k for k in acc.keys(c, a) if k != code], a)
-    got = LCK.set_dock_shortcut(text)
-    if got is None:
-        return False, "Plasma didn't answer"
-    try:
-        same = bool(got) and O.key_code(got) == code
-    except ValueError:
-        same = False
-    if not same:
-        return False, f"Plasma didn't take {text}: something else in KDE already uses it"
-    return True, f"Launchpad: {text}"
-
-
-SHORTCUT_WAYS = {"dock": (dock_shortcut_check, dock_shortcut_set)}    # (check, set) for what isn't an orb
+SHORTCUT_WAYS = {}    # (check, set) for what isn't an orb
 
 
 def strip_card():
@@ -1721,7 +1662,7 @@ def trajectory_strip():
         box.add(w)
     for ch in box.get_children():
         ch.set_can_focus(False)
-    st = {"dock": None, "n": 0}                         # the dock found by Plasma (asked in the background)
+    st = {"dock": None, "n": 0}                         # the dock, where it is (asked in the background)
 
     def count():
         n, total = st["n"] + (1 if st["dock"] else 0), len(SPOT.PLACEABLE) + 1
@@ -1745,7 +1686,7 @@ def trajectory_strip():
         except Exception:
             return
         count()
-        P.in_background(SPOT.dock_panel, got_dock)      # (Plasma takes a moment)
+        P.in_background(SPOT.dock_panel, got_dock)      # (asking takes a moment)
         mode_l.set_text("Same on every screen" if data.get("mode") != "each" else "Each screen separately")
         screens_l.set_markup(strip_pair("Screens", str(max(1, len(scr)))))
         fav_l.set_markup(strip_pair("Layout", fav[:-len(" (Default)")] if fav and fav.endswith(" (Default)")
@@ -1755,43 +1696,30 @@ def trajectory_strip():
 
 
 def launchpad_strip(win):
-    """Launchpad's line: the dock running, whether it hides, where it is, and Launchpad's shortcut (it shows the
-    dock and puts the keyboard on its icons: click it to change it). (the card, show(): asks Plasma again, in the
-    background)."""
+    """Launchpad's line: the dock running, whether it hides, and where it is. (the card, show(): asks again, in
+    the background)."""
     import placement as SPOT
     import launchpad_core as LCK
     box = strip_card()
     r, d, run_l = strip_dot()
     hide_l, where_l = label(""), label("", markup=True)
-    sc, kbd = strip_shortcut(lambda k: capture_shortcut(win, "dock", "Launchpad", k))
-    for w in (r, hide_l, where_l, sc):
+    for w in (r, hide_l, where_l):
         box.add(w)
     for ch in box.get_children():
         ch.set_can_focus(False)
 
     def ask():
-        try:
-            import hyprland_page as HP
-            if HP.active():                          # Hyprland: nwg-dock-hyprland, where the map puts it
-                return HP.dock_state()
-        except ImportError:
-            pass
-        return LCK.dock_hiding(), SPOT.dock_panel(), LCK.dock_shortcut()
+        return LCK.dock_hiding(), SPOT.dock_panel()
 
     def got(res):
         if isinstance(res, Exception):
             return
-        h, panel, dsc = res
+        h, panel = res
         d.set_color(GREEN if h is not None else RED)
         run_l.set_text("Running" if h is not None else "Not running")
         hide_l.set_text("—" if h is None else "Always on screen" if h["always"] else "Hides until you point at it")
         spot = (panel or {}).get("spot")
         where_l.set_markup(strip_pair("Where", SPOT.DOCK_NAMES.get(spot, "—").capitalize() if spot else "—"))
-        if CAPTURE.get("kbd") is not kbd:              # (not while a new one is being held)
-            kbd.set_text((dsc or {}).get("shortcut") or ("None" if dsc else "—"))
-            kbd.get_parent().set_tooltip_text(
-                "Shows the dock and puts the keyboard on its icons. Click to change: hold the new keys for 3 "
-                "seconds, then confirm" if dsc else "No split dock found running")
 
     def show():
         P.in_background(ask, got)
@@ -1892,7 +1820,7 @@ def universe(win):
     # Style
     st = card("Style")
     try:
-        import system_colors as SC          # orbs/common: the orbs' colours from your KDE colour scheme
+        import system_colors as SC          # orbs/common: the orbs' colours from your appearance settings
     except Exception:
         SC = None
     mode = Gtk.ComboBoxText()
@@ -1907,9 +1835,9 @@ def universe(win):
         if busy[0] or not v or v == (THEME.read().get("mode") or "dark"):
             return
         if v == "system" and sync.get_active():
-            st._sync_off(wait=True)                  # following KDE's light or dark: no longer setting it
+            st._sync_off(wait=True)                  # following the system's light or dark: no longer setting it
         THEME.set("mode", v)
-        win.say({"light": "Light mode", "dark": "Dark mode", "system": "Light or dark, as KDE is"}[v]
+        win.say({"light": "Light mode", "dark": "Dark mode", "system": "Light or dark, as your system is"}[v]
                 + " · the orbs restart to show it")
     mode.connect("changed", mode_chosen)
     st.pack_start(mr, False, False, 0)
@@ -1918,7 +1846,7 @@ def universe(win):
     fr = row("Follow system theme", None, follow)
     st.pack_start(fr, False, False, 0)
     try:
-        import kde_push as KP               # orbs/common: this style, pushed to KDE as a colour scheme
+        import style_sync as KP             # orbs/common: this style, to your apps (their appearance settings)
     except Exception:
         KP = None
     try:
@@ -1935,7 +1863,8 @@ def universe(win):
         LC = None
     sync = Gtk.Switch()
     sync.set_active(bool(KP and KP.is_on()))
-    syr = row("Keep KDE in sync", "Your apps, panels, and title bars take this style", sync)
+    syr = row("Keep apps in sync", "Your apps take this style: light or dark and the accent, and the apps below "
+              "with colours of their own", sync)
     st.pack_start(syr, False, False, 0)
     if KP is None:
         sync.set_sensitive(False)
@@ -2125,7 +2054,7 @@ def universe(win):
         if existing:
             name.set_text(existing["name"])
         ed.pack_start(row("Name", None, name), False, False, 0)
-        ed.pack_start(label("Orb-it shows your colours as you pick them; the orbs (and KDE, if you keep it in "
+        ed.pack_start(label("Orb-it shows your colours as you pick them; the orbs (and your apps, if you keep them in "
                             "sync) take them when you save. Light mode is worked out from them.", "sub", wrap=True),
                       False, False, 0)
         grid = Gtk.Grid(column_spacing=14, row_spacing=8)
@@ -2300,7 +2229,7 @@ def universe(win):
                 d["workspace_colors"] = wsl
             else:
                 d.pop("workspace_colors", None)
-            THEME._write(d)                          # the orbs restart in it (and KDE takes it, if in sync)
+            THEME._write(d)                          # the orbs restart in it (and your apps take it, if in sync)
             close_editor(keep=True)
             fill_tiles()
             show_mine()
@@ -2321,7 +2250,7 @@ def universe(win):
 
     # ---- Follow system theme (orbs/common/system_colors.py)
     def show_follow():
-        if (SC.scheme() if SC else None) is None:        # no KDE colour scheme found (~/.config/kdeglobals)
+        if (SC.scheme() if SC else None) is None:        # the appearance settings can't be read (no gsettings)
             follow.set_sensitive(follow.get_active())
 
     def start_following():
@@ -2331,13 +2260,13 @@ def universe(win):
         d["follow_system"] = True
         if "style" in d:
             d["style_before_follow"] = d["style"]
-        d["style"] = ""                              # KDE's colours: none of the styles
+        d["style"] = ""                              # the system's colours: none of the styles
         d["colors"] = {**(d.get("colors") or {}), **SC.palette()}
         THEME._write(d)                              # the orbs restart in these colours; Orb-it restyles now
         busy[0] = True
         group.set_active(True)                       # none of the styles is chosen
         busy[0] = False
-        win.say("Following your KDE colours · the orbs restart to show them")
+        win.say("Following your system's colours · the orbs restart to show them")
 
     def stop_following(keep_colors=False):
         d = THEME.read()
@@ -2367,22 +2296,22 @@ def universe(win):
         if busy[0] or SC is None:
             return
         if w.get_active() and getattr(st, "_sync_off", None) and sync.get_active():
-            st._sync_off(wait=True)                  # KDE's colours to the orbs: no longer the other way
+            st._sync_off(wait=True)                  # the system's colours to the orbs: no longer the other way
         start_following() if w.get_active() else stop_following()
         show_follow()
     follow.connect("notify::active", toggled)
     show_follow()
     show_mine()
 
-    # while Orb-it is open, a change of KDE colours shows here at once (an orb restarts the others)
-    def kde_changed(_m, f, _o, _e):
-        if f is None or f.get_basename() != "kdeglobals":
+    # while Orb-it is open, a change of the system's colours shows here at once (an orb restarts the others)
+    def sys_changed(_m, f, _o, _e):
+        if f is None or f.get_basename() != "user":
             return
-        if getattr(st, "_kde_timer", 0):
-            GLib.source_remove(st._kde_timer)
+        if getattr(st, "_sys_timer", 0):
+            GLib.source_remove(st._sys_timer)
 
         def go():
-            st._kde_timer = 0
+            st._sys_timer = 0
             if SC and follow.get_active():
                 if SC.sync():
                     P.theme_changed()
@@ -2390,13 +2319,13 @@ def universe(win):
                 P.theme_changed()                    # light or dark, as the scheme now is
             show_follow()
             return False
-        st._kde_timer = GLib.timeout_add(1500, go)
+        st._sys_timer = GLib.timeout_add(1500, go)
     if SC is not None:
         try:
             from gi.repository import Gio
-            st._kde_mon = Gio.File.new_for_path(os.path.dirname(SC.KDEGLOBALS)).monitor_directory(
+            st._sys_mon = Gio.File.new_for_path(SC.WATCH_DIR).monitor_directory(
                 Gio.FileMonitorFlags.WATCH_MOVES, None)
-            st._kde_mon.connect("changed", kde_changed)
+            st._sys_mon.connect("changed", sys_changed)
         except GLib.Error:
             pass
     font = Gtk.ComboBoxText()
@@ -2412,8 +2341,8 @@ def universe(win):
     font.connect("changed", lambda w: THEME.set("font", w.get_active_text()))
     st.pack_start(row("Font", None, font), False, False, 0)
 
-    # ---- Keep KDE in sync (orbs/common/kde_push.py)
-    pushed = [None]                                  # what KDE has from us now (colours, light)
+    # ---- Keep apps in sync (orbs/common/style_sync.py)
+    pushed = [None]                                  # what the apps have from us now (colours, light)
 
     def in_background(fn, done):
         import threading
@@ -2422,7 +2351,7 @@ def universe(win):
             try:
                 res = fn()
             except Exception as e:                   # never a reason for Orb-it to fall over
-                res = (False, f"KDE sync: {e}")
+                res = (False, f"Keep apps in sync: {e}")
             GLib.idle_add(lambda: (done(res), False)[1])
         threading.Thread(target=run, daemon=True).start()
 
@@ -2441,7 +2370,7 @@ def universe(win):
         def both():
             ok, msg = KP.push(colors, light, title)
             if LC is not None:
-                LC.apply(colors)                     # against KDE's new window colour
+                LC.apply(colors)                     # Lines icons in the new colours
             if AT is not None:
                 res = AT.push(colors, light)
                 done = sum(1 for _n, good, _m in res if good)
@@ -2494,7 +2423,7 @@ def universe(win):
     P.THEME_LISTENERS.append(lambda: GLib.idle_add(push_soon))
 
     def sync_off(wait=False):
-        """wait: put KDE's colours back before returning (Follow system theme reads them next)."""
+        """wait: put the apps' settings back before returning (Follow system theme reads them next)."""
         busy[0] = True
         sync.set_active(False)
         busy[0] = False
@@ -2511,7 +2440,7 @@ def universe(win):
                 try:
                     win.say(off()[1])
                 except Exception as e:
-                    win.say(f"KDE sync: {e}")
+                    win.say(f"Keep apps in sync: {e}")
                 render_apps()
             else:
                 in_background(off, lambda r: (win.say(r[1]), render_apps()))
@@ -2525,7 +2454,7 @@ def universe(win):
         if follow.get_active():                      # the other way round: only one of the two
             stop_following(keep_colors=True)
             show_follow()
-        if (THEME.read().get("mode") or "dark") == "system":   # KDE can't set what it follows
+        if (THEME.read().get("mode") or "dark") == "system":   # (it can't set what it follows)
             TH = getattr(M, "TH", None)
             now = "light" if TH is not None and TH.LIGHT else "dark"
             busy[0] = True
@@ -2534,7 +2463,7 @@ def universe(win):
             THEME.set("mode", now)
         KP.turn_on()
         pushed[0] = None
-        win.say("Keeping KDE in sync with the orbs")
+        win.say("Keeping your apps in sync with the orbs")
         push_now()
     sync.connect("notify::active", sync_toggled)
     st._sync_off = sync_off
@@ -2553,8 +2482,8 @@ def universe(win):
 
     # Apps that follow the style (orbs/common/app_themes.py)
     ap = card("Apps that follow the style")
-    ap.pack_start(label("While Keep KDE in sync is on, these apps take the style too. KDE, GTK, and most other apps "
-                        "follow the KDE colours by themselves. Switching one off returns the app to its default "
+    ap.pack_start(label("While Keep apps in sync is on, these apps take the style too. GTK apps take light or dark "
+                        "and the accent from your appearance settings. Switching one off returns the app to its default "
                         "colour scheme.", "sub", wrap=True), False, False, 0)
     # (the Lines icons' colours are chosen on the Launchpad page now; they still follow every style change here)
 
@@ -2607,7 +2536,7 @@ def universe(win):
             elif on and syncing and rec.get("applied"):
                 sub_ += " · has the style"
             elif not syncing:
-                sub_ += " · waiting for Keep KDE in sync"
+                sub_ += " · waiting for Keep apps in sync"
             sw = Gtk.Switch()
             sw.set_active(on)
             sw.set_valign(Gtk.Align.CENTER)
@@ -4585,7 +4514,7 @@ def vm_card(win):
 
     def add_proxmox():
         if not V.keyring_ready():
-            win.confirm("Proxmox needs your keyring", "The API token's secret is kept in your keyring (KDE Wallet), "
+            win.confirm("Proxmox needs your keyring", "The API token's secret is kept in your keyring, "
                         "never in a file, through secret-tool. Install it first: sudo dnf install libsecret",
                         "OK", lambda: None)
             return
@@ -4684,7 +4613,7 @@ def vm_card(win):
             e.connect("activate", lambda *_: connect() if nxt.get_sensitive() else None)
         win.sheet("Add a Proxmox server",
                   "Make an API token in Proxmox (Datacenter, then Permissions, then API Tokens) with permission to "
-                  "see and power your VMs. Its secret goes to your keyring (KDE Wallet), never to a file.", box,
+                  "see and power your VMs. Its secret goes to your keyring, never to a file.", box,
                   [back_button(), nxt])
         ents["host"].grab_focus()
 
@@ -4710,7 +4639,7 @@ def vm_card(win):
                  None),
                 ("VMware", "From its library, or a .vmx file that isn't in it", add_vmware, "VMware"),
                 ("VirtualBox", "Registered machines, or a .vbox file that isn't registered yet", add_vbox, "VirtualBox"),
-                ("GNOME Boxes", "Its machines, from Fedora's Boxes or Flathub's", add_boxes, "GNOME Boxes"),
+                ("GNOME Boxes", "Its machines, from your distribution's Boxes or Flathub's", add_boxes, "GNOME Boxes"),
                 ("WinBoat", "Windows in a container", add_winboat, "WinBoat")):
             if kind in missing:
                 sub += " · not installed here, or no machines yet"
@@ -4757,7 +4686,7 @@ def vm_card(win):
 
     def add_boxes():
         machines_sheet("GNOME Boxes", "Boxes' machines are found where it keeps them: ~/.config/libvirt/qemu for "
-                       "Fedora's Boxes, ~/.var/app/org.gnome.Boxes for Flathub's.", ("session", "boxes"),
+                       "your distribution's Boxes, ~/.var/app/org.gnome.Boxes for Flathub's.", ("session", "boxes"),
                        "No GNOME Boxes machines were found. Make one in Boxes, then Find my VMs.")
 
     def pick_file(title, pattern, what):
@@ -5066,7 +4995,7 @@ def system(win):
     pa.pack_start(row("Refresh while closed", None, P.number(SYSTEM, "refresh_closed_s", 1, 30, unit="s")),
                   False, False, 0)
     import shutil
-    apps = [a for a in ("plasma-systemmonitor", "gnome-system-monitor", "missioncenter", "resources", "htop")
+    apps = [a for a in ("missioncenter", "resources", "gnome-system-monitor", "btop", "htop")
             if shutil.which(a)]
     cur = SYSTEM.get("monitor_app")
     if cur not in apps:
@@ -5083,41 +5012,6 @@ def system(win):
 
 
 # ------------------------------------------------------------------ Workspace
-VDM = ("org.kde.KWin", "/VirtualDesktopManager", "org.kde.KWin.VirtualDesktopManager")
-
-
-def vdm_desktops():
-    """KWin's virtual desktops in order: [(position, id, name)] (None if KWin can't be asked)."""
-    from gi.repository import Gio
-    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-    try:
-        v = bus.call_sync(VDM[0], VDM[1], "org.freedesktop.DBus.Properties", "Get",
-                          GLib.Variant("(ss)", (VDM[2], "desktops")), GLib.VariantType("(v)"),
-                          Gio.DBusCallFlags.NONE, 3000, None).unpack()[0]
-    except GLib.Error:
-        return None
-    return sorted((tuple(d) for d in v), key=lambda d: d[0])
-
-
-def set_desktop_count(n):
-    """Add desktops at the end, or remove the last ones, until there are n. True when KWin has n."""
-    from gi.repository import Gio
-    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-    desks = vdm_desktops()
-    if desks is None or n < 1:
-        return False
-    try:
-        for i in range(len(desks), n):
-            bus.call_sync(VDM[0], VDM[1], VDM[2], "createDesktop", GLib.Variant("(us)", (i, "")), None,
-                          Gio.DBusCallFlags.NONE, 3000, None)
-        for d in reversed(desks[n:]):
-            bus.call_sync(VDM[0], VDM[1], VDM[2], "removeDesktop", GLib.Variant("(s)", (d[1],)), None,
-                          Gio.DBusCallFlags.NONE, 3000, None)
-    except GLib.Error:
-        return False
-    return len(vdm_desktops() or []) == n
-
-
 def workspace(win):
     pg = page_box()
     pg.pack_start(orb_header(win, "workspace"), False, False, 0)
@@ -5133,106 +5027,34 @@ def workspace(win):
                   False, False, 0)
     left.pack_start(pv, False, False, 0)
     ws = card("Workspaces")
-    adj = Gtk.Adjustment(value=1, lower=1, upper=20, step_increment=1, page_increment=1)
-    count = Gtk.SpinButton(adjustment=adj, digits=0)
-    count.set_numeric(True)
-    count.set_width_chars(4)
-    count.get_style_context().add_class("num")
-    ws.pack_start(row("Number of workspaces", "Orb is hidden if only 1 workspace exists", count), False, False, 0)
-    busy = {"set": False, "timer": 0}
-
-    def read_count():
-        def got(r):
-            if isinstance(r, Exception) or r is None:
-                count.set_sensitive(False)
-                count.set_tooltip_text("Can't reach KWin's desktops")
-                return
-            busy["set"] = True
-            count.set_value(len(r))
-            busy["set"] = False
-            count.set_sensitive(True)
-            count.set_tooltip_text(None)
-        P.in_background(vdm_desktops, got)
-
-    def apply_count():
-        busy["timer"] = 0
-        want = int(count.get_value())
-        P.in_background(lambda: set_desktop_count(want),
-                        lambda r: (win.say(f"Workspaces: {want}" if not isinstance(r, Exception) and r
-                                           else "KWin didn't change the workspaces"), read_count()))
-        return False
-
-    def changed(*_):
-        if busy["set"]:
-            return
-        if busy["timer"]:
-            GLib.source_remove(busy["timer"])
-        busy["timer"] = GLib.timeout_add(700, apply_count)    # once the number stops changing
-    count.connect("value-changed", changed)
-    read_count()
-    helper_state = Gtk.Box(spacing=6)
-    hd = dot(GREEN, 7)
-    hl = label("…", "sub")
-    helper_state.pack_start(hd, False, False, 0)
-    helper_state.pack_start(hl, False, False, 0)
-    ws.pack_start(row("KWin helper script", None, helper_state), False, False, 0)
+    ws.pack_start(label("Hyprland makes workspaces as you use them: the orb shows each one in use, plus an empty "
+                        "one to start something new. Scroll on the orb to step through them.", "sub", wrap=True),
+                  False, False, 0)
+    now = label("…", "sub")
+    ws.pack_start(row("In use now", None, now), False, False, 0)
     bb = Gtk.Box(spacing=10)
     import orb_desktop as _OD
-    desk_cmd = _OD.settings_cmd("kcm_kwin_virtualdesktops")
-    if desk_cmd:                                       # (Hyprland: your config, where workspaces are set up)
-        bb.pack_start(button("Hyprland config" if _OD.is_hyprland() else "Desktop settings", lambda: P.in_background(
+    desk_cmd = _OD.settings_cmd("workspaces")
+    if desk_cmd:                                       # (your config, where workspaces are set up)
+        bb.pack_start(button("Hyprland config", lambda: P.in_background(
             lambda: subprocess.Popen(desk_cmd, start_new_session=True))), False, False, 0)
-    if _OD.is_hyprland():
-        ws.get_children()[-1].set_no_show_all(True)   # no KWin helper on Hyprland: the orb reads Hyprland itself
-        ws.get_children()[-1].hide()
-
-    def reload():
-        win.say("Reloading the helper (restarting the workspace orb)…")
-        P.in_background(lambda: P.run(["orbs", "restart", "workspace"]),
-                        lambda r: (win.say("Workspace orb restarted"), check()))
-    if not _OD.is_hyprland():
-        bb.pack_start(button("Reload helper", reload), False, False, 0)
-    else:                                              # Hyprland makes and removes workspaces as you use them
-        for r in ws.get_children():
-            if isinstance(r, Gtk.Box) and r.get_style_context().has_class("row") and any(
-                    isinstance(w, Gtk.Label) and w.get_text() == "Number of workspaces"
-                    for w in r.get_children()[0].get_children()):
-                r.set_no_show_all(True)
-                r.hide()
-        ws.pack_start(label("Hyprland makes workspaces as you use them: the orb shows each one in use, plus an "
-                            "empty one to start something new.", "sub", wrap=True), False, False, 0)
     ws.pack_start(bb, False, False, 0)
     right.pack_start(ws, False, False, 0)
 
     def check():
         def get():
-            from gi.repository import Gio
-            bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-            out = {}
-            try:
-                out["loaded"] = bus.call_sync("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "isScriptLoaded",
-                                              GLib.Variant("(s)", ("workspace-orb",)), GLib.VariantType("(b)"),
-                                              Gio.DBusCallFlags.NONE, 1500, None).unpack()[0]
-            except GLib.Error:
-                out["loaded"] = None
-            try:
-                v = bus.call_sync("org.kde.KWin", "/VirtualDesktopManager", "org.freedesktop.DBus.Properties", "Get",
-                                  GLib.Variant("(ss)", ("org.kde.KWin.VirtualDesktopManager", "count")),
-                                  GLib.VariantType("(v)"), Gio.DBusCallFlags.NONE, 1500, None).unpack()[0]
-                out["count"] = int(v)
-            except (GLib.Error, TypeError, ValueError):
-                out["count"] = None
-            return out
+            h = _OD.hypr()
+            if h is None:
+                return None
+            ids = sorted(w["id"] for w in h.workspaces() if isinstance(w.get("id"), int) and w["id"] > 0)
+            return ids, (h.active_workspace() or {}).get("id")
 
         def done(r):
-            if isinstance(r, Exception):
+            if isinstance(r, Exception) or r is None:
+                now.set_text("Hyprland didn't answer")
                 return
-            hd.set_color(GREEN if r["loaded"] else (AMBER if r["loaded"] is None else RED))
-            hl.set_text("Loaded" if r["loaded"] else ("Unknown (KWin didn't answer)" if r["loaded"] is None else "Not loaded"))
-            if r["count"] and not busy["timer"]:           # KWin's count (changed elsewhere too), not a change here
-                busy["set"] = True
-                count.set_value(r["count"])
-                busy["set"] = False
+            ids, cur = r
+            now.set_text((", ".join(str(i) for i in ids) or "—") + (f" · on {cur}" if cur else ""))
         P.in_background(get, done)
         return True
     check()
@@ -5242,10 +5064,8 @@ def workspace(win):
 
 # ------------------------------------------------------------------ Time (all still to build)
 CALENDAR_APPS = [  # the same list as the Time orb's cal_helper: key, name, commands, launcher id
-    ("merkuro", "Merkuro", ["merkuro-calendar", "merkuro"], "org.kde.merkuro.calendar"),
-    ("korganizer", "KOrganizer", ["korganizer"], "org.kde.korganizer"),
-    ("thunderbird", "Thunderbird", ["thunderbird"], "org.mozilla.Thunderbird"),
     ("gnome-calendar", "GNOME Calendar", ["gnome-calendar"], "org.gnome.Calendar"),
+    ("thunderbird", "Thunderbird", ["thunderbird"], "org.mozilla.Thunderbird"),
     ("evolution", "Evolution", ["evolution"], "org.gnome.Evolution"),
 ]
 GEOCODE = "https://geocoding-api.open-meteo.com/v1/search"
@@ -5498,7 +5318,7 @@ def time_(win):
     cur = TIME.get("calendar_app")
     if cur not in [k for k, _n in apps]:
         apps.insert(0, next(((k, n + (" (not found)" if k == cur else "")) for k, n, _c, _d in CALENDAR_APPS
-                             if k == cur), ("merkuro", "Merkuro")))
+                             if k == cur), ("gnome-calendar", "GNOME Calendar")))
     ca.pack_start(row("Calendar app", "Opens with a double-click on a day", choice_combo(TIME, "calendar_app", apps)),
                   False, False, 0)
     ca.pack_start(row("Today's events under the calendar", "As soon as it opens; off: click a day to see them",

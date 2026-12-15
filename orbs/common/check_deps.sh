@@ -4,15 +4,6 @@
 #   check_deps 'required|TEST|FEDORA-PACKAGE|what it is for' ...
 #     TEST: cmd:NAME, anycmd:"A B C" (any of them), py:CODE (python3 -c CODE works), path:FILE
 #     FEDORA-PACKAGE: a Fedora package name (other systems get it translated below), a file path, or "manual"
-#   orbit_kde   true when the KDE-only steps (Plasma shortcuts, KWin scripts) apply to this session
-#
-# Outside KDE (Hyprland, or no Plasma installed at all), anything only KDE uses is left out of the check.
-
-orbit_kde() {
-    [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && return 1
-    if [ -n "${XDG_CURRENT_DESKTOP:-}" ] && [[ "${XDG_CURRENT_DESKTOP}" != *KDE* ]]; then return 1; fi
-    command -v plasmashell >/dev/null 2>&1 || command -v kwriteconfig6 >/dev/null 2>&1
-}
 
 _dep_ok() {
     local test="$1" c
@@ -23,14 +14,6 @@ _dep_ok() {
         path:*)   [ -e "${test#path:}" ] ;;
         *)        return 1 ;;
     esac
-}
-
-# only KDE needs these: outside it they aren't asked for
-_dep_kde_only() {
-    case "$1" in
-        *kwriteconfig*|*kreadconfig*|*qdbus*|*kscreen-doctor*|*plasma-systemmonitor*|*mariadb*) return 0 ;;
-    esac
-    return 1
 }
 
 _pkg_tool() {
@@ -68,12 +51,9 @@ _aur() {
 check_deps() {
     local d level test pkg desc ok tool p a
     local -a miss_req=() miss_opt=() pkgs=() manual=() aur=()
-    local kde=1
-    orbit_kde || kde=0
     tool="$(_pkg_tool)"
     for d in "$@"; do
         IFS='|' read -r level test pkg desc <<<"$d"
-        [ "$kde" = 0 ] && _dep_kde_only "$test" && continue
         _dep_ok "$test" && continue
         if [ "$level" = required ]; then miss_req+=("$desc"); else miss_opt+=("$desc"); fi
         if [ "$pkg" = manual ]; then
@@ -153,7 +133,6 @@ check_deps() {
     for d in "$@"; do
         IFS='|' read -r level test pkg desc <<<"$d"
         [ "$level" = required ] || continue
-        [ "$kde" = 0 ] && _dep_kde_only "$test" && continue
         _dep_ok "$test" || still+=("$desc")
     done
     if [ ${#still[@]} -gt 0 ]; then

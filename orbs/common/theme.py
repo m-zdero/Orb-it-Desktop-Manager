@@ -45,9 +45,9 @@ WATCHDOG_S = 60     # an orb that doesn't respond for this long is restarted (or
 CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "orbs", "theme.json")
 
 
-MODE = "dark"       # "dark", "light" or "system" (light while KDE's colour scheme is light)
+MODE = "dark"       # "dark", "light" or "system" (light while your appearance settings prefer light)
 LOOK = "tint"       # light mode's cards: "tint" (a pale tint of the style's hue) or "white"
-LIGHT = False       # light mode is on right now (MODE, and for "system" KDE's scheme)
+LIGHT = False       # light mode is on right now (MODE, and for "system" your appearance settings)
 STYLE = ""          # the style picked in Orb-it (its name), if any
 LOADED = {}         # the colours from theme.json, before light mode changed them
 WORKSPACE = []      # one colour per workspace, from your theme (else they follow the colours: WORKSPACE_NAMES)

@@ -1,10 +1,10 @@
-"""Today's busy time from your Merkuro calendar. No GTK here, so it can be tested alone.
+"""Today's busy time from your calendar. No GTK here, so it can be tested alone.
 
-Reads the calendar the same way the time orb's agenda does (cal_helper.py): straight from
-Akonadi's database, which is where Merkuro keeps its events, plus any .ics files under
-~/.local/share/{korganizer,merkuro,calendars}. Only timed events count as busy: all-day
-entries, events marked Free (TRANSP:TRANSPARENT) and cancelled ones are left out.
-Repeating events need python3-dateutil; without it only their first occurrence is seen."""
+Reads the calendar the same way the time orb's agenda does (cal_helper.py): the .ics files under
+~/.local/share/calendars, ~/.calendars and Evolution's calendar folder (where vdirsyncer and most calendar tools
+keep them). Only timed events count as busy: all-day entries, events marked Free (TRANSP:TRANSPARENT) and
+cancelled ones are left out. Repeating events need python-dateutil; without it only their first occurrence is
+seen."""
 import datetime
 import glob
 import os
@@ -21,72 +21,12 @@ try:
 except Exception:
     ZoneInfo = None
 
-AKONADI_FILES = os.path.expanduser("~/.local/share/akonadi/file_db_data")
-ICS_DIRS = [os.path.expanduser(p) for p in ("~/.local/share/korganizer", "~/.local/share/merkuro",
-                                              "~/.local/share/calendars")]
-
-
-# ------------------------------------------------------------------ reading (as cal_helper.py)
-def _akonadi_external(name):
-    name = os.path.basename(name)
-    for p in [os.path.join(AKONADI_FILES, name)] + glob.glob(os.path.join(AKONADI_FILES, "*", name)):
-        if os.path.isfile(p):
-            try:
-                return open(p, encoding="utf-8", errors="ignore").read()
-            except OSError:
-                pass
-    return None
-
-
-def _read_akonadi():
-    sock = f"/run/user/{os.getuid()}/akonadi/mysql.socket"
-    cli = shutil.which("mariadb") or shutil.which("mysql")
-    if not (cli and os.path.exists(sock)):
-        return []
-    base = [cli, f"--socket={sock}", "-D", "akonadi", "-N", "-B", "-e"]
-    sql = ("SELECT HEX(p.data), p.storage FROM parttable p "
-           "JOIN pimitemtable i ON p.pimItemId = i.id "
-           "JOIN mimetypetable m ON i.mimeTypeId = m.id "
-           "WHERE m.name LIKE 'application/x-vnd.akonadi.calendar.%';")
-    blobs = []
-    try:
-        out = subprocess.check_output(base + [sql], text=True, stderr=subprocess.DEVNULL, timeout=5)
-        for line in out.splitlines():
-            cols = line.split("\t")
-            if not cols or cols[0] in ("", "NULL"):
-                continue
-            try:
-                data = bytes.fromhex(cols[0]).decode("utf-8", errors="ignore")
-            except ValueError:
-                continue
-            storage = cols[1].strip() if len(cols) > 1 else "0"
-            if storage == "0":
-                blobs.append(data)
-            else:                                    # 1 = external file, 2 = foreign path
-                ext = _akonadi_external(data.strip()) if storage == "1" else (
-                    open(data.strip(), encoding="utf-8", errors="ignore").read() if os.path.isfile(data.strip()) else None)
-                if ext:
-                    blobs.append(ext)
-        return blobs
-    except Exception:
-        pass
-    try:                                             # older schema
-        sql = "SELECT HEX(data) FROM parttable WHERE data LIKE '%BEGIN:VEVENT%';"
-        out = subprocess.check_output(base + [sql], text=True, stderr=subprocess.DEVNULL, timeout=5)
-        for line in out.splitlines():
-            line = line.strip()
-            if line and line != "NULL":
-                try:
-                    blobs.append(bytes.fromhex(line).decode("utf-8", errors="ignore"))
-                except ValueError:
-                    pass
-    except Exception:
-        pass
-    return blobs
+ICS_DIRS = [os.path.expanduser(p) for p in ("~/.local/share/calendars", "~/.calendars",
+                                               "~/.local/share/evolution/calendar")]
 
 
 def read_blobs():
-    blobs = _read_akonadi()
+    blobs = []
     for r in ICS_DIRS:
         if os.path.isdir(r):
             for dp, _, files in os.walk(r):

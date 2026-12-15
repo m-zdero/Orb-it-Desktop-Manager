@@ -37,14 +37,14 @@ STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".lo
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"), "orbit-update")
 PUBLISHED = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"), "orbit-publish", "public")
 DEFAULT_REPO = "https://github.com/m-zdero/Orb-it-Desktop-Manager.git"
-BRANCH = "main"
+BRANCH = "hyprland"            # the Hyprland edition's branch of the public repo
 DAY = 20 * 3600                 # "once a day", with room for a computer that's on at slightly different times
 ORB_DIRS = {"inbox-orb": "inbox", "system-orb": "system", "workspace-orb": "workspace", "time-orb": "time",
             "focus-orb": "focus"}
 PART_NOTES = {                  # parts whose new files take effect only after their own step
     "lines-icons": "Lines icons changed: bash /customizations/lines-icons/install.sh --no-apply applies them",
-    "fancytasksng-custom-backup": "Launchpad changed: Orb-it → Launchpad → Repair applies it",
-    "setup-fancy-split-dock.sh": "Launchpad changed: Orb-it → Launchpad → Repair applies it",
+    "hyprland": "the dock or Hyprland setup changed: orbs restart and python3 /customizations/hyprland/dock.py "
+                "restart apply it",
 }
 GIT_ENV = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never", GIT_ASKPASS="true", LC_ALL="C")
 

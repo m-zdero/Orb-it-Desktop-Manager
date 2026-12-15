@@ -17,12 +17,12 @@ temperature ring turns red at "Hot at".
 - **Meta+F9** (`toggle-system-orb.sh`): opens and closes it from the keyboard.
 
 ## Virtual machines
-The panel has a second column for your virtual machines (`vms.py`): WinBoat, virt-manager, GNOME Boxes (from Fedora or Flathub), VirtualBox, VMware and Proxmox servers.
+The panel has a second column for your virtual machines (`vms.py`): WinBoat, virt-manager, GNOME Boxes (from your distribution or Flathub), VirtualBox, VMware and Proxmox servers.
 - Each machine you've added is a row with its state. One is expanded: its CPU gauge, memory (and disk where known), and **Open**, **Pause**/**Resume**, **Start** and **Shut down** (click twice: it asks first). Click another row to expand that one instead.
 - WinBoat's numbers come from inside Windows (WinBoat's guest API), with what the container costs this PC. The others' come from the machine's process on this PC; Proxmox's from the server.
 - Machines it finds that you haven't added: the panel asks, with **Add in Orb-it** (Orb-it opens on its System page) and **Not these** (never asked about again). Asking can be turned off.
 - Orb-it's System page (Virtual machines) turns the column on and off, adds, removes, orders (drag by the handle) and un-ignores machines, and adds Proxmox servers.
-- Proxmox: an API token, whose secret goes to your keyring (KDE Wallet) through `secret-tool`, never to a file. The server's certificate is trusted by its fingerprint, once.
+- Proxmox: an API token, whose secret goes to your keyring (GNOME Keyring, KeePassXC: the Secret Service) through `secret-tool`, never to a file. The server's certificate is trusted by its fingerprint, once.
 - virt-manager's machines are listed read-only (never a password prompt); controlling them needs you in the `libvirt` group, as virt-manager does.
 - `orbs vms` lists what's installed, each machine, and what's in the panel. Choices are in `~/.config/system-orb/vms.json`, read as they change.
 

@@ -5,7 +5,6 @@ from gi.repository import Gtk
 
 import time
 
-QDBUS = shutil.which("qdbus-qt6") or shutil.which("qdbus6") or shutil.which("qdbus")
 DISPLAY_MODE_FILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "time-orb-display-mode")
 
 MENU_GUARD = {"count": 0, "until": 0.0, "win": None}
@@ -31,7 +30,7 @@ def _style_menu(menu):
     return register_menu(menu)
 
 
-def popup_volume_menu(event, toggle_mute_cb, refresh_cb, open_kcm_cb):
+def popup_volume_menu(event, toggle_mute_cb, refresh_cb, open_settings_cb):
     menu = _style_menu(Gtk.Menu())
     # List PipeWire/PulseAudio output sinks
     try:
@@ -63,13 +62,13 @@ def popup_volume_menu(event, toggle_mute_cb, refresh_cb, open_kcm_cb):
     menu.append(mute_mi)
 
     cfg_mi = Gtk.MenuItem(label="Configure Audio Devices...")
-    cfg_mi.connect("activate", lambda _: open_kcm_cb("kcm_pulseaudio"))
+    cfg_mi.connect("activate", lambda _: open_settings_cb("sound"))
     menu.append(cfg_mi)
 
     menu.show_all()
     menu.popup_at_pointer(event)
 
-def popup_brightness_menu(event, set_bri_cb, set_kbd_cb, refresh_cb, open_kcm_cb):
+def popup_brightness_menu(event, set_bri_cb, set_kbd_cb, refresh_cb, open_settings_cb):
     menu = _style_menu(Gtk.Menu())
     hdr = Gtk.MenuItem(label="Screen Brightness")
     hdr.set_sensitive(False)
@@ -90,13 +89,13 @@ def popup_brightness_menu(event, set_bri_cb, set_kbd_cb, refresh_cb, open_kcm_cb
 
     menu.append(Gtk.SeparatorMenuItem())
     cfg_mi = Gtk.MenuItem(label="Configure Power Saving...")
-    cfg_mi.connect("activate", lambda _: open_kcm_cb("kcm_powerdevilprofilesconfig"))
+    cfg_mi.connect("activate", lambda _: open_settings_cb("power"))
     menu.append(cfg_mi)
 
     menu.show_all()
     menu.popup_at_pointer(event)
 
-def popup_battery_menu(event, bat_info, open_kcm_cb):
+def popup_battery_menu(event, bat_info, open_settings_cb):
     menu = _style_menu(Gtk.Menu())
     if bat_info:
         stat = Gtk.MenuItem(label=f"Battery: {bat_info['cap']}% ({bat_info['status']})")
@@ -121,14 +120,20 @@ def popup_battery_menu(event, bat_info, open_kcm_cb):
         except Exception:
             pass
 
-    cfg_mi = Gtk.MenuItem(label="Configure Energy Saving...")
-    cfg_mi.connect("activate", lambda _: open_kcm_cb("kcm_powerdevilprofilesconfig"))
-    menu.append(cfg_mi)
+    try:
+        import orb_desktop
+        has_power = orb_desktop.settings_cmd("power") is not None
+    except Exception:
+        has_power = False
+    if has_power:                                     # (only when a power settings app is installed)
+        cfg_mi = Gtk.MenuItem(label="Configure Energy Saving...")
+        cfg_mi.connect("activate", lambda _: open_settings_cb("power"))
+        menu.append(cfg_mi)
 
     menu.show_all()
     menu.popup_at_pointer(event)
 
-def popup_display_menu(event, open_kcm_cb):
+def popup_display_menu(event, open_settings_cb):
     menu = _style_menu(Gtk.Menu())
     hdr = Gtk.MenuItem(label="Screen Layout")
     hdr.set_sensitive(False)
@@ -142,45 +147,49 @@ def popup_display_menu(event, open_kcm_cb):
     ]
     for mode, label in layouts:
         mi = Gtk.MenuItem(label=f"    {label}")
-        mi.connect("activate", lambda _, m=mode: apply_display_mode(m, open_kcm_cb))
+        mi.connect("activate", lambda _, m=mode: apply_display_mode(m, open_settings_cb))
         menu.append(mi)
 
     menu.append(Gtk.SeparatorMenuItem())
     cfg_mi = Gtk.MenuItem(label="Configure Display Settings...")
-    cfg_mi.connect("activate", lambda _: open_kcm_cb("kcm_kscreen"))
+    cfg_mi.connect("activate", lambda _: open_settings_cb("displays"))
     menu.append(cfg_mi)
 
     menu.show_all()
     menu.popup_at_pointer(event)
 
-def apply_display_mode(mode, open_kcm_cb):
-    """0 external only, 1 laptop only, 2 mirror, 3 extend right, 4 extend left.
+def apply_display_mode(mode, open_settings_cb):
+    """0 external only, 1 laptop only, 2 mirror, 3 extend right, 4 extend left (Hyprland, for this session).
     Used by both the quick button and the right-click menu."""
-    if not shutil.which("kscreen-doctor"):
-        open_kcm_cb("kcm_kscreen")
+    try:
+        import orb_desktop
+        h = orb_desktop.hypr()
+    except ImportError:
+        h = None
+    if h is None:
+        open_settings_cb("displays")
         return
     try:
-        data = json.loads(subprocess.check_output(["kscreen-doctor", "-j"], text=True, timeout=3))
-        outs = [o for o in data.get("outputs", []) if o.get("connected")]
+        outs = [m for m in h.all_monitors() if m.get("name")]
         if len(outs) < 2:
             return
-        internal = next((o for o in outs if "eDP" in o["name"] or "LVDS" in o["name"]), outs[0])
-        external = next((o for o in outs if o["name"] != internal["name"]), outs[1])
+        internal = next((m for m in outs if "eDP" in m["name"] or "LVDS" in m["name"]), outs[0])
+        external = next((m for m in outs if m["name"] != internal["name"]), outs[1])
         i_name, e_name = internal["name"], external["name"]
-        i_w = internal.get("size", {}).get("width", 1920)
-        e_w = external.get("size", {}).get("width", 1920)
         with open(DISPLAY_MODE_FILE, "w") as f:
             f.write(str(mode))
-        cmds = [
-            [f"output.{e_name}.enable", f"output.{e_name}.position.0,0", f"output.{i_name}.disable"],
-            [f"output.{i_name}.enable", f"output.{i_name}.position.0,0", f"output.{e_name}.disable"],
-            [f"output.{i_name}.enable", f"output.{e_name}.enable", f"output.{i_name}.position.0,0", f"output.{e_name}.position.0,0"],
-            [f"output.{i_name}.enable", f"output.{e_name}.enable", f"output.{i_name}.position.0,0", f"output.{e_name}.position.{i_w},0"],
-            [f"output.{i_name}.enable", f"output.{e_name}.enable", f"output.{e_name}.position.0,0", f"output.{i_name}.position.{e_w},0"],
-        ]
-        subprocess.Popen(["kscreen-doctor"] + cmds[mode], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        steps = [
+            [(e_name, dict(position="0x0")), (i_name, dict(disabled=True))],
+            [(i_name, dict(position="0x0")), (e_name, dict(disabled=True))],
+            [(i_name, dict(position="0x0")), (e_name, dict(position="auto", mirror=i_name))],
+            [(i_name, dict(position="0x0")), (e_name, dict(position="auto-right"))],
+            [(e_name, dict(position="0x0")), (i_name, dict(position="auto-right"))],
+        ][mode]
+        ok = all(h.monitor(name, **kw) for name, kw in steps)
+        if not ok:
+            open_settings_cb("displays")
     except Exception:
-        open_kcm_cb("kcm_kscreen")
+        open_settings_cb("displays")
 
 
 def _split_nmcli(line):
@@ -199,7 +208,7 @@ def _split_nmcli(line):
     return parts
 
 
-def popup_bluetooth_menu(event, toggle_bt_cb, refresh_cb, open_kcm_cb):
+def popup_bluetooth_menu(event, toggle_bt_cb, refresh_cb, open_settings_cb):
     menu = _style_menu(Gtk.Menu())
     try:
         powered = "Powered: yes" in subprocess.check_output(["bluetoothctl", "show"], text=True, timeout=3)
@@ -232,13 +241,13 @@ def popup_bluetooth_menu(event, toggle_bt_cb, refresh_cb, open_kcm_cb):
 
     menu.append(Gtk.SeparatorMenuItem())
     cfg_mi = Gtk.MenuItem(label="Configure Bluetooth...")
-    cfg_mi.connect("activate", lambda _: open_kcm_cb("kcm_bluetooth"))
+    cfg_mi.connect("activate", lambda _: open_settings_cb("bluetooth"))
     menu.append(cfg_mi)
 
     menu.show_all()
     menu.popup_at_pointer(event)
 
-def popup_wifi_menu(event, toggle_wifi_cb, refresh_cb, open_kcm_cb):
+def popup_wifi_menu(event, toggle_wifi_cb, refresh_cb, open_settings_cb):
     menu = _style_menu(Gtk.Menu())
     try:
         enabled = subprocess.check_output(["nmcli", "radio", "wifi"], text=True, timeout=3).strip() == "enabled"
@@ -272,7 +281,7 @@ def popup_wifi_menu(event, toggle_wifi_cb, refresh_cb, open_kcm_cb):
 
     menu.append(Gtk.SeparatorMenuItem())
     cfg_mi = Gtk.MenuItem(label="Configure Network Connections...")
-    cfg_mi.connect("activate", lambda _: open_kcm_cb("kcm_networkmanagement"))
+    cfg_mi.connect("activate", lambda _: open_settings_cb("network"))
     menu.append(cfg_mi)
 
     menu.show_all()

@@ -88,7 +88,7 @@ NOISY = ("letter-", "a-arrow", "arrow-", "arrows-", "chevron", "align-", "headin
          "circle-letter", "square-letter", "hat-")
 
 STOP = set("""the and for with app application applications tool tools manager desktop
-launcher launch program open file files linux kde gnome gtk plasma your you
+launcher launch program open file files linux gnome gtk your you
 free from into using use new based client utility utilities viewer editor qt qt6
 winboat windows exe stable flatpak web pwa simple""".split())
 
@@ -122,7 +122,7 @@ def theme_exists(name):
 
 
 def variant(name, light):
-    """The light or dark version of an icon theme, when it has one (breeze / breeze-dark, Papirus / Papirus-Dark):
+    """The light or dark version of an icon theme, when it has one (Adwaita / Adwaita-dark, Papirus / Papirus-Dark):
     light panels need its dark icons (the light theme), dark panels its light ones."""
     low = name.lower()
     if light:
@@ -166,7 +166,7 @@ STANDARD_ICONS = {
     "folder": "folder", "text-editor": "file-pen-line", "terminal": "square-terminal", "web-browser": "globe",
 }
 ICON_NOISE = {"symbolic", "app", "apps", "application", "applications", "desktop", "icon", "icons", "x", "org", "com",
-              "io", "net", "dev", "kde", "gnome", "linux", "the", "github", "gitlab", "flatpak", "launcher", "client"}
+              "io", "net", "dev", "gnome", "linux", "the", "github", "gitlab", "flatpak", "launcher", "client"}
 
 
 def icon_words(icon):
@@ -304,10 +304,10 @@ class Engine:
         cfg.read(os.path.join(CFGDIR, "config.ini"))
         self.color = cfg.get("style", "color", fallback="#e8e8ec")
         self.stroke = cfg.getfloat("style", "stroke", fallback=1.75)
-        self.inherits = cfg.get("theme", "inherits", fallback="breeze,hicolor")
+        self.inherits = cfg.get("theme", "inherits", fallback="Adwaita,hicolor")
         self.skip = [s.strip() for s in cfg.get("skip", "patterns",
                      fallback="taskbar-spacer-*").split(",") if s.strip()]
-        # colours from Orb-it (colors.json): "plain" (one colour, recoloured by Plasma where it can), "accent"
+        # colours from Orb-it (colors.json): "plain" (one colour, the text colour Orb-it picked), "accent"
         # (the style's accent) or "kind" (one colour per kind of app). No file: the colour above.
         self.mode, self.kinds, self.accent, self.light = "plain", {}, None, None
         try:
@@ -329,7 +329,7 @@ class Engine:
             self.inherits = ",".join(variant(t.strip(), self.light) for t in self.inherits.split(",") if t.strip())
 
     def colour(self, d):
-        """(colour, plain?) for an app's icon. Plain icons keep Plasma's ColorScheme-Text class."""
+        """(colour, plain?) for an app's icon. Plain icons keep the ColorScheme-Text class (a theme may recolour them)."""
         if self.mode == "accent" and self.accent:
             return self.accent, False
         if self.mode == "kind" and self.kinds:
@@ -449,107 +449,40 @@ def scan():
 
 
 LAUNCHER_ICON = "lines-app-launcher"
-LAUNCHER_TYPES = ("org.kde.plasma.kickoff", "org.kde.plasma.kicker", "org.kde.plasma.kickerdash",
-                  "org.kde.plasma.simplemenu", "org.kde.plasma.applicationlauncher")
-LAUNCHERS_JSON = os.path.join(SHARE, "launchers.json")    # each launcher's icon from before, to put back
-
-
-def _qdbus():
-    return next((shutil.which(q) for q in ("qdbus6", "qdbus-qt6", "qdbus") if shutil.which(q)), None)
-
-
-def _plasma(script):
-    """Run a Plasma desktop script; its printed output, or None (no Plasma, no qdbus)."""
-    q = _qdbus()
-    if not q:
-        return None
-    try:
-        r = subprocess.run([q, "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell.evaluateScript", script],
-                           capture_output=True, text=True, timeout=20)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return r.stdout if r.returncode == 0 else None
-
-
-def _launcher_script(set_to=None, back=None):
-    """List the app launchers in every panel and on the desktop (id, icon); set their icon, or put old ones back."""
-    types = ",".join(f'"{t}"' for t in LAUNCHER_TYPES)
-    back_js = json.dumps(back or {})
-    act = ""
-    if set_to:
-        act = f'if (ic != "{set_to}") {{ w.writeConfig("icon", "{set_to}"); w.reloadConfig(); }}'
-    elif back is not None:
-        act = ('if (B[String(w.id)] !== undefined && ic == "' + LAUNCHER_ICON + '") {'
-               ' w.writeConfig("icon", B[String(w.id)]); w.reloadConfig(); }')
-    return ("var T=[" + types + "]; var B=" + back_js + "; var out=[];"
-            "var cs=panels().concat(desktops());"
-            "for (var i=0;i<cs.length;i++){ var ws=cs[i].widgets();"
-            " for (var j=0;j<ws.length;j++){ var w=ws[j]; if (T.indexOf(w.type)<0) continue;"
-            "  w.currentConfigGroup=['General']; var ic=w.readConfig('icon','');"
-            "  out.push(w.id+'\\t'+ic); " + act + " } }"
-            "print(out.join('\\n'));")
+LAUNCHERS_JSON = os.path.join(SHARE, "launchers.json")    # (from an older Lines: nothing to put back here)
 
 
 def icon_theme():
-    """KDE's icon theme now, or None if it can't say."""
-    kr = shutil.which("kreadconfig6") or shutil.which("kreadconfig5")
-    if not kr:
+    """The icon theme apps use now (GTK's setting), or None if it can't say."""
+    if not shutil.which("gsettings"):
         return None
     try:
-        return subprocess.run([kr, "--file", "kdeglobals", "--group", "Icons", "--key", "Theme"],
-                              capture_output=True, text=True, timeout=5).stdout.strip() or "breeze"
+        r = subprocess.run(["gsettings", "get", "org.gnome.desktop.interface", "icon-theme"],
+                           capture_output=True, text=True, timeout=5)
     except (OSError, subprocess.SubprocessError):
         return None
+    return r.stdout.strip().strip("'") or None if r.returncode == 0 else None
 
 
 def lines_active():
-    """Lines is KDE's icon theme (or there's no telling: then as before, it is)."""
+    """Lines is the icon theme (or there's no telling: then as before, it is)."""
     t = icon_theme()
     return t is None or t == THEME_NAME
 
 
 def launchers(eng, dry, log):
-    """The app launcher buttons get a Lines icon (a grid of dots) that follows the colours, while Lines is the
-    icon theme. Their own icons are kept in launchers.json and put back by --restore."""
+    """An app-launcher icon in Lines (a ring with a 3x3 grid of dots, like the dock's round launcher), for app
+    grids and menus that ask for "lines-app-launcher", while Lines is the icon theme."""
     if icon_theme() != THEME_NAME:
         return
-    # a ring with a 3x3 grid of dots inside, like the dock's round launcher, in lines
     dots = "".join(f'<circle cx="{x}" cy="{y}" r="0.9"/>' for y in (8.6, 12, 15.4) for x in (8.6, 12, 15.4))
     eng.glyphs["lines-launcher"] = '<circle cx="12" cy="12" r="10"/>' + dots
     write_if_changed(os.path.join(APPS_OUT, LAUNCHER_ICON + ".svg"),
                      eng.svg("lines-launcher", "App launcher", {"Categories": ""}), dry, log, "icon")
-    if dry:
-        return
-    out = _plasma(_launcher_script())
-    if out is None:
-        return                                         # Plasma isn't running yet: next time
-    try:
-        saved = json.load(open(LAUNCHERS_JSON))
-    except (OSError, ValueError):
-        saved = {}
-    todo = False
-    for ln in out.strip().splitlines():
-        wid, _, ic = ln.partition("\t")
-        if ic != LAUNCHER_ICON:
-            saved.setdefault(wid, ic)                    # its own icon ("" = Plasma's default)
-            todo = True
-    if todo:
-        os.makedirs(SHARE, exist_ok=True)
-        with open(LAUNCHERS_JSON, "w") as f:
-            json.dump(saved, f, indent=1)
-        _plasma(_launcher_script(set_to=LAUNCHER_ICON))
-        log.append("launcher: the app launcher's icon is now Lines'")
 
 
 def launchers_back():
-    try:
-        saved = json.load(open(LAUNCHERS_JSON))
-    except (OSError, ValueError):
-        return 0
-    if _plasma(_launcher_script(back=saved)) is None:
-        return 0
-    os.remove(LAUNCHERS_JSON)
-    return len(saved)
+    return 0
 
 
 def recolour(text, colour, plain):
@@ -557,11 +490,11 @@ def recolour(text, colour, plain):
     if "<image" in text:
         return None
     m = re.search(r"\.ColorScheme-Text\s*\{\s*color\s*:\s*(#[0-9a-fA-F]{3,8})", text)
-    if m:                                              # Plasma's style block: change its colour
+    if m:                                              # the theme's colour block: change its colour
         text = text[:m.start(1)] + colour + text[m.end(1):]
         if plain:
             return text.replace('id="lines-fixed-colour"', 'id="current-color-scheme"')
-        return text.replace('id="current-color-scheme"', 'id="lines-fixed-colour"')   # Plasma won't recolour it
+        return text.replace('id="current-color-scheme"', 'id="lines-fixed-colour"')   # nothing recolours it
     # otherwise colours in attributes (stroke="#…", fill="#…", color="#…") or styles (stroke:#…; fill:#…; color:#…)
     body = re.sub(r"<!--.*?-->", "", text, flags=re.S)
     attr = r'((?:stroke|fill|color)\s*=\s*")(#[0-9a-fA-F]{3,8})(")'
@@ -638,7 +571,7 @@ def sync(args):
                      kind_of(d), orig))
         users.setdefault(icon_name, d)
         if icon_name in claimed:
-            pass  # shared icon name (e.g. kdeconnect); first app decides
+            pass  # shared icon name (several apps use one); first app decides
         else:
             claimed[icon_name] = did
             existing = None
@@ -711,19 +644,12 @@ def refresh():
         os.utime(os.path.join(THEME, "scalable", "apps"), None)
     except OSError:
         pass
-    cache = os.path.join(HOME, ".cache", "icon-cache.kcache")
-    if os.path.exists(cache):
-        try: os.remove(cache)
-        except OSError: pass
-    for cmd in (["kbuildsycoca6"], ["kbuildsycoca5"], ["update-desktop-database", USER_APPS]):
-        if shutil.which(cmd[0]):
-            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
-            if cmd[0].startswith("kbuildsycoca"):
-                break
-    # tell running KDE apps and Plasma that icons changed (what System Settings does after an icon change)
-    if shutil.which("dbus-send"):
-        subprocess.run(["dbus-send", "--session", "--type=signal", "/KIconLoader", "org.kde.KIconLoader.iconChanged",
-                        "int32:0"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+    if shutil.which("gtk-update-icon-cache"):
+        subprocess.run(["gtk-update-icon-cache", "-f", "-t", "-q", THEME], stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=120)
+    if shutil.which("update-desktop-database"):
+        subprocess.run(["update-desktop-database", USER_APPS], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       timeout=120)
 
 
 def put_back(dry, quiet=False):

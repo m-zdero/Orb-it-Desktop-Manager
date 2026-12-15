@@ -1,10 +1,7 @@
-"""Which desktop the orbs are running on, and Hyprland's side of things.
+"""Hyprland's side of things: its two sockets, one to ask and one that tells.
 
-  kind()                    "hyprland", "kde" or "other" (from the session's own variables)
-  is_hyprland(), is_kde()
-
-Hyprland (it has no D-Bus for its workspaces and windows: it has two sockets, one to ask and one that tells):
-  hypr()                    the Hypr below, or None when this isn't a Hyprland session
+  is_hyprland()             this is a Hyprland session (its own variables say so)
+  hypr()                    the Hypr below, or None when Hyprland can't be reached
   Hypr.ask(cmd)             a reply's text ("j/clients", "version" …); None if Hyprland can't be reached
   Hypr.json(cmd)            the same, read as JSON ("clients" → hyprctl -j clients)
   Hypr.dispatch(lua, old)   run a dispatcher: lua is the 0.55+ form ('hl.dsp.focus({ workspace = 3 })'),
@@ -15,6 +12,9 @@ Hyprland (it has no D-Bus for its workspaces and windows: it has two sockets, on
 Lua or hyprlang: Hyprland 0.55 moved its config to ~/.config/hypr/hyprland.lua (the old hyprland.conf still loads
 when there's no .lua, for a release or two). config_kind() says which this session reads.
 
+  terminal(argv), system_monitor(preferred), settings_cmd(page): the apps to open for those jobs, whichever are
+  installed.
+
 Nothing here changes anything unless asked (dispatch); asking never blocks for long (a short timeout).
 """
 
@@ -22,29 +22,9 @@ import json
 import os
 import socket
 
-_KIND = None
-
-
-def kind():
-    global _KIND
-    if _KIND is None:
-        cur = (os.environ.get("XDG_CURRENT_DESKTOP", "") + ":" + os.environ.get("XDG_SESSION_DESKTOP", "") + ":"
-               + os.environ.get("DESKTOP_SESSION", "")).lower()
-        if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") or "hyprland" in cur:
-            _KIND = "hyprland"
-        elif "kde" in cur or "plasma" in cur or os.environ.get("KDE_FULL_SESSION"):
-            _KIND = "kde"
-        else:
-            _KIND = "other"
-    return _KIND
-
-
 def is_hyprland():
-    return kind() == "hyprland"
-
-
-def is_kde():
-    return kind() == "kde"
+    cur = (os.environ.get("XDG_CURRENT_DESKTOP", "") + ":" + os.environ.get("XDG_SESSION_DESKTOP", "")).lower()
+    return bool(os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")) or "hyprland" in cur
 
 
 def config_dir():
@@ -152,6 +132,25 @@ class Hypr:
             self.dispatch(f'hl.dsp.workspace.toggle_special("{name}")', f"togglespecialworkspace {name}")
         return self.focus_window(hit["address"])
 
+    def monitor(self, output, mode="preferred", position="auto", disabled=False, mirror=None):
+        """Set one screen now (not saved in your config): on, where, mirrored, or off. True if Hyprland took it."""
+        if disabled:
+            lua = f'hl.monitor({{ output = "{output}", disabled = true }})'
+            old = f"monitor {output},disable"
+        else:
+            extra = f', mirror = "{mirror}"' if mirror else ""
+            lua = f'hl.monitor({{ output = "{output}", mode = "{mode}", position = "{position}", scale = "auto"{extra} }})'
+            old = f"monitor {output},{mode},{position},auto" + (f",mirror,{mirror}" if mirror else "")
+        for cmd in ("eval " + lua, "keyword " + old):
+            out = self.ask(cmd)
+            if out is not None and out.strip().lower().startswith("ok"):
+                return True
+        return False
+
+    def all_monitors(self):
+        """Every screen, the ones turned off too."""
+        return [m for m in (self.json("monitors all") or []) if isinstance(m, dict)] or self.monitors()
+
     # ---------------- reading
     def workspaces(self):
         return [w for w in (self.json("workspaces") or []) if isinstance(w, dict)]
@@ -229,7 +228,7 @@ def hypr():
 
 
 def key_to_hypr(text):
-    """'Meta+F8' (KDE's way of writing a shortcut) → 'SUPER + F8' (Hyprland's). '' stays ''."""
+    """'Meta+F8' (how Orb-it writes a shortcut) → 'SUPER + F8' (Hyprland's). '' stays ''."""
     if not text:
         return ""
     names = {"meta": "SUPER", "super": "SUPER", "ctrl": "CTRL", "control": "CTRL", "alt": "ALT", "shift": "SHIFT",
@@ -242,21 +241,20 @@ def key_to_hypr(text):
     return " + ".join(out)
 
 
-# ------------------------------------------------------------------ apps, wherever Plasma's aren't
+# ------------------------------------------------------------------ apps for jobs, whichever are installed
 def _which(name):
     import shutil
     return shutil.which(name)
 
 
-TERMINALS = (("konsole", ["-e"]), ("kitty", []), ("foot", []), ("alacritty", ["-e"]), ("ghostty", ["-e"]),
+TERMINALS = (("kitty", []), ("foot", []), ("alacritty", ["-e"]), ("ghostty", ["-e"]),
              ("wezterm", ["start", "--"]), ("gnome-terminal", ["--"]), ("xterm", ["-e"]))
 
 
 def terminal(argv=None):
-    """A command that opens a terminal (running argv, if given), or None. Konsole first under KDE; outside it
-    whichever of kitty, foot, Alacritty, Ghostty, WezTerm… is installed."""
-    order = TERMINALS if is_kde() else TERMINALS[1:] + TERMINALS[:1]
-    for name, run in order:
+    """A command that opens a terminal (running argv, if given), or None: kitty, foot, Alacritty, Ghostty, WezTerm…,
+    whichever is installed."""
+    for name, run in TERMINALS:
         if _which(name):
             return [name] + (run + list(argv) if argv else [])
     return None
@@ -271,7 +269,7 @@ def system_monitor(preferred=None):
                 return terminal(p)
         elif p and _which(p[0]):
             return p
-    for app in ("plasma-systemmonitor", "missioncenter", "resources", "gnome-system-monitor"):
+    for app in ("missioncenter", "resources", "gnome-system-monitor"):
         if _which(app):
             return [app]
     for tui in ("btop", "htop", "top"):
@@ -280,31 +278,26 @@ def system_monitor(preferred=None):
     return None
 
 
-# Plasma's settings pages, and what opens the same thing elsewhere (first one installed)
+# settings jobs, and the apps that do them (the first one installed)
 SETTINGS = {
-    "kcm_pulseaudio": ["pavucontrol", "pwvucontrol"],
-    "kcm_networkmanagement": ["nm-connection-editor", "nmtui"],
-    "kcm_bluetooth": ["blueman-manager", "overskride", "blueberry"],
-    "kcm_kscreen": ["nwg-displays", "wdisplays"],
-    "kcm_nightlight": ["hyprsunset"],
-    "kcm_powerdevilprofilesconfig": [],
-    "kcm_kwin_virtualdesktops": [],
+    "sound": ["pavucontrol", "pwvucontrol"],
+    "network": ["nm-connection-editor", "nmtui"],
+    "bluetooth": ["blueman-manager", "overskride", "blueberry"],
+    "displays": ["nwg-displays", "wdisplays"],
+    "night light": ["hyprsunset"],
+    "power": ["xfce4-power-manager-settings", "gnome-power-statistics"],
+    "workspaces": [],
 }
 TUI = {"nmtui"}
 
 
-def settings_cmd(kcm):
-    """A command for one of Plasma's settings pages (kcm_pulseaudio…): Plasma's own under KDE, else the app
-    that does the same job, if installed. None when there's nothing to open."""
-    if is_kde() or _which("kcmshell6") and not is_hyprland():
-        if _which("kcmshell6"):
-            return ["kcmshell6", kcm]
-        if _which("systemsettings"):
-            return ["systemsettings", kcm]
-    for app in SETTINGS.get(kcm, []):
+def settings_cmd(page):
+    """A command for a settings job ("sound", "network", "bluetooth", "displays", "workspaces"…): the app that does
+    it, if one is installed. None when there's nothing to open."""
+    for app in SETTINGS.get(page, []):
         if _which(app):
             return terminal([app]) if app in TUI else [app]
-    if kcm == "kcm_kwin_virtualdesktops" and is_hyprland():
+    if page == "workspaces":
         here = os.environ.get("CUSTOMIZATIONS") or "/customizations"
         return [os.path.join(here, "hyprland", "session.sh"), "config"]
     return None

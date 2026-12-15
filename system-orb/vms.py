@@ -4,7 +4,7 @@ stopping, pausing, and opening their window.
 Kinds (each only if it's installed):
   winboat   WinBoat's Windows container (Docker or Podman)
   libvirt   virt-manager's machines (qemu:///system), through virsh
-  session   your own QEMU machines (qemu:///session): GNOME Boxes installed from Fedora, or virt-manager's
+  session   your own QEMU machines (qemu:///session): GNOME Boxes installed from your distribution, or virt-manager's
             user session. Read from their definitions in ~/.config/libvirt/qemu, so nothing is started
             just to look
   boxes     GNOME Boxes from Flathub: its machines live inside its sandbox, read from
@@ -12,7 +12,7 @@ Kinds (each only if it's installed):
   vbox      VirtualBox, through VBoxManage
   vmware    VMware Workstation or Player: ~/.vmware/inventory.vmls, controlled with vmrun
   proxmox   Proxmox VE servers added in Orb-it, through their API with an API token. The token's secret is
-            kept in your keyring (KDE Wallet), never in a file
+            kept in your keyring (GNOME Keyring or KeePassXC: the Secret Service), never in a file
 
 What you've chosen lives in ~/.config/system-orb/vms.json (read live; changing it restarts nothing):
   {"show": true, "ask": true,
@@ -200,57 +200,13 @@ def machine(kind, mid, name, state, **more):
     return m
 
 
-# ------------------------------------------------------------------ raising a window (KWin)
-RAISE_JS = """
-const pids = %s;
-for (const w of workspace.windowList()) {
-    if (w.normalWindow && pids.indexOf(w.pid) >= 0) {
-        if (w.minimized) w.minimized = false;
-        if (w.desktops && w.desktops.length && w.desktops.indexOf(workspace.currentDesktop) < 0)
-            workspace.currentDesktop = w.desktops[0];
-        workspace.activeWindow = w;
-        break;
-    }
-}
-"""
-
-
+# ------------------------------------------------------------------ raising a window (Hyprland)
 def raise_pids(pids):
-    """Bring forward the first normal window owned by one of pids (a one-off KWin script; on Hyprland, its socket)."""
+    """Bring forward the first normal window owned by one of pids, through Hyprland's socket."""
     try:
         import orb_desktop as DT
-        if DT.is_hyprland() and DT.hypr() is not None:
-            return DT.hypr().raise_window(pids)
-    except ImportError:
-        pass
-    try:
-        import tempfile
-        from gi.repository import Gio, GLib
-        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-        fd, path = tempfile.mkstemp(prefix="system-orb-raise-", suffix=".js")
-        with os.fdopen(fd, "w") as f:
-            f.write(RAISE_JS % json.dumps([int(p) for p in pids]))
-        plugin = "system-orb-raise"
-        try:
-            bus.call_sync("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript",
-                          GLib.Variant("(s)", (plugin,)), None, Gio.DBusCallFlags.NONE, 1000, None)
-        except GLib.Error:
-            pass
-        sid = bus.call_sync("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "loadScript",
-                            GLib.Variant("(ss)", (path, plugin)), GLib.VariantType("(i)"),
-                            Gio.DBusCallFlags.NONE, 2000, None).unpack()[0]
-        for obj in (f"/Scripting/Script{sid}", f"/{sid}"):
-            try:
-                bus.call_sync("org.kde.KWin", obj, "org.kde.kwin.Script", "run", None, None,
-                              Gio.DBusCallFlags.NONE, 2000, None)
-                break
-            except GLib.Error:
-                continue
-        time.sleep(1.0)
-        bus.call_sync("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript",
-                      GLib.Variant("(s)", (plugin,)), None, Gio.DBusCallFlags.NONE, 1000, None)
-        os.remove(path)
-        return sid >= 0
+        h = DT.hypr()
+        return bool(h is not None and h.raise_window(pids))
     except Exception:
         return False
 
@@ -456,7 +412,7 @@ class Libvirt:
 
 
 class Session(Libvirt):
-    """Your own QEMU machines (qemu:///session): GNOME Boxes from Fedora, or virt-manager's user session.
+    """Your own QEMU machines (qemu:///session): GNOME Boxes from your distribution, or virt-manager's user session.
     Listed from their definitions; running ones from their QEMU process. virsh only to act."""
     kind = "session"
     uri = "qemu:///session"
@@ -671,7 +627,7 @@ SECRET_ATTRS = ("service", "orbs-proxmox", "server")
 
 
 def secret_store(server_id, secret, label="Orbs: Proxmox API token"):
-    """Into your keyring (KDE Wallet / Secret Service), handed over on stdin. Never written to a file."""
+    """Into your keyring (the Secret Service: GNOME Keyring, KeePassXC…), handed over on stdin. Never written to a file."""
     code, out, err = run(["secret-tool", "store", "--label", label, *SECRET_ATTRS, server_id], input=secret, timeout=30)
     return code == 0, (err or out).strip()
 

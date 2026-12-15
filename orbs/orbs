@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """orbs: look after the five desktop orbs from one place.
 
-  orbs status              is everything in order? (running, autostart, shortcut, hooks, backups, changes)
+  orbs status              is everything in order? (running, login, shortcut, hooks, backups, changes)
   orbs doctor [--dry-run]  fix what status finds that can be fixed safely, and say what was done
   orbs start|stop|restart [ORB...]    all orbs, or the ones named (inbox system workspace time focus)
   orbs toggle ORB          open/close one, like its shortcut
-  orbs shortcuts           each orb's shortcut in Plasma, and anything else with the same keys
+  orbs shortcuts           each orb's shortcut in Hyprland, and anything else with the same keys
   orbs vms                 virtual machine software found, each machine, and what's in the System orb's panel
   orbs shortcut ORB KEYS [--override]   give an orb (or "close": Close all orbs) a new shortcut,
                            e.g. orbs shortcut time Meta+T (--override: take it from what has it now)
@@ -23,8 +23,6 @@ import json, os, re, shutil, signal, subprocess, sys, time
 C = os.environ.get("CUSTOMIZATIONS") or "/customizations"
 HOME = os.path.expanduser("~")
 RUN = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/{os.getuid()}"
-APPS = os.path.join(HOME, ".local/share/applications")
-AUTO = os.path.join(HOME, ".config/autostart")
 BIN = os.path.join(HOME, ".local/bin")
 
 # key, label, folder, shortcut, autostart name (left to right on the F keys)
@@ -54,7 +52,7 @@ def paths(o):
     d = os.path.join(C, o[2])
     return {"dir": d, "py": os.path.join(d, f"{o[2]}.py"), "start": os.path.join(d, f"start-{o[2]}.sh"),
             "toggle": os.path.join(d, f"toggle-{o[2]}.sh"), "backup": os.path.join(d, f"backup-{o[2]}"),
-            "pid": os.path.join(RUN, f"{o[2]}.pid"), "auto": os.path.join(AUTO, f"{o[2]}.desktop")}
+            "pid": os.path.join(RUN, f"{o[2]}.pid")}
 
 
 # ------------------------------------------------------------------ processes
@@ -182,64 +180,41 @@ def stop(o):
     return len(pids)
 
 
-# ------------------------------------------------------------------ shortcuts (Plasma's kglobalaccel)
-MODS = {"meta": 0x10000000, "ctrl": 0x04000000, "alt": 0x08000000, "shift": 0x02000000}
-# Keys by name, as Qt (and so Plasma's shortcut service) numbers them; letters, digits and F1-F35 are worked out.
-NAMED_KEYS = {"del": 0x01000007, "delete": 0x01000007, "ins": 0x01000006, "insert": 0x01000006,
-              "pause": 0x01000008, "print": 0x01000009, "home": 0x01000010, "end": 0x01000011,
-              "left": 0x01000012, "up": 0x01000013, "right": 0x01000014, "down": 0x01000015,
-              "pgup": 0x01000016, "pgdown": 0x01000017, "space": 0x20, "return": 0x01000004, "tab": 0x01000001,
-              "backspace": 0x01000003}
-KEY_NAMES = {0x01000007: "Del", 0x01000006: "Ins", 0x01000008: "Pause", 0x01000009: "Print", 0x01000010: "Home",
-             0x01000011: "End", 0x01000012: "Left", 0x01000013: "Up", 0x01000014: "Right", 0x01000015: "Down",
-             0x01000016: "PgUp", 0x01000017: "PgDown", 0x20: "Space", 0x01000004: "Return", 0x01000001: "Tab",
-             0x01000003: "Backspace"}
+# ------------------------------------------------------------------ shortcuts (binds in Orb-it's Hyprland file)
+MODS = ("meta", "super", "ctrl", "control", "alt", "shift")
+NAMED_KEYS = {"del", "delete", "ins", "insert", "pause", "print", "home", "end", "left", "up", "right", "down",
+              "pgup", "pgdown", "space", "return", "tab", "backspace", "esc", "escape"}
 
 
-def key_code(text):
-    """"Meta+F11" -> Plasma's number for it. ValueError for something it isn't."""
-    c = 0
-    *mods, k = text.split("+")
+def check_keys(text):
+    """"Meta+F11" is a shortcut Orb-it can bind: True, or ValueError saying why not."""
+    *mods, k = (text or "").split("+")
     for m in mods:
-        if m.lower() not in MODS:
+        if m.strip().lower() not in MODS:
             raise ValueError(f"not a modifier: {m}")
-        c |= MODS[m.lower()]
-    if k.lower() in NAMED_KEYS:
-        return c | NAMED_KEYS[k.lower()]
-    if k.upper().startswith("F") and k[1:].isdigit() and 1 <= int(k[1:]) <= 35:
-        return c | (0x01000030 + int(k[1:]) - 1)
-    if len(k) == 1 and 32 < ord(k.upper()) < 127:
-        return c | ord(k.upper())
+    k = k.strip()
+    if k.lower() in NAMED_KEYS or (k.upper().startswith("F") and k[1:].isdigit() and 1 <= int(k[1:]) <= 35) or \
+            (len(k) == 1 and 32 < ord(k.upper()) < 127) or (not mods and k.lower() == "meta"):
+        return True
     raise ValueError(f"not a key Orb-it knows: {k}")
 
 
-def key_name(c):
-    mods = "".join(n for n, b in (("Meta+", 0x10000000), ("Ctrl+", 0x04000000), ("Alt+", 0x08000000),
-                                  ("Shift+", 0x02000000)) if c & b)
-    k = c & 0x01FFFFFF
-    if k in KEY_NAMES:
-        return mods + KEY_NAMES[k]
-    if 0x01000030 <= k <= 0x01000052:
-        return mods + f"F{k - 0x01000030 + 1}"
-    return mods + (chr(k) if 32 < k < 127 else hex(k))
+def _same(a, b):
+    norm = lambda t: "+".join(sorted(p.strip().lower().replace("super", "meta").replace("control", "ctrl")
+                                     for p in (t or "").split("+")))
+    return norm(a) == norm(b)
 
 
 SHORTCUTS = os.path.join(HOME, ".config", "orbs", "shortcuts.json")   # shortcuts changed in Orb-it, by orb
 
 
 def hypr():
-    """orbs/common/hypr_setup on Hyprland (shortcuts and login are Orb-it's own Hyprland file there), else None."""
+    """orbs/common/hypr_setup: shortcuts and login are Orb-it's own Hyprland file."""
     common = os.path.join(C, "orbs", "common")
     if common not in sys.path:
         sys.path.insert(0, common)
-    try:
-        import orb_desktop
-        if not orb_desktop.is_hyprland():
-            return None
-        import hypr_setup
-        return hypr_setup
-    except Exception:
-        return None
+    import hypr_setup
+    return hypr_setup
 
 
 def shortcut_for(key, default=None):
@@ -250,7 +225,7 @@ def shortcut_for(key, default=None):
     try:
         with open(SHORTCUTS) as f:
             v = json.load(f).get(key)
-        key_code(v)
+        check_keys(v)
         return v
     except (OSError, ValueError, AttributeError, TypeError):
         return default
@@ -271,243 +246,61 @@ def _save_shortcut(which, text):
     os.replace(tmp, SHORTCUTS)
 
 
-def _target(which):
-    if which == "close":
-        return os.path.join(C, CLOSE_ALL[2]), "orbs-close-all.desktop", "Close All Orbs", CLOSE_ALL[1]
-    o = orb(which)
-    return paths(o)["toggle"], f"{o[2]}-toggle.desktop", f"Toggle {o[4]}", o[1]
+def _problem(which, text):
+    try:
+        check_keys(text)
+    except ValueError as e:
+        return str(e)
+    if not any(m in text.lower() for m in ("meta", "super", "ctrl", "control", "alt")):
+        return f"{text} has no Meta, Ctrl or Alt: on its own it would stop that key working everywhere else"
+    for k, other in [(o[0], o[1]) for o in ORBS] + [("close", CLOSE_ALL[1])]:
+        if k != which and _same(shortcut_for(k), text):
+            return f"{text} is already the shortcut for {other}"
+    return None
 
 
 def shortcut_check(which, text):
-    """Before setting it: (what's wrong, or None; who in Plasma has it now, as "Action (Component)" names)."""
-    try:
-        code = key_code(text)
-    except ValueError as e:
-        return str(e), []
-    if not code & (MODS["meta"] | MODS["ctrl"] | MODS["alt"]):
-        return f"{text} has no Meta, Ctrl or Alt: on its own it would stop that key working everywhere else", []
-    for k, other in [(o[0], o[1]) for o in ORBS] + [("close", CLOSE_ALL[1])]:
-        if k != which and key_code(shortcut_for(k)) == code:
-            return f"{text} is already the shortcut for {other}", []
-    hs = hypr()
-    if hs is not None:
-        return None, hs.conflicts(text)
-    acc = accel()
-    if acc is None:
-        return None, []
-    own = {f for f, _ in launchers(_target(which)[0])}
-    return None, [f"{action} ({comp})" for c, _a, comp, action in acc.by_key(code) if c not in own]
+    """Before setting it: (what's wrong, or None; what else in Hyprland has it now)."""
+    problem = _problem(which, text)
+    if problem:
+        return problem, []
+    return None, hypr().conflicts(text)
 
 
 def shortcuts_report():
-    """Plasma's shortcuts back on (in case a pause from Orb-it was left), then each orb's shortcut: the one it
-    should have, what Plasma has on its launcher, and anything else in Plasma with the same keys."""
+    """Each orb's shortcut, and anything else in Hyprland on the same keys."""
     hs = hypr()
-    if hs is not None:
-        st = hs.status()
-        print(f"Hyprland ({st['kind']} config): Orb-it's file {st['file']} is "
-              + ("loaded by your config" if st["included"] else "not in your config yet (Orb-it → Hyprland → Add Orb-it)"))
-        for name, label, _s, _d in hs.BINDS:
-            keys = hs.keys_for(name)
-            clash = hs.conflicts(keys)
-            mark = OK("✓") if st["included"] and not clash else BAD("✗")
-            print(f" {mark} {label:<16} {keys or 'none':<10}" + (f" · also on {', '.join(clash)}" if clash else ""))
-        return 0
-    acc = accel()
-    if acc is None:
-        print("Can't reach Plasma's shortcut service")
-        return 1
-    print("Plasma's shortcuts: " + ("on" if acc.block(False) else "couldn't be switched back on"))
-    for which, label in [(o[0], o[1]) for o in ORBS] + [("close", CLOSE_ALL[1])]:
-        want = shortcut_for(which)
-        script = _target(which)[0]
-        ls = launchers(script)
-        has = {f: [key_name(c) for c in acc.keys(f)] for f, _ in ls}
-        others = [f"{action} ({comp})" for c, _a, comp, action in acc.by_key(key_code(want)) if c not in has]
-        on = ", ".join(f"{f}: {' '.join(k) or 'no key'}" for f, k in has.items()) or "no launcher"
-        mark = OK("✓") if any(want in k for k in has.values()) and not others else BAD("✗")
-        print(f" {mark} {label:<16} should be {want:<10} · Plasma has {on}"
-              + (f" · {want} also on {', '.join(others)}" if others else ""))
+    st = hs.status()
+    print(f"Hyprland ({st['kind']} config): Orb-it's file {st['file']} is "
+          + ("loaded by your config" if st["included"] else "not in your config yet (Orb-it → Hyprland → Add Orb-it)"))
+    for name, label, _s, _d in hs.BINDS:
+        keys = hs.keys_for(name)
+        clash = hs.conflicts(keys)
+        mark = OK("✓") if st["included"] and not clash else BAD("✗")
+        print(f" {mark} {label:<16} {keys or 'none':<10}" + (f" · also on {', '.join(clash)}" if clash else ""))
     return 0
 
 
 def set_shortcut(which, text, override=False):
-    """Give an orb ("time", ...) or Close all orbs ("close") a new shortcut, like "Meta+T": set in Plasma now
-    and saved, so orbs doctor keeps it. override: take it from whatever in Plasma has it now. (ok, what happened)."""
-    try:
-        code = key_code(text)
-    except ValueError as e:
-        return False, str(e)
-    if not code & (MODS["meta"] | MODS["ctrl"] | MODS["alt"]):
-        return False, f"{text} has no Meta, Ctrl or Alt: on its own it would stop that key working everywhere else"
-    if which == "close":
-        script, fid, name, label = os.path.join(C, CLOSE_ALL[2]), "orbs-close-all.desktop", "Close All Orbs", CLOSE_ALL[1]
-    else:
-        o = orb(which)
-        script, fid, name, label = paths(o)["toggle"], f"{o[2]}-toggle.desktop", f"Toggle {o[4]}", o[1]
-    for k, other in [(o[0], o[1]) for o in ORBS] + [("close", CLOSE_ALL[1])]:
-        if k != which and key_code(shortcut_for(k)) == code:
-            return False, f"{text} is already the shortcut for {other}"
+    """Give an orb ("time", ...) or Close all orbs ("close") a new shortcut, like "Meta+T": a bind in Orb-it's
+    Hyprland file, which Hyprland reads again at once. override: use it even if your own config binds those keys
+    too. (ok, what happened)."""
+    problem = _problem(which, text)
+    if problem:
+        return False, problem
+    label = CLOSE_ALL[1] if which == "close" else orb(which)[1]
     hs = hypr()
-    if hs is not None:                                  # Hyprland: Orb-it's own file of binds, re-read at once
-        clash = hs.conflicts(text)
-        if clash and not override:
-            return False, f"{text} is already the shortcut for {clash[0].split(' → ', 1)[-1]}"
-        _save_shortcut(which, text)
-        hs.write()
-        note = "" if hs.included() else " (add Orb-it to your Hyprland config on Orb-it's Hyprland page)"
-        if clash:
-            note += f"; your own bind on it stays in your config: take it out there"
-        return True, f"{label}: {text}{note}"
-    acc = accel()
-    if acc is None:
-        return False, "Can't reach Plasma's shortcut service right now"
-    ls = launchers(script)
-    if not ls:
-        add_launcher(fid, name, script, text, acc)
-        _save_shortcut(which, text)
-        return True, f"{label}: {text}" + ("" if acc.registered(fid) else " (works after your next login)")
-    target = next((f for f, _ in ls if acc.registered(f)), None)
-    if target is None:
-        if shutil.which("kwriteconfig6"):
-            subprocess.run(["kwriteconfig6", "--file", "kglobalshortcutsrc", "--group", "services", "--group", ls[0][0],
-                            "--key", "_launch", text], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        _save_shortcut(which, text)
-        return True, f"{label}: {text} (works after your next login)"
-    owners = [o for o in acc.by_key(code) if o[0] not in {f for f, _ in ls}]
-    if owners and not override:
-        c, a, comp, action = owners[0]
-        return False, f"{text} is already the shortcut for {action} ({comp})"
-    for c, a, _comp, _action in owners:                # taken over: it comes off what had it
-        acc.set(c, [k for k in acc.keys(c, a) if k != code], a)
-    before = acc.keys(target)
-    for f, _ in ls:
-        if f != target and acc.keys(f):
-            acc.set(f, [])
-    acc.set(target, [code])
-    if code not in acc.keys(target):
-        acc.set(target, before)
-        return False, f"Plasma didn't take {text}: something else in KDE already uses it"
+    clash = hs.conflicts(text)
+    if clash and not override:
+        return False, f"{text} is already the shortcut for {clash[0].split(' → ', 1)[-1]}"
     _save_shortcut(which, text)
-    return True, f"{label}: {text}"
+    hs.write()
+    note = "" if hs.included() else " (add Orb-it to your Hyprland config on Orb-it's Hyprland page)"
+    if clash:
+        note += "; your own bind on it stays in your config: take it out there"
+    return True, f"{label}: {text}{note}"
 
 
-class Accel:
-    SVC, PATH, IFACE = "org.kde.kglobalaccel", "/kglobalaccel", "org.kde.KGlobalAccel"
-
-    def __init__(self):
-        from gi.repository import Gio, GLib
-        import xml.etree.ElementTree as ET
-        self.Gio, self.GLib = Gio, GLib
-        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-        xml = self.bus.call_sync(self.SVC, self.PATH, "org.freedesktop.DBus.Introspectable", "Introspect", None,
-                                 GLib.VariantType("(s)"), Gio.DBusCallFlags.NONE, 3000, None).unpack()[0]
-        self.sigs = {m.get("name"): [a.get("type") for a in m.iter("arg") if a.get("direction", "in") == "in"]
-                     for m in ET.fromstring(xml).iter("method")}
-
-    def call(self, method, sig, args, reply=None):
-        r = self.bus.call_sync(self.SVC, self.PATH, self.IFACE, method, self.GLib.Variant(sig, args),
-                               self.GLib.VariantType(reply) if reply else None, self.Gio.DBusCallFlags.NONE, 3000, None)
-        return r.unpack() if r is not None else None
-
-    def registered(self, comp):
-        try:
-            self.call("getComponent", "(s)", (comp,))
-            return True
-        except self.GLib.Error:
-            return False
-
-    def keys(self, comp, action="_launch"):
-        a = [comp, action, "", ""]
-        try:
-            if "shortcutKeys" in self.sigs:
-                out = []
-                for k in self.call("shortcutKeys", "(as)", (a,))[0]:
-                    first = k[0] if isinstance(k, (tuple, list)) else k
-                    if isinstance(first, (tuple, list)):
-                        first = first[0] if first else 0
-                    if first:
-                        out.append(first)
-                return out
-            return [c for c in self.call("shortcut", "(as)", (a,))[0] if c]
-        except self.GLib.Error:
-            return []
-
-    def set(self, comp, codes, action="_launch"):
-        a = [comp, action, "", ""]
-        if self.sigs.get("setForeignShortcutKeys") == ["as", "a(ai)"]:
-            self.call("setForeignShortcutKeys", "(asa(ai))", (a, [([c, 0, 0, 0],) for c in codes]))
-        else:
-            self.call("setForeignShortcut", "(asai)", (a, codes))
-
-    def by_key(self, code):
-        """Who in Plasma has this key now: [(component id, action id, component name, action name)]."""
-        for meth in ("globalShortcutsByKey", "getGlobalShortcutsByKey"):
-            ins = self.sigs.get(meth)
-            if ins is None:
-                continue
-            vals = []
-            for j, t in enumerate(ins):                 # the signature differs between KDE versions
-                if t == "(ai)":
-                    vals.append(([code, 0, 0, 0],))
-                elif t == "ai":
-                    vals.append([code, 0, 0, 0])
-                elif t == "i":
-                    vals.append(code if j == 0 else 0)   # the key, then "an exact match"
-                else:
-                    vals = None
-                    break
-            if vals is None:
-                continue
-            try:
-                r = self.bus.call_sync(self.SVC, self.PATH, self.IFACE, meth,
-                                       self.GLib.Variant("(" + "".join(ins) + ")", tuple(vals)), None,
-                                       self.Gio.DBusCallFlags.NONE, 3000, None)
-            except self.GLib.Error:
-                continue
-            out = []
-            for info in (r.unpack()[0] if r is not None else []):
-                # KGlobalShortcutInfo as Plasma sends it: action id, its name, component id, its name, then the
-                # context (the group its shortcuts are kept in) and that context's name, then the keys
-                s = [x for x in info if isinstance(x, str)]
-                if len(s) >= 4:
-                    out.append((s[2], s[0], s[3] or s[2], s[1] or s[0]))
-            return out
-        return []
-
-    def block(self, on):
-        """Pause Plasma's global shortcuts (while a new one is being typed, as KDE's own settings do), or resume."""
-        try:
-            self.call("blockGlobalShortcuts", "(b)", (bool(on),))
-            return True
-        except self.GLib.Error:
-            return False
-
-
-def accel():
-    try:
-        return Accel()
-    except Exception:
-        return None
-
-
-def launchers(script_path):
-    """Launcher files in ~/.local/share/applications whose command is this script."""
-    out = []
-    if not os.path.isdir(APPS):
-        return out
-    for f in sorted(os.listdir(APPS)):
-        if f.endswith(".desktop"):
-            try:
-                m = re.search(r"(?m)^Exec=(\S+)", open(os.path.join(APPS, f), encoding="utf-8", errors="replace").read())
-            except OSError:
-                continue
-            if m and os.path.basename(m.group(1)) == os.path.basename(script_path):
-                out.append((f, m.group(1)))
-    return out
-
-
-# ------------------------------------------------------------------ checks
 class Report:
     def __init__(self):
         self.rows, self.fixes, self.problems = [], [], 0
@@ -520,7 +313,7 @@ class Report:
             self.fixes.append(fix)
 
 
-def check_orb(o, acc, rep):
+def check_orb(o, rep):
     p = paths(o)
     label = o[1]
     if not os.path.isdir(p["dir"]):
@@ -564,104 +357,13 @@ def check_orb(o, acc, rep):
             n = 1
         when = time.strftime("%a %-I:%M %p", time.localtime(os.path.getmtime(slow)))
         rep.add(None, f"{label}: stalled", f"{n}x (3 s or more), last {when}; where it was busy: {slow}")
-    hs = hypr()
-    if hs is not None:                                  # Hyprland: login and keys come from Orb-it's Hyprland file
-        if hs.included():
-            rep.add(True, f"{label}: starts at login and has its shortcut", f"{shortcut_for(o[0], o[3])} (Hyprland)")
-        else:
-            rep.add(False, f"{label}: starts at login", "Orb-it's Hyprland file isn't in your Hyprland config",
-                    fix=("add it (one line at the end of your config; a copy is kept first)",
-                         lambda: (hs.write(reload=False), hs.include())))
-        return
-    # autostart
-    try:
-        a = open(p["auto"], encoding="utf-8").read()
-        ex = re.search(r"(?m)^Exec=(.*)$", a)
-        if (ex and ex.group(1).strip() == p["start"]) and not re.search(r"(?m)^Hidden=true", a):
-            rep.add(True, f"{label}: starts at login")
-        else:
-            rep.add(False, f"{label}: starts at login", "autostart entry points elsewhere or is turned off",
-                    fix=(f"rewrite {os.path.basename(p['auto'])}", lambda: write_autostart(o)))
-    except OSError:
-        rep.add(False, f"{label}: starts at login", "no autostart entry",
-                fix=(f"add {os.path.basename(p['auto'])}", lambda: write_autostart(o)))
-    check_shortcut(label, p["toggle"], shortcut_for(o[0], o[3]), acc, rep, default_id=f"{o[2]}-toggle.desktop",
-                   name=f"Toggle {o[4]}")
-
-
-def check_shortcut(label, script, want, acc, rep, default_id, name):
-    if hypr() is not None:
-        return                                          # (Hyprland: checked with the orbs, above)
-    ls = launchers(script)
-    wrong = [(f, ex) for f, ex in ls if ex != script]
-    if wrong:
-        rep.add(False, f"{label}: shortcut launcher", ", ".join(f for f, _ in wrong) + " points at an old path",
-                fix=(f"point {', '.join(f for f, _ in wrong)} at {os.path.basename(script)} "
-                     "(the key follows at your next login)", lambda: [fix_exec(f, script) for f, _ in wrong]))
-    if not ls:
-        rep.add(False, f"{label}: shortcut", f"no launcher runs {os.path.basename(script)}",
-                fix=(f"add {default_id} with {want} (works after your next login)",
-                     lambda: add_launcher(default_id, name, script, want, acc)))
-        return
-    if acc is None:
-        rep.add(None, f"{label}: shortcut", "can't reach Plasma's shortcut service to check")
-        return
-    want_c = key_code(want)
-    have = {f: acc.keys(f) for f, _ in ls}
-    holders = [f for f, ks in have.items() if want_c in ks]
-    others = {f: [key_name(c) for c in ks if c != want_c] for f, ks in have.items()}
-    extra = {f: ks for f, ks in others.items() if ks}
-    if holders and not extra:
-        note = f"{want}" + (f"  {DIM('(' + str(len(ls) - 1) + ' spare launcher' + ('s' if len(ls) > 2 else '') + ' with no key)')}"
-                            if len(ls) > 1 else "")
-        rep.add(True, f"{label}: shortcut", note)
-        return
-    target = holders[0] if holders else next((f for f, _ in ls if acc.registered(f)), None)
-    what = (f"{want} isn't set" if not holders else "") + \
-        ("; also on " + ", ".join(f"{f} ({', '.join(k)})" for f, k in extra.items()) if extra else "")
-    if target is None:
-        rep.add(False, f"{label}: shortcut", f"{want} isn't set, and Plasma hasn't registered "
-                f"{', '.join(f for f, _ in ls)} yet (log out and back in, then run orbs doctor)")
-        return
-
-    def fix():
-        for f in have:
-            if f != target and have[f]:
-                acc.set(f, [])
-        acc.set(target, [want_c])
-    rep.add(False, f"{label}: shortcut", what.strip("; "), fix=(f"set {want} on {target}", fix))
-
-
-def write_autostart(o):
-    p = paths(o)
-    os.makedirs(AUTO, exist_ok=True)
-    open(p["auto"], "w").write(f"[Desktop Entry]\nType=Application\nName={o[4]}\nExec={p['start']}\n"
-                               "X-KDE-AutostartScript=true\n")
-
-
-def fix_exec(f, script):
-    path = os.path.join(APPS, f)
-    s = open(path, encoding="utf-8").read()
-    open(path, "w", encoding="utf-8").write(re.sub(r"(?m)^Exec=\S+", "Exec=" + script, s, count=1))
-    sycoca()
-
-
-def sycoca():
-    if shutil.which("kbuildsycoca6"):
-        subprocess.run(["kbuildsycoca6"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-
-def add_launcher(fid, name, script, key, acc):
-    os.makedirs(APPS, exist_ok=True)
-    open(os.path.join(APPS, fid), "w").write(
-        f"[Desktop Entry]\nType=Application\nName={name}\nExec={script}\nNoDisplay=true\nStartupNotify=false\n"
-        "X-KDE-GlobalAccel-CommandShortcut=true\n")
-    sycoca()
-    if shutil.which("kwriteconfig6"):
-        subprocess.run(["kwriteconfig6", "--file", "kglobalshortcutsrc", "--group", "services", "--group", fid,
-                    "--key", "_launch", key], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if acc is not None and acc.registered(fid):
-        acc.set(fid, [key_code(key)])
+    hs = hypr()                                         # login and keys come from Orb-it's Hyprland file
+    if hs.included():
+        rep.add(True, f"{label}: starts at login and has its shortcut", f"{shortcut_for(o[0], o[3])} (Hyprland)")
+    else:
+        rep.add(False, f"{label}: starts at login", "Orb-it's Hyprland file isn't in your Hyprland config",
+                fix=("add it (one line at the end of your config; a copy is kept first)",
+                     lambda: (hs.write(reload=False), hs.include())))
 
 
 def linked_agents():
@@ -1077,13 +779,10 @@ def check_common(rep):
 
 
 def status(fix=False, dry=False):
-    acc = accel()
     rep = Report()
     check_common(rep)
     for o in ORBS:
-        check_orb(o, acc, rep)
-    check_shortcut(CLOSE_ALL[1], os.path.join(C, CLOSE_ALL[2]), shortcut_for("close"), acc, rep,
-                   default_id="orbs-close-all.desktop", name="Close All Orbs")
+        check_orb(o, rep)
     check_inbox_links(rep)
     try:                                                 # Trajectory, Launchpad and Mission Control (Orb-it's)
         sys.path.insert(0, os.path.join(C, "orb-it"))

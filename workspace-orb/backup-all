@@ -25,7 +25,6 @@ PARTS=(
     "Focus orb|$C/focus-orb/backup-focus-orb|focus-orb-backup-"
     "Inbox orb|$C/inbox-orb/backup-inbox-orb|inbox-orb-backup-"
     "Orbs command|$C/orbs/backup-orbs|orbs-backup-"
-    "Split dock|$C/fancytasksng-custom-backup/backup-split-dock|split-dock-backup-"
 )
 
 STAGING="$(mktemp -d)"
@@ -66,7 +65,7 @@ and run its restore.sh, in this order:
   5. focus-orb-backup-*.tar.gz       -> restore.sh
   6. inbox-orb-backup-*.tar.gz       -> restore.sh
   7. orbs-backup-*.tar.gz            -> restore.sh
-  8. split-dock-backup-*.tar.gz      -> restore.sh   (add --layout for your panels and pinned apps)
+Then Orb-it → Hyprland → Add Orb-it (or: python3 /customizations/orbs/common/hypr_setup.py include).
 Lines icons: tar -xzf lines-icons-*.tar.gz -C /   then run /customizations/lines-icons/install.sh
 Each restore checks for missing packages and offers to install them.
 TXT

@@ -6,7 +6,7 @@ checks for it. No tick for `limit` seconds: the stack of every thread is appende
 ~/.local/state/orbs/<name>-frozen.log, then the orb restarts itself in place (same command, same
 pid, so its pid file and shortcut keep working). The log is what to look at to fix the cause;
 `orbs status` mentions it. Time asleep (suspend) doesn't count, nor the first WAKE_GRACE seconds after
-waking, while the screen and KWin come back and nothing can draw yet.
+waking, while the screen and Hyprland come back and nothing can draw yet.
 
 Shorter stalls don't restart anything, but are written down too, in <name>-slow.log: a start-up
 that takes more than 3 s, and any moment the orb stops responding for more than 3 s. That log

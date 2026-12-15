@@ -18,10 +18,10 @@ stop_pid() {
 for pid in $(pgrep -f "$ORB_RE"); do [ "$pid" != "$$" ] && stop_pid "$pid"; done
 
 # Wait for this session's display (same as the system orb: after logging out and back in,
-# autostart can run before KWin is up, with the previous session's display name).
+# startup can run before Hyprland is ready, with the previous session's display name).
 wait_for_display() {
     # The display this was started with wins if it's really there. Else the session's (after logging out and
-    # back in, autostart can run before KWin is up, with the previous session's display name), but only a
+    # back in, startup can run before Hyprland is ready, with the previous session's display name), but only a
     # display that exists: a stale or nested one (a test's wayland-2, say) would leave the app on X11.
     local rt="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" k v i s
     for i in $(seq 1 60); do

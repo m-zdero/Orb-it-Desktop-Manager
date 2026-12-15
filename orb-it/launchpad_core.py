@@ -1,4 +1,4 @@
-"""Launchpad's workings (no GTK): the Lines icons and the split dock (Fancy Tasks NG).
+"""Launchpad's workings (no GTK): the Lines icons and the dock's layout rules.
 
 Lines icons
   lines-icons-update (~/.local/bin) draws the icons; Orb-it changes what it reads:
@@ -6,13 +6,11 @@ Lines icons
   ~/.config/lines-icons/config.ini  [style] stroke, [skip] patterns (apps that keep their own icon)
   an icon drawn by hand: an SVG in the Lines theme without the lines-icons mark (the updater keeps it)
 
-Split dock
-  Its layout rules live in ~/.config/orbs/dock-rules.json (what Launchpad shows) and are handed to both halves
-  of the dock as their splitRules setting (tools.js reads them). Indicator settings are the docks' own.
-  Settings reach the running dock through plasmashell's scripting (no restart)."""
+The dock (hyprland/split_dock.py)
+  Its layout rules live in ~/.config/orbs/dock-rules.json (what Launchpad shows); the dock reads them as they
+  change. Whether it hides is ~/.config/orbs/dock.json's "autohide" (hyprland/dock.py restarts it)."""
 import configparser
 import fnmatch
-import glob
 import json
 import os
 import re
@@ -33,10 +31,8 @@ THEME_APPS = os.path.join(DATA, "icons", "Lines", "scalable", "apps")
 USER_APPS = os.path.join(DATA, "applications")
 MARK = "lines-icons:auto"
 
-DOCK = "io.github.daydve.fancytasksng"
-DOCK_DIR = os.path.join(DATA, "plasma", "plasmoids", DOCK)
+DOCK_SETTINGS = os.path.join(CONF, "orbs", "dock.json")
 RULES = os.path.join(CONF, "orbs", "dock-rules.json")
-BACKUPS = os.path.join(C, "backups")
 
 KINDS = [
     ("internet", "Internet"), ("office", "Office"), ("code", "Code"), ("graphics", "Graphics"),
@@ -138,7 +134,7 @@ def installed_apps():
 
 
 def app_key(did):
-    """An app as the dock knows it: org.kde.Kate.desktop -> org.kde.kate."""
+    """An app as the dock knows it: org.gnome.Nautilus.desktop -> org.gnome.nautilus."""
     s = did[:-8] if did.endswith(".desktop") else did
     return s.lower()
 
@@ -389,24 +385,17 @@ def give_back(did, icon):
 
 
 def refresh_icons():
-    """Tell KDE the icons changed (what lines-icons-update does after a change)."""
-    cache = os.path.join(HOME, ".cache", "icon-cache.kcache")
+    """Tell apps the icons changed (what lines-icons-update does after a change)."""
     try:
         os.utime(os.path.dirname(THEME_APPS), None)
         os.utime(THEME_APPS, None)
     except OSError:
         pass
-    if os.path.exists(cache):
-        try:
-            os.remove(cache)
-        except OSError:
-            pass
-    for cmd in (["kbuildsycoca6"], ["update-desktop-database", USER_APPS]):
-        if shutil.which(cmd[0]):
-            _run(cmd, timeout=120)
-    if shutil.which("dbus-send"):
-        _run(["dbus-send", "--session", "--type=signal", "/KIconLoader", "org.kde.KIconLoader.iconChanged",
-              "int32:0"], timeout=10)
+    theme_dir = os.path.dirname(os.path.dirname(THEME_APPS))
+    if shutil.which("gtk-update-icon-cache"):
+        _run(["gtk-update-icon-cache", "-f", "-t", theme_dir], timeout=60)
+    if shutil.which("update-desktop-database"):
+        _run(["update-desktop-database", USER_APPS], timeout=120)
 
 
 def redraw():
@@ -424,19 +413,44 @@ def set_watcher(on):
 
 
 def icon_theme():
-    for k in ("kreadconfig6", "kreadconfig5"):
-        if shutil.which(k):
-            ok, out = _run([k, "--file", "kdeglobals", "--group", "Icons", "--key", "Theme"], timeout=10)
-            return out.strip() or "breeze"
-    return ""
+    """The icon theme apps use (GTK's setting), or ""."""
+    if not shutil.which("gsettings"):
+        return ""
+    try:                                            # (stdout only: gsettings can warn on stderr)
+        r = subprocess.run(["gsettings", "get", "org.gnome.desktop.interface", "icon-theme"], capture_output=True,
+                           text=True, timeout=10, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    lines = r.stdout.strip().splitlines()
+    return lines[0].strip().strip("'") if r.returncode == 0 and lines else ""
 
 
 def set_icon_theme(name):
-    for p in ("/usr/libexec/plasma-changeicons", "/usr/lib64/libexec/plasma-changeicons",
-              "/usr/lib/libexec/plasma-changeicons", shutil.which("plasma-changeicons") or ""):
-        if p and os.access(p, os.X_OK):
-            return _run([p, name], timeout=30)
-    return _run(["kwriteconfig6", "--file", "kdeglobals", "--group", "Icons", "--key", "Theme", name], timeout=10)
+    """The icon theme for GTK apps (gsettings and settings.ini) and Qt apps that use qt6ct/qt5ct."""
+    ok, out = (_run(["gsettings", "set", "org.gnome.desktop.interface", "icon-theme", name], timeout=10)
+               if shutil.which("gsettings") else (False, "gsettings isn't installed"))
+    for g in ("gtk-3.0", "gtk-4.0"):
+        ini = os.path.join(CONF, g, "settings.ini")
+        try:
+            text = open(ini).read() if os.path.exists(ini) else ""
+        except OSError:
+            continue
+        if re.search(r"(?m)^gtk-icon-theme-name=", text):
+            text = re.sub(r"(?m)^gtk-icon-theme-name=.*$", "gtk-icon-theme-name=" + name, text)
+        elif re.search(r"(?m)^\[Settings\]", text):
+            text = re.sub(r"(?m)^\[Settings\]\s*$", "[Settings]\ngtk-icon-theme-name=" + name, text, count=1)
+        else:
+            text = text + ("" if text.endswith("\n") or not text else "\n") + "[Settings]\ngtk-icon-theme-name=" + name + "\n"
+        _write(ini, text)
+    for q in ("qt6ct", "qt5ct"):
+        conf = os.path.join(CONF, q, q + ".conf")
+        if os.path.exists(conf):
+            try:
+                text = open(conf).read()
+                _write(conf, re.sub(r"(?m)^icon_theme=.*$", "icon_theme=" + name, text))
+            except OSError:
+                pass
+    return ok, out
 
 
 def previous_theme():
@@ -447,171 +461,44 @@ def install_lines():
     return _run(["bash", os.path.join(C, "lines-icons", "install.sh")], timeout=900)
 
 
-# ================================================================== the split dock
-def _qdbus():
-    return next((shutil.which(q) for q in ("qdbus6", "qdbus-qt6", "qdbus") if shutil.which(q)), None)
-
-
-def plasma(script, timeout=20):
-    """Run a script inside plasmashell; what it printed, or None (Plasma or qdbus not there)."""
-    q = _qdbus()
-    if not q:
-        return None
+# ================================================================== the dock
+def _dock_json():
     try:
-        r = subprocess.run([q, "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell.evaluateScript", script],
-                           capture_output=True, text=True, timeout=timeout)
+        with open(DOCK_SETTINGS) as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def dock_running():
+    try:
+        out = subprocess.run(["pgrep", "-u", str(os.getuid()), "-f", "split_dock.py|nwg-dock-hyprland"],
+                             capture_output=True, text=True, timeout=5).stdout
     except (OSError, subprocess.SubprocessError):
-        return None
-    return r.stdout if r.returncode == 0 else None
-
-
-def _docks_js(body):
-    return ("var out=[]; var ps=panels(); for (var i=0;i<ps.length;i++){ var ws=ps[i].widgets();"
-            f" for (var j=0;j<ws.length;j++){{ var w=ws[j]; if (w.type!=='{DOCK}') continue;"
-            " w.currentConfigGroup=['General']; " + body + " } }")
-
-
-def dock_settings(keys):
-    """{key: value as text} from the first half of the dock, or None (no dock running)."""
-    js = _docks_js("var o={n: 1}; " + "".join(f"o[{json.dumps(k)}]=String(w.readConfig({json.dumps(k)}, ''));"
-                                               for k in keys) + " out.push(JSON.stringify(o));") + \
-        " print(out.length ? out[0] : 'none');"
-    got = plasma(js)
-    if not got or got.strip() == "none":
-        return None
-    try:
-        d = json.loads(got.strip().splitlines()[0])
-    except (ValueError, IndexError):
-        return None
-    d.pop("n", None)
-    return d
-
-
-def set_dock_settings(values):
-    """Each value to both halves of the dock, live. True if a dock took them."""
-    sets = "".join(f"w.writeConfig({json.dumps(k)}, {json.dumps(v)});" for k, v in values.items())
-    got = plasma(_docks_js(sets + " w.reloadConfig(); out.push(w.id);") + " print(out.length);")
-    try:
-        return bool(got) and int((got.strip().splitlines() or ["0"])[0]) > 0
-    except ValueError:
         return False
-
-
-# ------------------------------------------------------------------ hiding: always on screen, or its own auto-hide
-HIDING_NAMES = {"autohide": "hides until you point at its edge", "dodgewindows": "hides when a window covers it",
-                "windowsgobelow": "stays, and windows can cover it"}
-
-
-def _dock_panels_js(body):
-    return ("var out=[]; var ps=panels(); for (var i=0;i<ps.length;i++){ var p=ps[i]; var ws=p.widgets(); "
-            f"var has=false; for (var j=0;j<ws.length;j++) if (ws[j].type=='{DOCK}') has=true; "
-            "if (!has) continue; " + body + " }")
+    return bool(out.split())
 
 
 def dock_hiding():
-    """{"always": bool, "mode": the auto-hide it uses when not always on screen}, or None (no dock running).
-    While the dock peek holds it up (login, Meta+D) its own mode is the one the peek saved."""
-    js = _dock_panels_js(
-        'p.currentConfigGroup=["SplitDockPeek"]; var peek=String(p.readConfig("savedHiding","")); '
-        'p.currentConfigGroup=["OrbIt"]; var mine=String(p.readConfig("autoHiding","")); '
-        "out.push(JSON.stringify({hiding: String(p.hiding), peek: peek, mine: mine}));") + \
-        " print(out.length ? out[0] : 'none');"
-    got = plasma(js)
-    if not got or got.strip().startswith("none"):
+    """{"always": bool, "mode": "autohide"} while the dock runs, else None."""
+    if not dock_running():
         return None
-    try:
-        d = json.loads(got.strip().splitlines()[0])
-    except (ValueError, IndexError):
-        return None
-    real = d["peek"] if d.get("hiding") == "none" and d.get("peek") else d.get("hiding")
-    always = real == "none"
-    mode = (d.get("mine") if always else real) or "autohide"
-    return {"always": always, "mode": mode if mode in HIDING_NAMES else "autohide"}
+    return {"always": not _dock_json().get("autohide", False), "mode": "autohide"}
 
 
-LAUNCHERS = ("org.kde.plasma.kickoff", "org.kde.plasma.kicker", "org.kde.plasma.kickerdash")
-# the split dock's halves in the panel's order (AppletOrder): the first one carries Launchpad's shortcut, as
-# setup-fancy-split-dock.sh gives it (it shows the dock and puts the keyboard on its icons: main.qml's keyboard mode)
-_HALVES_JS = ("var ws = p.widgets('" + DOCK + "'); p.currentConfigGroup = ['General']; "
-              "var order = String(p.readConfig('AppletOrder', '')).split(';'); "
-              "ws.sort(function (a, b) { var ia = order.indexOf(String(a.id)), ib = order.indexOf(String(b.id)); "
-              "return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib); }); ")
-
-
-def dock_shortcut():
-    """{"id": the widget id of the dock's first half, "shortcut": "Meta+Space" or ""}: Launchpad's shortcut, which
-    shows the dock and puts the keyboard on its icons. None: no split dock, or Plasma can't be asked."""
-    got = plasma(_dock_panels_js(_HALVES_JS + "if (ws.length) out.push(JSON.stringify({id: ws[0].id, "
-                                 "shortcut: String(ws[0].globalShortcut || '')}));") +
-                 " print(out.length ? out[0] : 'none');")
-    if not got or got.strip().startswith("none"):
-        return None
-    try:
-        return json.loads(got.strip().splitlines()[0])
-    except (ValueError, IndexError):
-        return None
-
-
-def set_dock_shortcut(text):
-    """Launchpad's shortcut ("" for none): on the dock's first half, off the other. What Plasma has on it
-    afterwards, or None."""
-    if not re.fullmatch(r"[A-Za-z0-9+]*", text):
-        return None
-    got = plasma(_dock_panels_js(_HALVES_JS + "for (var j = 0; j < ws.length; j++) ws[j].globalShortcut = "
-                                 f"(j === 0) ? '{text}' : ''; if (ws.length) "
-                                 "out.push(String(ws[0].globalShortcut || ''));") +
-                 " print(out.length ? 'set:' + out[0] : 'none');")
-    if not got or not got.strip().startswith("set:"):
-        return None
-    return got.strip().splitlines()[0][4:]
-
-
-def dock_launcher():
-    """{"id", "shortcut"} for the app launcher in the middle of the dock, or None."""
-    types = json.dumps(list(LAUNCHERS))
-    got = plasma(_dock_panels_js(
-        f"var all = p.widgets(); for (var j=0;j<all.length;j++){{ var w=all[j]; if ({types}.indexOf(w.type)<0) "
-        "continue; out.push(JSON.stringify({id: w.id, shortcut: String(w.globalShortcut || '')})); }") +
-        " print(out.length ? out[0] : 'none');")
-    if not got or got.strip().startswith("none"):
-        return None
-    try:
-        return json.loads(got.strip().splitlines()[0])
-    except (ValueError, IndexError):
-        return None
+def reload_dock():
+    """Restart the dock (it draws every icon afresh)."""
+    return _run(["python3", os.path.join(C, "hyprland", "dock.py"), "restart"], timeout=30)
 
 
 def set_dock_always(on):
-    """Always on screen (on), or back to the auto-hide it had (kept in the panel's settings). True if it took."""
-    if on:
-        body = ('p.currentConfigGroup=["SplitDockPeek"]; var peek=String(p.readConfig("savedHiding","")); '
-                'var real = (String(p.hiding)=="none" && peek) ? peek : String(p.hiding); '
-                'p.writeConfig("savedHiding", ""); '           # (a peek holding it now won't hide it again after)
-                'p.currentConfigGroup=["OrbIt"]; if (real!="none") p.writeConfig("autoHiding", real); '
-                'p.hiding="none"; out.push(p.id);')
-    else:
-        body = ('p.currentConfigGroup=["OrbIt"]; var m=String(p.readConfig("autoHiding","")) || "autohide"; '
-                'p.hiding=m; out.push(p.id);')
-    got = plasma(_dock_panels_js(body) + " print(out.length);")
-    try:
-        return bool(got) and int(got.strip().splitlines()[0]) > 0
-    except (ValueError, IndexError):
-        return False
-
-
-def dock_version():
-    """(version, has layout rules): the Fancy Tasks NG Plasma uses, and whether it has the split dock's rules."""
-    try:
-        with open(os.path.join(DOCK_DIR, "metadata.json")) as f:
-            v = json.load(f)["KPlugin"]["Version"]
-    except (OSError, ValueError, KeyError):
-        v = None
-    try:
-        with open(os.path.join(DOCK_DIR, "contents", "config", "main.xml"), encoding="utf-8") as f:
-            rules = "splitRules" in f.read()
-    except OSError:
-        rules = False
-    return v, rules
+    """The dock always on screen (or hiding until the pointer reaches it); it restarts. True if it's running."""
+    d = _dock_json()
+    d["autohide"] = not on
+    _write(DOCK_SETTINGS, json.dumps(d, indent=1) + "\n")
+    _run(["python3", os.path.join(C, "hyprland", "dock.py"), "restart"], timeout=30)
+    return dock_running()
 
 
 DEFAULT_RULES = {"sides": {}, "place": "shorter", "kind_sides": {}, "balance": True, "order": "edge"}
@@ -640,49 +527,3 @@ def save_rules(r):
     _write(RULES, json.dumps(r, indent=1) + "\n")
 
 
-def rules_for_dock(r, apps=None):
-    """What the dock reads (splitRules): the apps' sides by their dock key; with "by kind", every installed
-    app's side from its kind."""
-    out = {"sides": {app_key(k): v for k, v in r["sides"].items()}, "place": r["place"],
-           "balance": r["balance"], "order": r["order"]}
-    if r["place"] == "kind":
-        apps = apps if apps is not None else installed_apps()
-        ks = r.get("kind_sides") or {}
-        out["kinds"] = {a["key"]: ks[a["kind"]] for a in apps if ks.get(a["kind"]) in ("L", "R")}
-    return out
-
-
-def push_rules(r=None, apps=None):
-    """The rules to both halves of the running dock."""
-    r = r or rules()
-    return set_dock_settings({"splitRules": json.dumps(rules_for_dock(r, apps), separators=(",", ":"))})
-
-
-def reload_dock():
-    return _run(["bash", os.path.join(C, "fancytasksng-custom-backup", "reload-split-dock")], timeout=120)
-
-
-def repair_dock():
-    return _run(["bash", os.path.join(C, "setup-fancy-split-dock.sh")], timeout=600)
-
-
-def backup_dock():
-    return _run(["bash", os.path.join(C, "fancytasksng-custom-backup", "backup-split-dock")], timeout=300)
-
-
-def dock_backups():
-    """[(path, when)] newest first."""
-    out = []
-    for p in sorted(glob.glob(os.path.join(BACKUPS, "split-dock-backup-*.tar.gz")), reverse=True):
-        m = re.search(r"(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})", os.path.basename(p))
-        out.append((p, f"{m.group(1)} {m.group(2)}:{m.group(3)}" if m else os.path.basename(p)))
-    return out
-
-
-def restore_dock(path, layout=False):
-    import tempfile
-    d = tempfile.mkdtemp(prefix="split-dock-restore-")
-    ok, out = _run(["tar", "-xzf", path, "-C", d], timeout=120)
-    if not ok:
-        return ok, out
-    return _run(["bash", os.path.join(d, "restore.sh")] + (["--layout"] if layout else []), timeout=900)

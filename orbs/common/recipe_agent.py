@@ -36,7 +36,7 @@ EXAMPLES = ("ghostty", "kitty", "vscode", "zen", "obsidian", "bat", "btop", "cla
 # files a recipe written by an agent may not touch: they start programs, hold keys, or are Orb-it's own
 DENY = (".ssh", ".gnupg", ".pki", ".bashrc", ".bash_profile", ".bash_login", ".profile", ".zshrc", ".zprofile",
         ".zshenv", ".xprofile", ".xinitrc", ".xsession", ".pam_environment", ".netrc", ".gitconfig", ".git-credentials",
-        ".config/fish", ".config/autostart", ".config/systemd", ".config/environment.d", ".config/plasma-workspace",
+        ".config/fish", ".config/autostart", ".config/systemd", ".config/environment.d", ".config/hypr",
         ".config/git", ".config/gh", ".config/orbs", ".config/mimeapps.list", ".local/bin",
         ".local/share/applications", ".local/share/keyrings", ".local/share/kwalletd", ".local/share/systemd",
         ".local/share/dbus-1", ".local/state/orbs", ".mozilla/firefox/profiles.ini", ".claude", ".codex", ".gemini",
@@ -139,10 +139,10 @@ def unstyled_apps():
 
 
 def suggest_id(app):
-    """kate for org.kde.kate; otherwise from the app's name (imagemagick for "ImageMagick (color depth=q16)")."""
+    """nautilus for org.gnome.Nautilus; otherwise from the app's name (imagemagick for "ImageMagick (color depth=q16)")."""
     parts = app["id"].split(".")
     base = ""
-    if len(parts) >= 3:                                    # reverse-DNS: org.kde.kate, com.mitchellh.ghostty
+    if len(parts) >= 3:                                    # reverse-DNS: org.gnome.Nautilus, com.mitchellh.ghostty
         base = parts[-1]
         if base.lower() in ("desktop", "app", "client", "ide", "editor", "browser"):
             base = parts[-2]

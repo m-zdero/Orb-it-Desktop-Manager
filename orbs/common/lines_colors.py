@@ -4,14 +4,13 @@ Three looks, kept in ~/.config/lines-icons/colors.json ("mode"):
   kind    one colour per kind of app: files amber, internet blue, system green, graphics pink, office
           orange, code purple, games red, media cyan; anything else the style's accent
   accent  every icon in the style's accent
-  plain   the text colour (Plasma may recolour these to its own text colour)
+  plain   the text colour
 
-The colours are worked out against the KDE window colour the icons sit on (panels, menus), so they read
-whether KDE has the orbs' colours or its own, light or dark. lines-icons-update draws the icons in them
-and tells Plasma to reload icons. Orb-it calls apply() on every style change; the orb that watches KDE's
-colours calls it when the KDE scheme changes; Lines' own watcher keeps using colors.json for new apps."""
+The colours are worked out against what the icons sit on (the dock, menus, app windows): dark, or light while
+your appearance settings prefer light, so they read either way. lines-icons-update draws the icons in them.
+Orb-it calls apply() on every style change; the orb that follows your system's colours calls it when they
+change; Lines' own watcher keeps using colors.json for new apps."""
 import colorsys
-import configparser
 import json
 import os
 import shutil
@@ -21,7 +20,6 @@ HOME = os.path.expanduser("~")
 CONFIG_HOME = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
 DATA_HOME = os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share")
 COLORS_JSON = os.path.join(CONFIG_HOME, "lines-icons", "colors.json")
-KDEGLOBALS = os.path.join(CONFIG_HOME, "kdeglobals")
 MODES = (("kind", "One colour per kind of app"), ("accent", "The style's accent"), ("plain", "Plain (text colour)"))
 KIND_HUES = {"files": "amber", "internet": "blue", "system": "green", "graphics": "pink", "office": "orange",
              "code": "purple", "games": "red", "media": "teal"}
@@ -79,29 +77,21 @@ def mode():
     return m if m in dict(MODES) else "kind"
 
 
-def _kde_window():
-    """(background, text) of KDE's windows and panels now."""
-    cp = configparser.ConfigParser(interpolation=None, strict=False)
-    cp.optionxform = str
+def _window():
+    """(background, text) of the windows and menus the icons sit on now: light while your appearance settings
+    prefer light, else dark."""
     try:
-        cp.read(KDEGLOBALS, encoding="utf-8")
-    except configparser.Error:
-        pass
-
-    def get(key, default):
-        v = cp.get("Colors:Window", key, fallback="")
-        try:
-            r, g, b = (int(x) for x in v.split(",")[:3])
-            return "#%02x%02x%02x" % (r, g, b)
-        except ValueError:
-            return default
-    return get("BackgroundNormal", "#202326"), get("ForegroundNormal", "#fcfcfc")
+        import system_colors as SC
+        light = (SC.read_settings() or {}).get("scheme") == "prefer-light"
+    except Exception:
+        light = False
+    return ("#f6f5f4", "#2e3436") if light else ("#202326", "#fcfcfc")
 
 
 def compute(colors, which=None):
     """colors.json's contents for the orbs' colours (theme.COLORS) and a mode."""
     which = which or mode()
-    bg, fg = _kde_window()
+    bg, fg = _window()
     light = _lum(bg) > 0.3
     try:
         import theme as TH

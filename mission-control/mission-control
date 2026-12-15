@@ -2,7 +2,7 @@
 """Mission Control: one box that does the thing.
 
 It tries these in order (the order, and which are on, can be changed in Orb-it: Mission Control):
-  $cmd ...      run a shell command in Ghostty (only with the '$' prefix)
+  $cmd ...      run a shell command in a terminal (only with the '$' prefix)
   ... =         calculate, copy the answer (only when the query ends with '=')
   words         your own words, then settings / tools / session actions ("bluetooth", "lock")
   folders       ~/path, /path, or a top-level home folder (typos allowed)
@@ -47,23 +47,25 @@ STOPWORDS = {
 }
 
 GUI_APPS = {
-    "ghostty", "kitty", "alacritty", "konsole", "wezterm",
-    "dolphin", "kate", "zen-twilight", "zen-browser",
+    "ghostty", "kitty", "alacritty", "foot", "wezterm",
+    "nautilus", "thunar", "nemo", "zen-twilight", "zen-browser",
     "steam", "discord", "spotify", "obs", "gimp", "vlc", "btop",
     "lact", "lutris", "protonup-qt"
 }
 
 # If a command isn't installed under its first name, try these instead.
 ALTERNATIVES = {
-    "qdbus": ["qdbus-qt6", "qdbus6", "qdbus"],
-    "nobara-package-manager": ["nobara-package-manager", "dnf-app-center", "plasma-discover"],
-    "nobara-sync": ["nobara-sync", "nobara-updater"],
-    "kcmshell6": ["kcmshell6", "systemsettings"],
-    # outside KDE (Hyprland on Arch): whatever does the same job
-    "plasma-systemmonitor": ["plasma-systemmonitor", "missioncenter", "resources", "gnome-system-monitor"],
-    "kcalc": ["kcalc", "gnome-calculator", "qalculate-gtk", "galculator"],
-    "kcolorchooser": ["kcolorchooser", "hyprpicker", "gcolor3"],
-    "plasma-emojier": ["plasma-emojier", "smile", "rofimoji"],
+    "missioncenter": ["missioncenter", "resources", "gnome-system-monitor"],
+    "gnome-calculator": ["gnome-calculator", "qalculate-gtk", "galculator"],
+    "hyprpicker": ["hyprpicker", "gcolor3"],
+    "smile": ["smile", "rofimoji", "wofi-emoji"],
+    "pamac-manager": ["pamac-manager", "octopi", "bauh", "gnome-software"],
+    "baobab": ["baobab", "qdirstat", "filelight"],
+    "gnome-disks": ["gnome-disks", "gparted"],
+    "hardinfo2": ["hardinfo2", "hardinfo", "cpu-x"],
+    "cachyos-hello": ["cachyos-hello", "nwg-hello"],
+    "cachyos-kernel-manager": ["cachyos-kernel-manager"],
+    "nwg-look": ["nwg-look", "lxappearance"],
 }
 
 # Session, power and destructive actions: exact words only, never fuzzy-matched.
@@ -73,235 +75,133 @@ EXACT_ONLY = {
     "empty trash", "update", "updates", "update system", "system update",
 }
 
-SYSTEM_ACTIONS = {
-    "apps": ["/customizations/mission-control/open-dashboard"],
-    "applications": ["/customizations/mission-control/open-dashboard"],
-    "app launcher": ["/customizations/mission-control/open-dashboard"],
-    "application dashboard": ["/customizations/mission-control/open-dashboard"],
-    # --- Main System Settings & Control Center ---
-    "system": ["systemsettings"],
-    "system settings": ["systemsettings"],
-    "settings": ["systemsettings"],
-    "preferences": ["systemsettings"],
-    "control panel": ["systemsettings"],
+_HS = os.path.join(os.environ.get("CUSTOMIZATIONS") or "/customizations", "hyprland", "session.sh")
 
-    # --- Nobara Specific Tools ---
-    "nobara": ["nobara-welcome"],
-    "nobara welcome": ["nobara-welcome"],
-    "welcome": ["nobara-welcome"],
-    "nobara updater": ["nobara-sync"],
-    "system update": ["nobara-sync"],
-    "update system": ["nobara-sync"],
-    "update": ["nobara-sync"],
-    "updates": ["nobara-sync"],
-    "package manager": ["nobara-package-manager"],
-    "packages": ["nobara-package-manager"],
-    "install apps": ["nobara-package-manager"],
-    "software": ["nobara-package-manager"],
-    "driver manager": ["nobara-driver-manager"],
-    "drivers": ["nobara-driver-manager"],
+
+def _in_terminal(*argv):
+    """argv in a terminal (kitty, foot, Alacritty, Ghostty…, whichever is installed), held open at the end."""
+    hold = " ".join(shlex.quote(a) for a in argv) + '; echo; read -rp "Press Enter to close. "'
+    for term, run in (("kitty", ["-e"]), ("foot", []), ("alacritty", ["-e"]), ("ghostty", ["-e"]),
+                      ("wezterm", ["start", "--"])):
+        if shutil.which(term):
+            return [term, *run, "bash", "-lc", hold]
+    return ["xterm", "-e", "bash", "-lc", hold]
+
+
+_UPDATE = ["paru", "-Syu"] if shutil.which("paru") else ["yay", "-Syu"] if shutil.which("yay") else ["sudo", "pacman", "-Syu"]
+
+SYSTEM_ACTIONS = {
+    # --- settings: the app that does each job ---
+    "settings": [_HS, "config"],
+    "system settings": [_HS, "config"],
+    "preferences": [_HS, "config"],
+    "control panel": [_HS, "config"],
+    "hyprland": [_HS, "config"],
+    "hyprland config": [_HS, "config"],
+    "window rules": [_HS, "config"],
+    "animations": [_HS, "config"],
+    "keybinds": [_HS, "config"],
+    "workspaces": [_HS, "config"],
+    "audio": [_HS, "settings", "audio"],
+    "sound": [_HS, "settings", "audio"],
+    "volume": [_HS, "settings", "audio"],
+    "microphone": [_HS, "settings", "audio"],
+    "wifi": [_HS, "settings", "network"],
+    "wi-fi": [_HS, "settings", "network"],
+    "network": [_HS, "settings", "network"],
+    "ethernet": [_HS, "settings", "network"],
+    "vpn": [_HS, "settings", "network"],
+    "bluetooth": [_HS, "settings", "bluetooth"],
+    "display": [_HS, "settings", "display"],
+    "displays": [_HS, "settings", "display"],
+    "monitor": [_HS, "settings", "display"],
+    "monitors": [_HS, "settings", "display"],
+    "resolution": [_HS, "settings", "display"],
+    "refresh rate": [_HS, "settings", "display"],
+    "appearance": ["nwg-look"],
+    "gtk theme": ["nwg-look"],
+    "themes": ["nwg-look"],
+    "qt theme": ["qt6ct"],
+    "printers": ["system-config-printer"],
+    "printer": ["system-config-printer"],
+
+    # --- the system ---
+    "welcome": ["cachyos-hello"],
+    "cachyos": ["cachyos-hello"],
+    "kernel manager": ["cachyos-kernel-manager"],
+    "kernels": ["cachyos-kernel-manager"],
+    "update": _in_terminal(*_UPDATE),
+    "updates": _in_terminal(*_UPDATE),
+    "update system": _in_terminal(*_UPDATE),
+    "system update": _in_terminal(*_UPDATE),
+    "package manager": ["pamac-manager"],
+    "packages": ["pamac-manager"],
+    "install apps": ["pamac-manager"],
+    "software": ["pamac-manager"],
     "nvidia": ["nvidia-settings"],
     "nvidia settings": ["nvidia-settings"],
     "gpu control": ["lact"],
-    "tweak tool": ["nobara-tweak-tool"],
-    "nobara tweaks": ["nobara-tweak-tool"],
-    "tweaks": ["nobara-tweak-tool"],
+    "about": ["hardinfo2"],
+    "about this system": ["hardinfo2"],
+    "about my computer": ["hardinfo2"],
+    "my computer": ["hardinfo2"],
+    "system info": ["hardinfo2"],
+    "system information": ["hardinfo2"],
+    "hardware": ["hardinfo2"],
+    "hardware info": ["hardinfo2"],
+    "specs": ["hardinfo2"],
+    "fastfetch": _in_terminal("fastfetch"),
 
-    # --- About & Hardware Info Center (KInfoCenter) ---
-    "about": ["kinfocenter"],
-    "about this system": ["kinfocenter"],
-    "about my computer": ["kinfocenter"],
-    "my computer": ["kinfocenter"],
-    "about computer": ["kinfocenter"],
-    "system info": ["kinfocenter"],
-    "system information": ["kinfocenter"],
-    "hardware": ["kinfocenter"],
-    "hardware info": ["kinfocenter"],
-    "specs": ["kinfocenter"],
-    "cpu": ["kcmshell6", "kcm_cpu"],
-    "cpu info": ["kcmshell6", "kcm_cpu"],
-    "memory": ["kcmshell6", "kcm_memory"],
-    "ram": ["kcmshell6", "kcm_memory"],
-    "gpu": ["kcmshell6", "kcm_vulkan"],
-    "graphics": ["kcmshell6", "kcm_vulkan"],
-    "vulkan": ["kcmshell6", "kcm_vulkan"],
-    "opengl": ["kcmshell6", "kcm_glx"],
-    "wayland": ["kcmshell6", "kcm_wayland"],
-    "x11": ["kcmshell6", "kcm_xserver"],
-    "pci": ["kcmshell6", "kcm_pci"],
-    "pci devices": ["kcmshell6", "kcm_pci"],
-    "usb": ["kcmshell6", "kcm_usb"],
-    "usb devices": ["kcmshell6", "kcm_usb"],
-    "devices": ["kcmshell6", "kcm_block_devices"],
-    "device viewer": ["kcmshell6", "kcm_block_devices"],
-    "energy": ["kcmshell6", "kcm_energyinfo"],
-    "battery health": ["kcmshell6", "kcm_energyinfo"],
-    "firmware": ["kcmshell6", "kcm_firmware_security"],
-    "firmware security": ["kcmshell6", "kcm_firmware_security"],
-    "disk health": ["kcmshell6", "kcm_disks"],
-    "smart": ["kcmshell6", "kcm_disks"],
+    # --- monitoring and disks ---
+    "system monitor": ["missioncenter"],
+    "task manager": ["missioncenter"],
+    "activity monitor": ["missioncenter"],
+    "processes": ["missioncenter"],
+    "performance": ["missioncenter"],
+    "btop": _in_terminal("btop"),
+    "disks": ["gnome-disks"],
+    "partition manager": ["gnome-disks"],
+    "partitions": ["gnome-disks"],
+    "disk usage": ["baobab"],
+    "storage": ["baobab"],
 
-    # --- System Monitoring & Disks ---
-    "system monitor": ["plasma-systemmonitor"],
-    "task manager": ["plasma-systemmonitor"],
-    "activity monitor": ["plasma-systemmonitor"],
-    "processes": ["plasma-systemmonitor"],
-    "performance": ["plasma-systemmonitor"],
-    "disks": ["partitionmanager"],
-    "partition manager": ["partitionmanager"],
-    "partitions": ["partitionmanager"],
-    "disk usage": ["filelight"],
-    "storage": ["filelight"],
-    "filelight": ["filelight"],
+    # --- tools ---
+    "screenshot": [_HS, "screenshot", "region"],
+    "snip": [_HS, "screenshot", "region"],
+    "screen capture": [_HS, "screenshot", "region"],
+    "full screenshot": [_HS, "screenshot", "full"],
+    "window screenshot": [_HS, "screenshot", "window"],
+    "clipboard": [_HS, "clipboard"],
+    "clipboard history": [_HS, "clipboard"],
+    "apps": [_HS, "apps"],
+    "applications": [_HS, "apps"],
+    "app launcher": [_HS, "apps"],
+    "app grid": [_HS, "apps"],
+    "emoji": ["smile"],
+    "emojis": ["smile"],
+    "emoji picker": ["smile"],
+    "color picker": ["hyprpicker", "-a"],
+    "colour picker": ["hyprpicker", "-a"],
+    "calculator": ["gnome-calculator"],
+    "calc": ["gnome-calculator"],
+    "trash": ["xdg-open", "trash:///"],
+    "recycle bin": ["xdg-open", "trash:///"],
+    "empty trash": ["gio", "trash", "--empty"],
 
-    # --- KDE Plasma Utilities ---
-    "screenshot": ["spectacle"],
-    "snip": ["spectacle", "-r"],
-    "screen capture": ["spectacle", "-r"],
-    "full screenshot": ["spectacle", "-f"],
-    "window screenshot": ["spectacle", "-a"],
-    "screen recording": ["spectacle"],
-    "clipboard": ["qdbus", "org.kde.klipper", "/klipper", "org.kde.klipper.klipper.showKlipperPopupMenu"],
-    "clipboard history": ["qdbus", "org.kde.klipper", "/klipper", "org.kde.klipper.klipper.showKlipperPopupMenu"],
-    "emoji": ["plasma-emojier"],
-    "emojis": ["plasma-emojier"],
-    "emoji picker": ["plasma-emojier"],
-    "color picker": ["kcolorchooser"],
-    "calculator": ["kcalc"],
-    "calc": ["kcalc"],
-    "trash": ["xdg-open", "trash:/"],
-    "recycle bin": ["xdg-open", "trash:/"],
-    "empty trash": ["kioclient", "emptyTrash"],
-
-    # --- Session & Power Actions ---
-    "lock": ["loginctl", "lock-session"],
-    "lock screen": ["loginctl", "lock-session"],
+    # --- session and power ---
+    "lock": [_HS, "lock"],
+    "lock screen": [_HS, "lock"],
     "sleep": ["systemctl", "suspend"],
     "suspend": ["systemctl", "suspend"],
     "hibernate": ["systemctl", "hibernate"],
-    "logout": ["qdbus", "org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown.logout"],
-    "log out": ["qdbus", "org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown.logout"],
-    "restart": ["qdbus", "org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown.logoutAndReboot"],
-    "reboot": ["qdbus", "org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown.logoutAndReboot"],
-    "shutdown": ["qdbus", "org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown.logoutAndShutdown"],
-    "shut down": ["qdbus", "org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown.logoutAndShutdown"],
-    "power off": ["qdbus", "org.kde.Shutdown", "/Shutdown", "org.kde.Shutdown.logoutAndShutdown"],
-
-    # --- KDE System Settings KCM Modules ---
-    "display": ["kcmshell6", "kcm_kscreen"],
-    "displays": ["kcmshell6", "kcm_kscreen"],
-    "monitor": ["kcmshell6", "kcm_kscreen"],
-    "monitors": ["kcmshell6", "kcm_kscreen"],
-    "resolution": ["kcmshell6", "kcm_kscreen"],
-    "refresh rate": ["kcmshell6", "kcm_kscreen"],
-    "night light": ["kcmshell6", "kcm_nightlight"],
-    "night color": ["kcmshell6", "kcm_nightlight"],
-    "blue light": ["kcmshell6", "kcm_nightlight"],
-    "audio": ["kcmshell6", "kcm_pulseaudio"],
-    "sound": ["kcmshell6", "kcm_pulseaudio"],
-    "volume": ["kcmshell6", "kcm_pulseaudio"],
-    "microphone": ["kcmshell6", "kcm_pulseaudio"],
-    "bluetooth": ["kcmshell6", "kcm_bluetooth"],
-    "wifi": ["kcmshell6", "kcm_networkmanagement"],
-    "wi-fi": ["kcmshell6", "kcm_networkmanagement"],
-    "network": ["kcmshell6", "kcm_networkmanagement"],
-    "ethernet": ["kcmshell6", "kcm_networkmanagement"],
-    "vpn": ["kcmshell6", "kcm_networkmanagement"],
-    "proxy": ["kcmshell6", "kcm_proxy"],
-    "shortcuts": ["kcmshell6", "kcm_keys"],
-    "keyboard shortcuts": ["kcmshell6", "kcm_keys"],
-    "keybindings": ["kcmshell6", "kcm_keys"],
-    "keyboard": ["kcmshell6", "kcm_keyboard"],
-    "mouse": ["kcmshell6", "kcm_mouse"],
-    "touchpad": ["kcmshell6", "kcm_touchpad"],
-    "trackpad": ["kcmshell6", "kcm_touchpad"],
-    "drawing tablet": ["kcmshell6", "kcm_tablet"],
-    "tablet": ["kcmshell6", "kcm_tablet"],
-    "game controller": ["kcmshell6", "kcm_gamecontroller"],
-    "controller": ["kcmshell6", "kcm_gamecontroller"],
-    "gamepad": ["kcmshell6", "kcm_gamecontroller"],
-    "window rules": ["kcmshell6", "kcm_kwinrules"],
-    "window behavior": ["kcmshell6", "kcm_kwinoptions"],
-    "window decorations": ["kcmshell6", "kcm_kwindecoration"],
-    "titlebars": ["kcmshell6", "kcm_kwindecoration"],
-    "kwin scripts": ["kcmshell6", "kcm_kwin_scripts"],
-    "kwin": ["kcmshell6", "kcm_kwin_scripts"],
-    "desktop effects": ["kcmshell6", "kcm_kwin_effects"],
-    "animations": ["kcmshell6", "kcm_kwin_effects"],
-    "virtual desktops": ["kcmshell6", "kcm_kwin_virtualdesktops"],
-    "workspaces": ["kcmshell6", "kcm_kwin_virtualdesktops"],
-    "activities": ["kcmshell6", "kcm_activities"],
-    "screen edges": ["kcmshell6", "kcm_kwinscreenedges"],
-    "hot corners": ["kcmshell6", "kcm_kwinscreenedges"],
-    "screen locking": ["kcmshell6", "kcm_screenlocker"],
-    "lock screen settings": ["kcmshell6", "kcm_screenlocker"],
-    "wallpaper": ["kcmshell6", "kcm_wallpaper"],
-    "background": ["kcmshell6", "kcm_wallpaper"],
-    "appearance": ["kcmshell6", "kcm_lookandfeel"],
-    "global theme": ["kcmshell6", "kcm_lookandfeel"],
-    "theme": ["kcmshell6", "kcm_lookandfeel"],
-    "application style": ["kcmshell6", "kcm_style"],
-    "colors": ["kcmshell6", "kcm_colors"],
-    "color scheme": ["kcmshell6", "kcm_colors"],
-    "icons": ["kcmshell6", "kcm_icons"],
-    "cursors": ["kcmshell6", "kcm_cursortheme"],
-    "cursor": ["kcmshell6", "kcm_cursortheme"],
-    "fonts": ["kcmshell6", "kcm_fonts"],
-    "power": ["kcmshell6", "kcm_powerdevilprofilesconfig"],
-    "power management": ["kcmshell6", "kcm_powerdevilprofilesconfig"],
-    "battery": ["kcmshell6", "kcm_powerdevilprofilesconfig"],
-    "users": ["kcmshell6", "kcm_users"],
-    "login screen": ["kcmshell6", "kcm_plasmalogin"],
-    "sddm": ["kcmshell6", "kcm_plasmalogin"],
-    "autostart": ["kcmshell6", "kcm_autostart"],
-    "startup apps": ["kcmshell6", "kcm_autostart"],
-    "default applications": ["kcmshell6", "kcm_componentchooser"],
-    "default apps": ["kcmshell6", "kcm_componentchooser"],
-    "notifications": ["kcmshell6", "kcm_notifications"],
-    "do not disturb": ["kcmshell6", "kcm_notifications"],
-    "region": ["kcmshell6", "kcm_regionandlang"],
-    "language": ["kcmshell6", "kcm_regionandlang"],
-    "locale": ["kcmshell6", "kcm_regionandlang"],
-    "date and time": ["kcmshell6", "kcm_clock"],
-    "clock": ["kcmshell6", "kcm_clock"],
-    "timezone": ["kcmshell6", "kcm_clock"],
-    "accessibility": ["kcmshell6", "kcm_access"],
-    "printers": ["kcmshell6", "kcm_printer_manager"],
-    "thunderbolt": ["kcmshell6", "kcm_bolt"],
-    "flatpak permissions": ["kcmshell6", "kcm_app-permissions"],
-    "flatpak": ["kcmshell6", "kcm_app-permissions"],
-    "search settings": ["kcmshell6", "kcm_plasmasearch"],
-    "file search": ["kcmshell6", "kcm_plasmasearch"],
-    "recent files": ["kcmshell6", "kcm_recentFiles"],
-    "trash settings": ["dolphin", "trash:/"],
-    "user folders": ["kcmshell6", "kcm_desktoppaths"],
+    "logout": [_HS, "logout"],
+    "log out": [_HS, "logout"],
+    "restart": [_HS, "reboot"],
+    "reboot": [_HS, "reboot"],
+    "shutdown": [_HS, "shutdown"],
+    "shut down": [_HS, "shutdown"],
+    "power off": [_HS, "shutdown"],
 }
-
-# Hyprland: Plasma's session, clipboard, screenshot and app-grid words go to hyprland/session.sh instead, and
-# the KWin settings pages to your Hyprland config.
-if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
-    _HS = os.path.join(os.environ.get("CUSTOMIZATIONS") or "/customizations", "hyprland", "session.sh")
-    for _words, _cmd in (
-        (("logout", "log out"), ["logout"]),
-        (("restart", "reboot"), ["reboot"]),
-        (("shutdown", "shut down", "power off"), ["shutdown"]),
-        (("lock", "lock screen"), ["lock"]),
-        (("screenshot", "snip", "screen capture"), ["screenshot", "region"]),
-        (("full screenshot",), ["screenshot", "full"]),
-        (("window screenshot",), ["screenshot", "window"]),
-        (("clipboard", "clipboard history"), ["clipboard"]),
-        (("apps", "applications", "app launcher", "application dashboard"), ["apps"]),
-        (("window rules", "window behavior", "kwin", "kwin scripts", "desktop effects", "animations",
-          "virtual desktops", "workspaces", "hyprland", "hyprland config"), ["config"]),
-        (("audio", "sound", "volume", "microphone"), ["settings", "audio"]),
-        (("wifi", "wi-fi", "network", "ethernet", "vpn"), ["settings", "network"]),
-        (("bluetooth",), ["settings", "bluetooth"]),
-        (("display", "displays", "monitor", "monitors", "resolution", "refresh rate"), ["settings", "display"]),
-    ):
-        for _w in _words:
-            SYSTEM_ACTIONS[_w] = [_HS] + _cmd
-    SYSTEM_ACTIONS.pop("screen recording", None)
-    SYSTEM_ACTIONS["empty trash"] = ["gio", "trash", "--empty"]
 
 
 # ----------------------------------------------------------------- helpers
@@ -328,9 +228,7 @@ def launch_detached(cmd_list):
 def resolve_cmd(cmd):
     """Swap cmd[0] for the first installed alternative. None if nothing is installed."""
     for name in ALTERNATIVES.get(cmd[0], [cmd[0]]):
-        if shutil.which(name):
-            if name == "systemsettings" and cmd[0] == "kcmshell6":
-                return ["systemsettings"] + cmd[1:]
+        if shutil.which(name) or os.path.isabs(name) and os.access(name, os.X_OK):
             return [name] + cmd[1:]
     return None
 
@@ -454,7 +352,7 @@ def discover_desktop_apps():
                     apps.setdefault(d["Name"].lower(), entry)
                 apps.setdefault(did[:-8].lower(), entry)
 
-    helper_bins = {"mission-control", "ulauncher-clean", "backup-launcher", "open-dashboard", "zen-twilight"}
+    helper_bins = {"mission-control", "ulauncher-clean", "backup-launcher", "zen-twilight"}
     for extra_dir in (os.path.join(HOME, "Applications"), os.path.join(HOME, ".local/bin")):
         if not os.path.isdir(extra_dir):
             continue
@@ -468,17 +366,17 @@ def discover_desktop_apps():
 
 
 def launch_app(entry):
-    """Launch through Plasma so Exec quoting, Windows paths and field codes are
-    handled the same way as the app menu."""
+    """Launch through gtk-launch (or gio) so Exec quoting, Windows paths and field codes are
+    handled the same way as an app menu."""
     if entry[0] == "bin":
         argv = entry[1]
         if argv[0] == "btop":
-            argv = ["ghostty", "-e", "btop"]
+            argv = _in_terminal("btop")
         return launch_detached(argv)
     _, did, path = entry
-    for cmd in (["kstart", "--application", did[:-8]],
-                ["kioclient", "exec", path],
-                ["gtk-launch", did[:-8]]):
+    for cmd in (["gtk-launch", did[:-8]],
+                ["gio", "launch", path],
+                ["dex", path]):
         if shutil.which(cmd[0]) and launch_detached(cmd):
             return True
     return False
@@ -574,11 +472,6 @@ def copy_to_clipboard(text: str):
         subprocess.run(["wl-copy", "--", text], check=False)
     elif shutil.which("xclip"):
         subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, check=False)
-    else:
-        cmd = resolve_cmd(["qdbus", "org.kde.klipper", "/klipper",
-                           "org.kde.klipper.klipper.setClipboardContents", text])
-        if cmd:
-            subprocess.run(cmd, check=False)
 
 
 # ----------------------------------------------------------------- the steps
@@ -598,9 +491,8 @@ def step_shell(query, cfg):
     cmd = query[1:].strip()
     if not cmd:
         return ("Nothing to run", lambda: None)
-    term = "ghostty" if shutil.which("ghostty") else "konsole"
-    return (f"Runs “{cmd}” in {term.capitalize()}",
-            lambda: launch_detached([term, "-e", "bash", "-lc", f"{cmd}; echo; exec bash"]))
+    argv = _in_terminal("bash", "-lc", f"{cmd}; echo; exec bash")
+    return (f"Runs “{cmd}” in {argv[0].capitalize()}", lambda: launch_detached(argv))
 
 
 def step_maths(query, cfg):

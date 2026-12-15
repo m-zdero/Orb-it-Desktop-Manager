@@ -269,7 +269,7 @@ class Pomodoro(Gtk.Window):
             self.bus = None
 
         GtkLayerShell.init_for_window(self)
-        # KWin treats layer surfaces named "dock" as panels (see the system orb for why this matters)
+        # "dock": Orb-it's bar detection (orbs/common/hypr_setup.py) never takes an orb for a bar
         GtkLayerShell.set_namespace(self, "dock")
         GtkLayerShell.set_layer(self, GtkLayerShell.Layer.TOP)
         self.place = SPOT.Place(self, "focus")      # its spot (Orb-it's Placement map): anchors and margins
@@ -950,7 +950,7 @@ class Pomodoro(Gtk.Window):
         css = f"#container {{ background-color: {color}; }}" if color else ""
         self.flash_css.load_from_data(css.encode())
 
-    # ---------------- Do Not Disturb (Plasma's notification inhibition)
+    # ---------------- Do Not Disturb (the notification service's inhibition)
     def _sync_dnd(self):
         want = (self.settings["dnd"] and self.timer.phase == T.FOCUS and self.timer.status == T.RUNNING)
         if self.bus is None:

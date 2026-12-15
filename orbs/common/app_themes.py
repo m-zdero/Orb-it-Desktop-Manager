@@ -1,7 +1,7 @@
-"""Apps that follow the style (Universe-all in Orb-it, with Keep KDE in sync on), from recipes.
+"""Apps that follow the style (Universe-all in Orb-it, with Keep apps in sync on), from recipes.
 
-KDE, Qt and GTK apps take the style from the KDE colour scheme (kde_push.py). Apps with colours of their own
-each have a recipe: a small TOML file saying how to find the app and how to give it the style, in steps
+GTK apps take light or dark and the accent from the appearance settings (style_sync.py). Apps with colours of their
+own each have a recipe: a small TOML file saying how to find the app and how to give it the style, in steps
 Orb-it knows how to do and undo. Recipes come with Orb-it (orbs/common/app-recipes/) and can be added or
 replaced in ~/.config/orbs/app-recipes/ (a file with the same id there wins). app-recipes/README.md has the
 format. A recipe can also just say an app can't follow the style, and why.
@@ -12,14 +12,11 @@ The steps a recipe can use:
   jsonc    set a top-level key in a JSON-with-comments file, comments kept (VS Code, Zed)
   json     set a key in a plain JSON file, or add to a list in it (Claude Code, Obsidian)
   reload   send a signal to a running app, or run a command (after the style, and after undo)
-  builtin  for the two that need more than that: Konsole's default profile, and Flatpak's permissions
+  builtin  for what needs more than that: Flatpak's permissions
 Before the first change to an app, its files are copied to ~/.local/state/orbs/app-backups/<app>/, and what
-each step replaced is kept in ~/.config/orbs/app-themes.json; switching the app off (or Keep KDE in sync off)
+each step replaced is kept in ~/.config/orbs/app-themes.json; switching the app off (or Keep apps in sync off)
 puts it back. scan() looks for apps (Orb-it while it's open, and one orb every 30 minutes); a newly
-installed app with a recipe gets the style at once.
-
-Apps styled by the first version of this (app_themes_legacy.py, each app in Python) are put back by it
-first, then styled again from their recipe, so nothing of theirs is lost."""
+installed app with a recipe gets the style at once."""
 import configparser
 import colorsys
 import glob
@@ -709,7 +706,7 @@ def _json_restore(recipe, st, v, prev):
     _write(path, json.dumps(d, indent=2))
 
 
-# ---- ini: one key in a group of an INI file (KDE's rc files, desktop-style configs); the rest kept as it is
+# ---- ini: one key in a group of an INI file (rc files, desktop-style configs); the rest kept as it is
 def _ini_lines(path):
     text = _read(path)
     lines = text.split("\n") if text else []
@@ -794,7 +791,7 @@ STEPS = {"files": (_file_apply, _file_restore), "lines": (_line_apply, _line_res
          "ini": (_ini_apply, _ini_restore)}
 
 
-# ---------------- builtins: Konsole's default profile, Flatpak's permissions (more than steps can say)
+# ---------------- builtins: Flatpak's permissions (more than steps can say)
 def _ini_read(path):
     cp = configparser.ConfigParser(interpolation=None, strict=False)
     cp.optionxform = str
@@ -805,46 +802,32 @@ def _ini_read(path):
     return cp
 
 
-def _kwrite(file, group, key, value=None):
-    kw = _which("kwriteconfig6", "kwriteconfig5")
-    if not kw:
-        return False
-    _run([kw, "--file", file, "--group", group, "--key", key] + (["--delete"] if value is None else [value]))
-    return True
 
-
-def _kread(file, group, key):
-    kr = _which("kreadconfig6", "kreadconfig5")
-    if not kr:
-        return ""
-    try:
-        return subprocess.run([kr, "--file", file, "--group", group, "--key", key], capture_output=True, text=True,
-                              timeout=5).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return ""
-
-
-def _konsole_apply(p, info, before):
-    import app_themes_legacy as L
-    return L.Konsole().apply(p, {"dir": info["vars"].get("dir"), "scheme": info["vars"].get("scheme")}, before)
-
-
-def _konsole_restore(info, before):
-    import app_themes_legacy as L
-    L.Konsole().restore({"dir": info["vars"].get("dir"), "scheme": info["vars"].get("scheme")}, before)
+FLATPAK_OVERRIDE = os.path.join(DATA_HOME, "flatpak", "overrides", "global")
+FLATPAK_PATHS = ("xdg-config/gtk-3.0:ro", "xdg-config/gtk-4.0:ro")
 
 
 def _flatpak_apply(p, info, before):
-    import app_themes_legacy as L
-    return L.Flatpaks().apply(p, info, before)
+    """Flatpak apps may read your GTK settings (so they take the style too)."""
+    text = _read(FLATPAK_OVERRIDE)
+    have = text or ""
+    if all(x.split(":")[0] in have for x in FLATPAK_PATHS):
+        return before if before is not None else {"had": text}
+    if before is None:
+        before = {"had": text}                            # the whole file as it was (None: none)
+    _run(["flatpak", "override", "--user"] + [f"--filesystem={x}" for x in FLATPAK_PATHS], timeout=20)
+    return before
 
 
 def _flatpak_restore(info, before):
-    import app_themes_legacy as L
-    L.Flatpaks().restore(info, before)
+    had = (before or {}).get("had")
+    if had is None:
+        _remove(FLATPAK_OVERRIDE)
+    else:
+        _write(FLATPAK_OVERRIDE, had)
 
 
-BUILTINS = {"konsole": (_konsole_apply, _konsole_restore), "flatpak": (_flatpak_apply, _flatpak_restore)}
+BUILTINS = {"flatpak": (_flatpak_apply, _flatpak_restore)}
 
 
 # ---------------- loading
@@ -950,24 +933,6 @@ def _palette_now():
     return palette(dict(TH.COLORS), bool(TH.LIGHT))
 
 
-def _legacy_restore(app_id, before):
-    """An app styled by the first version (before recipes): put it back with that version's own code."""
-    try:
-        import app_themes_legacy as L
-        app = next((a for a in L.APPS if a.id == app_id), None)
-        if app is None:
-            return
-        info = app.detect(L._flatpaks())
-        if info is not None:
-            app.restore(info, before)
-    except Exception:
-        pass
-
-
-def _is_legacy(r, before):
-    return before is not None and not r.builtin and not (isinstance(before, dict) and before.get("v") == 2)
-
-
 def push(colors=None, light=None, only=None):
     """Give every found app that's switched on the style; [(name, ok, message)]."""
     p = palette(colors, light) if colors is not None else _palette_now()
@@ -985,8 +950,6 @@ def push(colors=None, light=None, only=None):
             continue
         rec = apps.setdefault(app_id, {})
         try:
-            if _is_legacy(r, rec.get("before")):          # styled by the first version: its own undo, then the recipe
-                _legacy_restore(app_id, rec.pop("before"))
             before = r.apply(p, f["info"], rec.get("before"))
             if before is not None:
                 rec["before"] = before
@@ -1013,8 +976,8 @@ def restore(only=None):
         r = recipes.get(app_id)
         name = r.name if r else app_id
         try:
-            if r is None or _is_legacy(r, rec.get("before")):
-                _legacy_restore(app_id, rec.get("before"))
+            if r is None:
+                pass
             else:
                 info = ((d.get("found") or {}).get(app_id) or {}).get("info")
                 if not info or "vars" not in info:
@@ -1160,15 +1123,15 @@ _lock = [None]
 
 
 def _tick():
-    """Every SCAN_EVERY: look for apps; a new one gets the style at once (while KDE sync is on). In a thread:
+    """Every SCAN_EVERY: look for apps; a new one gets the style at once (while Keep apps in sync is on). In a thread:
     looking takes a moment, and the orb shouldn't stutter."""
     import threading
 
     def run():
         try:
             new = scan()
-            import kde_push
-            if new and kde_push.is_on():
+            import style_sync
+            if new and style_sync.is_on():
                 push(only=new)
         except Exception:
             pass

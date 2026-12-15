@@ -1,7 +1,7 @@
 #!/bin/bash
 wait_for_display() {
     # The display this was started with wins if it's really there. Else the session's (after logging out and
-    # back in, autostart can run before KWin is up, with the previous session's display name), but only a
+    # back in, startup can run before Hyprland is ready, with the previous session's display name), but only a
     # display that exists: a stale or nested one (a test's wayland-2, say) would leave the app on X11.
     local rt="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" k v i s
     for i in $(seq 1 60); do
@@ -120,10 +120,25 @@ def sync_empty_class(entry):
     else:
         ctx.add_class("empty-bar")
 
-BAR = {"deity": None}                                          # the knowledge deity shown this time
+BAR = {"deity": None, "opened": 0.0}                           # the knowledge deity shown this time
 
-def new_deity(*_):
-    """Each time the bar opens: another knowledge deity (when the bar shows one)."""
+def new_deity(why="open"):
+    """Each time the bar opens: another knowledge deity (when the bar shows one). Once per opening: the window can be
+    mapped again and again while it opens (Hyprland does, as it settles its focus), which is not a new opening; and
+    a close that comes straight after opening (focus going back and forth) does not count either."""
+    import time
+    now = time.monotonic()
+    if why == "open":
+        if BAR["deity"] is not None and now - BAR["opened"] < 1.5:
+            return False
+        BAR["opened"] = now
+    elif why == "close" and now - BAR["opened"] < 0.6:
+        return False
+    try:
+        if ZPLACE is not None:
+            ZPLACE._log("deity", why)                      # (only the word and when: what is typed is never logged)
+    except Exception:
+        pass
     if ZCFG is not None:
         try:
             BAR["deity"] = ZCFG.next_deity()                   # all of them in a random order, then again
@@ -578,7 +593,7 @@ def patch_window():
             entry.connect("changed", sync_empty_class)
             entry.connect_after("draw", draw_placeholder)
         self.connect("focus-out-event", lambda w, e: (w.hide(), False)[1])
-        self.connect("map", new_deity)
+        self.connect("map", lambda *_: new_deity("open"))
         self.connect("show", grow)                             # (set before the first frame is drawn)
         self.window_body.connect_after("draw", lambda b, cr: paint_icon(b, cr, self))
         self.connect_after("draw", lambda w, cr: draw_mini(w, cr))
@@ -618,7 +633,7 @@ def patch_window():
         hover_cancel("close")
         P = PLACE["p"]
         P.keyboard(False)
-        new_deity()
+        new_deity("close")
         win.window_body.queue_draw()
         mini_run(win, 0.0, MINI_SHRINK_S, lambda: (P.input_rect(P.mini), fade_update(win)))   # (as big as the other orbs)
 

@@ -13,9 +13,8 @@ try:                                     # shared with the other orbs: orb_link,
         OL = None
 except ImportError:
     sys.exit("This orb needs /customizations/orbs/common: restore the orbs backup (orbs-backup-*.tar.gz).")
-sys.path.insert(1, os.path.expanduser("~/.config/waybar/scripts"))
 from menu_helper import popup_dbusmenu
-from controls_helper import build_controls_box, _svg_icon, _open_kcm, _render_lucide_glyph
+from controls_helper import build_controls_box, _svg_icon, _open_settings, _render_lucide_glyph
 from media_helper import build_media_widgets
 from moon_helper import build_moon_box, get_moon, display_fraction as phase_fraction
 from cal_helper import build_schedule_box, open_calendar
@@ -115,7 +114,7 @@ SET = TH.settings("time-orb", {
     "quick_controls": True,        # volume, brightness, Wi-Fi, Bluetooth and airplane mode in the dropdown
     "battery_moon": "dynamic",     # beside the orb: "dynamic" (charging or low), "on" or "off"
     "media": "dynamic",            # media controls: "dynamic" (while playing or paused), "on" or "off"
-    "calendar_app": "merkuro",     # opened from the calendar (cal_helper.CALENDAR_APPS)
+    "calendar_app": "gnome-calendar",     # opened from the calendar (cal_helper.CALENDAR_APPS)
     "orb_shows": "moon",           # behind the time on the orb: "moon", "weather", "alternating" (taking turns) or "nothing"
     "orb_switch_s": 60,            # with "alternating": seconds between the turns
     "panel_moon": True,            # the Sky report in the open panel: the moon phase
@@ -126,7 +125,7 @@ SET = TH.settings("time-orb", {
 }) if hasattr(TH, "settings") else {"seconds": True, "clock_24h": True, "battery_low": 25, "week_numbers": False,
                                     "todays_events": False, "hidden_tray": ["ulauncher"], "tray_icons": True,
                                     "quick_controls": True, "battery_moon": "dynamic", "media": "dynamic",
-                                    "calendar_app": "merkuro", "orb_shows": "moon", "orb_switch_s": 60, "panel_moon": True,
+                                    "calendar_app": "gnome-calendar", "orb_shows": "moon", "orb_switch_s": 60, "panel_moon": True,
                                     "panel_weather": False, "weather_source": "", "weather_place": {}, "weather_units": "c"}
 SKY = SET["panel_moon"] or SET["panel_weather"]          # the panel has a Sky report at all
 WEATHER_ON = SET["orb_shows"] in ("weather", "alternating") or SET["panel_weather"]
@@ -276,12 +275,12 @@ class SNIWatcher:
         self._stale = set()                       # items with a re-read already scheduled
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         # Be a tray host ourselves. Many apps (Electron ones like WinBoat included) only show
-        # a tray icon while some host is registered; if plasmashell restarts, or has no system
-        # tray widget, they would otherwise drop their icons and never come back.
+        # a tray icon while some host is registered; if the bar's tray restarts, or there's no bar
+        # with a tray, they would otherwise drop their icons and never come back.
         self.host_name = f"org.kde.StatusNotifierHost-{os.getpid()}"
         Gio.bus_own_name_on_connection(self.bus, self.host_name, Gio.BusNameOwnerFlags.NONE,
                                        lambda *_: self._register_host(), None)
-        # The watcher itself (kded) can restart: re-register and re-read everything when it does.
+        # The watcher itself can restart: re-register and re-read everything when it does.
         self.bus.signal_subscribe("org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged",
                                   "/org/freedesktop/DBus", "org.kde.StatusNotifierWatcher",
                                   Gio.DBusSignalFlags.NONE, self._on_watcher_owner, None)
@@ -348,8 +347,8 @@ class SNIWatcher:
         # icon does): re-read each item at most once a second, not once per signal, or the orb
         # spends all its time decoding icons and stops responding.
         for svc, info in list(self.items.items()):
-            # Signals come from the app's own connection (":1.42"), while most apps (all KDE ones)
-            # register under a name like org.kde.StatusNotifierItem-1234-1: match that name's owner.
+            # Signals come from the app's own connection (":1.42"), while most apps register under a
+            # name like org.kde.StatusNotifierItem-1234-1 (the tray standard's names): match its owner.
             if info["path"] == path and sender in (info["bus"], info.get("owner")):
                 if svc in self._stale:
                     continue
@@ -420,8 +419,7 @@ class CornerPill(Gtk.Window):
         self.connect("button-press-event", self.on_pill_press)
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda: (self._shortcut(), True)[1])
         GtkLayerShell.init_for_window(self)
-        # KWin treats layer surfaces named "dock" as panels. Without a name it treats them as
-        # ordinary windows, and HyprKwin then hides the whole border of any window under them.
+        # "dock": Orb-it's bar detection (orbs/common/hypr_setup.py) never takes an orb for a bar
         GtkLayerShell.set_namespace(self, "dock")
         GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.NONE)
         GtkLayerShell.set_layer(self, GtkLayerShell.Layer.TOP)
@@ -451,7 +449,7 @@ class CornerPill(Gtk.Window):
         self.bat_top.set_name("bat-top")
         self.bat_top.set_visible_window(False)
         self.bat_top.set_valign(Gtk.Align.CENTER)
-        self.bat_top.connect("button-press-event", lambda w, ev: (popup_battery_menu(ev, get_battery(), _open_kcm), True)[1] if ev.button == 3 else False)
+        self.bat_top.connect("button-press-event", lambda w, ev: (popup_battery_menu(ev, get_battery(), _open_settings), True)[1] if ev.button == 3 else False)
         self.clock_lbl.set_name("clock")
         clock_btn = Gtk.EventBox()
         clock_btn.set_visible_window(False)
@@ -505,7 +503,7 @@ class CornerPill(Gtk.Window):
         self.bat_orb_ev.set_above_child(True)
         self.bat_orb_ev.set_valign(Gtk.Align.START)
         self.bat_orb_ev.add(self.bat_orb)
-        self.bat_orb_ev.connect("button-press-event", lambda w, ev: (popup_battery_menu(ev, get_battery(), _open_kcm), True)[1] if ev.button == 3 else ((self.toggle_all(), True)[1] if ev.button == 1 else False))
+        self.bat_orb_ev.connect("button-press-event", lambda w, ev: (popup_battery_menu(ev, get_battery(), _open_settings), True)[1] if ev.button == 3 else ((self.toggle_all(), True)[1] if ev.button == 1 else False))
         self.bat_orb_ev.orb_keys_skip = True        # opens or closes the orb: not a keyboard stop
         self.orb = Gtk.DrawingArea()
         self.orb.set_size_request(ORB_R * 2, ORB_R * 2)
@@ -626,19 +624,17 @@ class CornerPill(Gtk.Window):
         "dnf-app-center": "lines-snap-store_snap-store.svg",
         "dnf_app_center": "lines-snap-store_snap-store.svg",
         "nobara-updater": "lines-snap-store_snap-store.svg",
-        "kdeconnect": "kdeconnect.svg",
         "vlc": "org.videolan.VLC.svg",
         "qbittorrent": "org.qbittorrent.qBittorrent.svg",
-        "spectacle": "spectacle.svg",
         "lact": "io.github.ilya_zlobintsev.LACT.svg",
         "moonlight": "com.moonlight_stream.Moonlight.svg",
     }
     KW_GLYPH = [
         ("sunshine", "sun"), ("artcraft", "palette"), ("dnf-app-center", "store"),
         ("dnf_app_center", "store"), ("nobara-updater", "store"), ("app-center", "store"),
-        ("ulauncher", "rocket"), ("kdeconnect", "smartphone"), ("obs", "video"),
+        ("ulauncher", "rocket"), ("obs", "video"),
         ("vlc", "traffic-cone"), ("qbittorrent", "magnet"), ("steam", "gamepad-2"),
-        ("discord", "message-circle"), ("spectacle", "scan"), ("lact", "fan"), ("moonlight", "moon"),
+        ("discord", "message-circle"), ("lact", "fan"), ("moonlight", "moon"),
     ]
 
     @staticmethod

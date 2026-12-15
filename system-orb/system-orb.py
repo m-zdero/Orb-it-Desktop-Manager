@@ -96,11 +96,11 @@ SET = TH.settings("system-orb", {
     "hot_c": 90,                   # the temperature row turns red at this (°C), and the inbox warns
     "refresh_open_s": 1,           # how often the readings update with the panel open
     "refresh_closed_s": 2,         # and with it closed (the rings on the orb)
-    "monitor_app": "plasma-systemmonitor",
+    "monitor_app": "missioncenter",
     "rings": [["cpu", True], ["mem", True], ["gpu", True], ["disk", False]],   # outer to inner
     "temp_dot": True,              # the CPU temperature as a dot in the orb's centre
 }) if hasattr(TH, "settings") else {"hot_c": 90, "refresh_open_s": 1, "refresh_closed_s": 2,
-                                    "monitor_app": "plasma-systemmonitor",
+                                    "monitor_app": "missioncenter",
                                     "rings": [["cpu", True], ["mem", True], ["gpu", True]]}
 RINGS = ring_order()     # outer to inner
 HEADER_H = TH.HEADER_H   # both column headers use exactly this height
@@ -441,8 +441,7 @@ class Orb(Gtk.Window):
         self.ease = Eased([])
 
         GtkLayerShell.init_for_window(self)
-        # KWin treats layer surfaces named "dock" as panels. Without a name it treats them as
-        # ordinary windows, and HyprKwin then hides the whole border of any window under them.
+        # "dock": Orb-it's bar detection (orbs/common/hypr_setup.py) never takes an orb for a bar
         GtkLayerShell.set_namespace(self, "dock")
         GtkLayerShell.set_layer(self, GtkLayerShell.Layer.TOP)
         self.open = False
@@ -880,9 +879,13 @@ class Orb(Gtk.Window):
         except ImportError:
             pass
         app = (SET["monitor_app"] or "").split()
-        if app and app[0] == "htop":                  # a terminal program: in Konsole
-            app = ["konsole", "-e", "htop"]
-        (app and self._spawn(app)) or self._spawn(["plasma-systemmonitor"]) or self._spawn(["gnome-system-monitor"])
+        if app and app[0] in ("htop", "btop"):        # a terminal program: in a terminal
+            try:
+                import orb_desktop
+                app = orb_desktop.terminal(app) or app
+            except Exception:
+                app = ["kitty"] + app
+        (app and self._spawn(app)) or self._spawn(["missioncenter"]) or self._spawn(["gnome-system-monitor"])
 
     def open_winboat(self):
         """Same as clicking WinBoat's tray icon in the pill: ask the tray item to activate.

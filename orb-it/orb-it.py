@@ -107,15 +107,6 @@ except ImportError:
 P.RECOLOR = TH.recolor if TH else None
 
 
-def _hyprland():
-    """Orb-it is running under Hyprland (it gets a Hyprland page, and Launchpad's dock is nwg-dock-hyprland)."""
-    try:
-        import orb_desktop
-        return orb_desktop.is_hyprland()
-    except Exception:
-        return False
-
-
 def load_orbs():
     """The orbs command, as a module: status checks, start/stop, the doctor's fixes."""
     path = os.path.join(C, "orbs", "orbs")
@@ -146,10 +137,10 @@ FOCUS = P.Store(os.path.join(CFG, "focus-orb", "settings.json"), {
 TIME = P.Store(os.path.join(CFG, "time-orb", "settings.json"), {
     "seconds": True, "clock_24h": True, "battery_low": 25, "week_numbers": False, "todays_events": False,
     "hidden_tray": ["ulauncher"], "tray_icons": True, "quick_controls": True, "battery_moon": "dynamic",
-    "media": "dynamic", "calendar_app": "merkuro", "orb_shows": "moon", "orb_switch_s": 60, "panel_moon": True, "panel_weather": False,
+    "media": "dynamic", "calendar_app": "gnome-calendar", "orb_shows": "moon", "orb_switch_s": 60, "panel_moon": True, "panel_weather": False,
     "weather_source": "", "weather_place": {}, "weather_units": "c"}, ["time"])
 SYSTEM = P.Store(os.path.join(CFG, "system-orb", "settings.json"), {
-    "hot_c": 90, "refresh_open_s": 1, "refresh_closed_s": 2, "monitor_app": "plasma-systemmonitor",
+    "hot_c": 90, "refresh_open_s": 1, "refresh_closed_s": 2, "monitor_app": "missioncenter",
     "temp_dot": True}, ["system"])
 WORKSPACE = P.Store(os.path.join(CFG, "workspace-orb", "settings.json"), {
     "preview_w": 220, "min_strip": True, "lines_icons": True}, ["workspace"])
@@ -400,13 +391,10 @@ class Status:
 
     def report(self, then=None):
         def collect():
-            acc = O.accel()
             rep = O.Report()
             O.check_common(rep)
             for o in O.ORBS:
-                O.check_orb(o, acc, rep)
-            O.check_shortcut(O.CLOSE_ALL[1], os.path.join(C, O.CLOSE_ALL[2]), O.shortcut_for("close"), acc, rep,
-                             default_id="orbs-close-all.desktop", name="Close All Orbs")
+                O.check_orb(o, rep)
             O.check_inbox_links(rep)
             try:
                 import doctor_extra as DX                # Trajectory, Launchpad and Mission Control
@@ -621,10 +609,9 @@ class Window(Gtk.ApplicationWindow):
                  ("inbox", pages.inbox), ("system", pages.system),
                  ("workspace", pages.workspace), ("time", pages.time_), ("focus", pages.focus),
                  ("doctor", pages.doctor)]
-        if _hyprland():
-            import hyprland_page
-            built.insert(4, ("hyprland", hyprland_page.hyprland))
-            GLib.timeout_add(1500, hyprland_page.offer_other_bars, self)   # (another bar on screen: asks once)
+        import hyprland_page
+        built.insert(4, ("hyprland", hyprland_page.hyprland))
+        GLib.timeout_add(1500, hyprland_page.offer_other_bars, self)       # (another bar on screen: asks once)
         for key, build in built:
             page = build(self)
             line_up(page)
@@ -752,8 +739,7 @@ class Window(Gtk.ApplicationWindow):
         nav.pack_start(item("trajectory", "Trajectory", "trajectory"), False, False, 0)
         nav.pack_start(item("launchpad", "Launchpad", "launchpad"), False, False, 0)
         nav.pack_start(item("mission", "Mission Control", "mission"), False, False, 0)
-        if _hyprland():
-            nav.pack_start(item("hyprland", "Hyprland", "hyprland"), False, False, 0)
+        nav.pack_start(item("hyprland", "Hyprland", "hyprland"), False, False, 0)
         for key in ("inbox", "system", "workspace", "time", "focus"):
             nav.pack_start(item(key, key.capitalize(), key), False, False, 0)
         nav.pack_end(item("doctor", "Doctor", "doctor"), False, False, 0)
@@ -878,21 +864,13 @@ class Window(Gtk.ApplicationWindow):
         self.sheet(title, text, None, [ok])
 
     def _count_workspaces(self):
-        """How many workspaces KWin has, for the Workspace icon's dots (asked every few seconds, without waiting)."""
-        from gi.repository import Gio
-
-        def got(bus, res):
-            try:
-                v = bus.call_finish(res).unpack()[0]
-                P.set_workspaces(len(v))
-            except (GLib.Error, TypeError):
-                pass
+        """How many workspaces Hyprland has in use, for the Workspace icon's dots (asked every few seconds)."""
         try:
-            bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-            bus.call("org.kde.KWin", "/VirtualDesktopManager", "org.freedesktop.DBus.Properties", "Get",
-                     GLib.Variant("(ss)", ("org.kde.KWin.VirtualDesktopManager", "desktops")), GLib.VariantType("(v)"),
-                     Gio.DBusCallFlags.NONE, 1500, None, got)
-        except GLib.Error:
+            import orb_desktop
+            h = orb_desktop.hypr()
+            if h is not None:
+                P.set_workspaces(max(1, len([w for w in h.workspaces() if (w.get("id") or 0) > 0])))
+        except Exception:
             pass
         return True
 

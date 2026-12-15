@@ -1,13 +1,12 @@
 """The inbox's links to the desktop:
-- NotificationListener: sees every notification sent to Plasma (Plasma still shows them as
-  usual), by listening on the session bus the way dbus-monitor does.
+- NotificationListener: sees every notification sent on the session bus (your notification daemon still
+  shows them as usual), by listening the way dbus-monitor does.
 - raise_window(pids): brings forward the window of one of these processes (an agent's
-  terminal), through a tiny one-off KWin script."""
+  terminal), through Hyprland's socket."""
 import os
 import re
 import socket
 import subprocess
-import tempfile
 import threading
 import time
 
@@ -149,87 +148,13 @@ class NotificationListener:
         return False
 
 
-KWIN_JS = """
-const pids = %s;
-const mark = %s;
-let found = null;
-if (mark) {                 // a terminal showing tmux: the window whose title carries the agent's marker
-    for (const w of workspace.windowList()) {
-        if (w.normalWindow && w.caption && w.caption.indexOf(mark) >= 0) { found = w; break; }
-    }
-}
-if (!found) {
-    for (const w of workspace.windowList()) {
-        if (w.normalWindow && pids.indexOf(w.pid) >= 0) { found = w; break; }
-    }
-}
-if (found) {
-    if (found.minimized) found.minimized = false;
-    if (found.desktops && found.desktops.length && found.desktops.indexOf(workspace.currentDesktop) < 0)
-        workspace.currentDesktop = found.desktops[0];
-    workspace.activeWindow = found;
-}
-"""
-
-
 def _hypr():
-    """Hyprland's sockets (orbs/common/orb_desktop.py) on Hyprland, else None (KDE: KWin scripts)."""
+    """Hyprland's sockets (orbs/common/orb_desktop.py), or None when Hyprland can't be reached."""
     try:
         import orb_desktop as DT
-        return DT.hypr() if DT.is_hyprland() else None
+        return DT.hypr()
     except Exception:
         return None
-
-
-def unload_kwin_script(plugin):
-    if _hypr() is not None:
-        return
-    try:
-        Gio.bus_get_sync(Gio.BusType.SESSION, None).call_sync(
-            "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript",
-            GLib.Variant("(s)", (plugin,)), None, Gio.DBusCallFlags.NONE, 1000, None)
-    except GLib.Error:
-        pass
-
-
-def run_kwin_script(js, plugin, keep=False):
-    """Load and run a KWin script. A one-off is unloaded again after 1.5 s; with keep=True it
-    stays loaded (until unload_kwin_script(plugin))."""
-    try:
-        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-        fd, path = tempfile.mkstemp(prefix=plugin + "-", suffix=".js")
-        with os.fdopen(fd, "w") as f:
-            f.write(js)
-        try:
-            bus.call_sync("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript",
-                          GLib.Variant("(s)", (plugin,)), None, Gio.DBusCallFlags.NONE, 1000, None)
-        except GLib.Error:
-            pass
-        sid = bus.call_sync("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "loadScript",
-                            GLib.Variant("(ss)", (path, plugin)), GLib.VariantType("(i)"),
-                            Gio.DBusCallFlags.NONE, 2000, None).unpack()[0]
-        if sid < 0:
-            return False
-        for obj in (f"/Scripting/Script{sid}", f"/{sid}"):
-            try:
-                bus.call_sync("org.kde.KWin", obj, "org.kde.kwin.Script", "run", None, None,
-                              Gio.DBusCallFlags.NONE, 2000, None)
-                break
-            except GLib.Error:
-                continue
-
-        def cleanup():
-            if not keep:
-                unload_kwin_script(plugin)
-            try:
-                os.remove(path)                       # KWin has read it by now
-            except OSError:
-                pass
-            return False
-        GLib.timeout_add(1500, cleanup)
-        return True
-    except (GLib.Error, OSError):
-        return False
 
 
 def _parent(pid):
@@ -250,14 +175,14 @@ def _comm(pid):
 
 # Processes that are never the terminal itself, though a terminal can be started from them (its
 # window shouldn't count as the agent's terminal: e.g. the desktop or the panel being in front)
-NOT_A_TERMINAL = {"systemd", "plasmashell", "kwin_wayland", "kwin_x11", "krunner", "startplasma-wayland",
-                  "startplasma-way", "plasma_session", "sddm", "sddm-helper", "dbus-daemon", "init"}
+NOT_A_TERMINAL = {"systemd", "Hyprland", "hyprland", "start-hyprland", "uwsm", "waybar", "noctalia", "qs", "quickshell",
+                  "sddm", "sddm-helper", "greetd", "gdm", "dbus-daemon", "init"}
 
 
 def terminal_pids(pids):
     """The processes whose window shows this agent, nearest first. Usually its own ancestors
-    (agent <- shell <- Konsole). Inside tmux the chain ends at the tmux server instead, so add
-    the tmux clients attached to the agent's session, and their ancestors (the Konsole windows
+    (agent <- shell <- terminal). Inside tmux the chain ends at the tmux server instead, so add
+    the tmux clients attached to the agent's session, and their ancestors (the terminal windows
     showing that session)."""
     pids = [int(p) for p in pids if str(p).isdigit() or isinstance(p, int)]
     out = [p for p in pids if _comm(p) not in NOT_A_TERMINAL]
@@ -399,7 +324,7 @@ def showing_sessions(pane):
 def title_mark(pane, sessions=None):
     """Terminals such as Ghostty run all their windows in one process, so the process can't say which
     window shows the agent. Instead, every tmux session showing the agent's window briefly sets its
-    terminal's title to a marker that KWin can look for; a moment later the title goes back to normal."""
+    terminal's title to a marker that Hyprland can find; a moment later the title goes back to normal."""
     sessions = sessions if sessions is not None else showing_sessions(pane)
     ttys = [t for sess in sessions for t in _tmux("list-clients", "-t", sess, "-F", "#{client_tty}").splitlines() if t]
     if not ttys:
@@ -432,7 +357,6 @@ def title_mark(pane, sessions=None):
 def raise_window(pids, pane=None):
     """Bring forward the window showing the agent: in tmux, its own window and pane, in the terminal window
     showing that session (found by its title); otherwise the first normal window owned by one of `pids`."""
-    import json as _json
     mark = None
     pane = pane or tmux_pane(pids)
     if pane:
@@ -442,113 +366,25 @@ def raise_window(pids, pane=None):
     if not pids and not mark:
         return False
     h = _hypr()
-    if h is not None:
-        return h.raise_window(pids, mark)
-    return run_kwin_script(KWIN_JS % (_json.dumps(pids), _json.dumps(mark)), "inbox-orb-raise")
+    return h.raise_window(pids, mark) if h is not None else False
 
 
 # ------------------------------------------------------------------ which window is in front
-INBOX_BUS = "org.customizations.InboxOrb"
-INBOX_PATH = "/InboxOrb"
-INBOX_XML = f"""<node><interface name="{INBOX_BUS}">
-  <method name="ActiveWindow"><arg name="pid" type="i" direction="in"/></method>
-  <method name="ActiveMark"><arg name="yes" type="i" direction="in"/></method>
-</interface></node>"""
-ACTIVE_JS = f"""
-const w = workspace.activeWindow;
-callDBus("{INBOX_BUS}", "{INBOX_PATH}", "{INBOX_BUS}", "ActiveWindow", w ? w.pid : 0);
-"""
-# Is the window in front the one whose title carries this marker (see title_mark)? 1 or 0.
-MARK_JS = """
-const w = workspace.activeWindow;
-callDBus("%s", "%s", "%s", "ActiveMark", (w && w.caption && w.caption.indexOf(%%s) >= 0) ? 1 : 0);
-""" % (INBOX_BUS, INBOX_PATH, INBOX_BUS)
-
-
-# Loaded only while something waits for you in the inbox: KWin tells the inbox each time another
-# window comes to the front, instead of the inbox asking every second.
-WATCH_PLUGIN = "inbox-orb-watch"
-
-
 class ActiveWindow:
-    """Asks KWin which window is in front; KWin answers by calling ActiveWindow(pid) on the
-    inbox's own D-Bus name. ask(callback) calls callback(pid) once (0 if nobody answers).
-    A watcher script left loaded by an earlier inbox is unloaded at the start, off the main loop (KWin can be
-    slow)."""
-    def __init__(self):
-        self.waiting = []
-        self.ok = False
-        try:
-            self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-            node = Gio.DBusNodeInfo.new_for_xml(INBOX_XML)
-            self.bus.register_object(INBOX_PATH, node.interfaces[0], self._call, None, None)
-            Gio.bus_own_name_on_connection(self.bus, INBOX_BUS, Gio.BusNameOwnerFlags.REPLACE, None, None)
-            self.ok = True
-        except GLib.Error:
-            pass
-
-        self._tidy = None
-        if self.ok and _hypr() is None:              # one left behind by an earlier inbox
-            self._tidy = threading.Thread(target=unload_kwin_script, args=(WATCH_PLUGIN,), daemon=True)
-            self._tidy.start()
-
-    def _call(self, conn, sender, path, iface, method, params, inv):
-        inv.return_value(None)
-        if method == "ActiveMark":
-            yes = bool(int(params.unpack()[0]))
-            waiting, self.mark_waiting = getattr(self, "mark_waiting", []), []
-            for cb in waiting:
-                try:
-                    cb(yes)
-                except Exception:
-                    pass
-            return
-        if method == "ActiveWindow":
-            pid = int(params.unpack()[0])
-            self._answer(pid)
-
-    def ask_mark(self, mark, callback):
-        """callback(True) if the window in front carries `mark` in its title, else callback(False)."""
-        import json as _json
-        h = _hypr()
-        if h is not None:
-            yes = bool(mark) and mark in (h.active_window().get("title") or "")
-            GLib.idle_add(lambda: (callback(yes), False)[1])
-            return
-        if not self.ok:
-            callback(False)
-            return
-        self.mark_waiting = getattr(self, "mark_waiting", []) + [callback]
-        if not run_kwin_script(MARK_JS % _json.dumps(mark), "inbox-orb-mark"):
-            waiting, self.mark_waiting = self.mark_waiting, []
-            for cb in waiting:
-                cb(False)
-
-    def _answer(self, pid):
-        waiting, self.waiting = self.waiting, []
-        for cb in waiting:
-            try:
-                cb(pid)
-            except Exception:
-                pass
-        return False
-
+    """Asks Hyprland which window is in front. ask(callback) calls callback(pid) once (0 if it can't say);
+    ask_mark(mark, callback) calls callback(True) if that window's title carries mark (see title_mark)."""
     def ask(self, callback):
         h = _hypr()
-        if h is not None:
-            pid = h.active_window().get("pid") or 0
-            GLib.idle_add(lambda: (callback(int(pid)), False)[1])
-            return
-        if not self.ok:
-            callback(0)
-            return
-        first = not self.waiting
-        self.waiting.append(callback)
-        if first:
-            if not run_kwin_script(ACTIVE_JS, "inbox-orb-active"):
-                self._answer(0)
-                return
-            GLib.timeout_add(1500, lambda: self._answer(0) if self.waiting else False)
+        try:
+            pid = int((h.active_window() or {}).get("pid") or 0) if h is not None else 0
+        except (TypeError, ValueError):
+            pid = 0
+        GLib.idle_add(lambda: (callback(pid), False)[1])
+
+    def ask_mark(self, mark, callback):
+        h = _hypr()
+        yes = bool(mark) and h is not None and mark in ((h.active_window() or {}).get("title") or "")
+        GLib.idle_add(lambda: (callback(yes), False)[1])
 
 
 # ------------------------------------------------------------------ answering a prompt already on screen (tmux)
@@ -641,9 +477,9 @@ NOTIFY_XML = """<node><interface name="org.freedesktop.Notifications">
 
 class NotificationServer:
     """The desktop's notification service, run by the inbox when nothing else provides one
-    (Plasma only does while its Notifications widget is on a panel). Apps get proper answers,
-    and every notification goes into the inbox; there are no popups. If Plasma's service starts
-    later it takes over (we allow that), and the inbox goes back to listening in.
+    (mako, dunst, swaync or your shell's own). Apps get proper answers, and every notification goes into the
+    inbox; there are no popups. If another notification service starts later it takes over (we allow that),
+    and the inbox goes back to listening in.
       on_notify(app, summary, body, hints, actions, id, replaces_id)
       on_close(id)                      the app took it back
       on_quiet(bool)                    an app (e.g. the focus orb) asked for quiet, or stopped"""
@@ -750,7 +586,7 @@ class NotificationServer:
 
     def invoke(self, nid, key, token=None):
         """You chose one of the notification's actions in the inbox. On Wayland the app needs an activation
-        token to bring its window forward, sent just before the action (as Plasma does)."""
+        token to bring its window forward, sent just before the action (as notification daemons do)."""
         if nid:
             if token:
                 self._emit("ActivationToken", GLib.Variant("(us)", (int(nid), token)))

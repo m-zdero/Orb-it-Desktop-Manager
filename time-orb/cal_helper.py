@@ -12,7 +12,9 @@ try:
 except Exception:
     ZoneInfo = None
 
-AKONADI_FILES = os.path.expanduser("~/.local/share/akonadi/file_db_data")
+# where calendars are kept as .ics files (vdirsyncer and most calendar tools sync to these)
+CAL_DIRS = [os.path.expanduser("~/.local/share/calendars"), os.path.expanduser("~/.calendars"),
+            os.path.expanduser("~/.local/share/evolution/calendar")]
 _CACHE = {"at": 0.0, "events": None}
 CACHE_SECONDS = 60
 
@@ -20,10 +22,8 @@ CACHE_SECONDS = 60
 # The calendar apps the Time orb can open (Orb-it lists the installed ones): key, name, commands to try
 # (the first found runs, with these arguments), and its launcher id for gtk-launch (Flatpak installs).
 CALENDAR_APPS = [
-    ("merkuro", "Merkuro", [["merkuro-calendar"], ["merkuro"]], "org.kde.merkuro.calendar"),
-    ("korganizer", "KOrganizer", [["korganizer"]], "org.kde.korganizer"),
-    ("thunderbird", "Thunderbird", [["thunderbird", "-calendar"]], "org.mozilla.Thunderbird"),
     ("gnome-calendar", "GNOME Calendar", [["gnome-calendar"]], "org.gnome.Calendar"),
+    ("thunderbird", "Thunderbird", [["thunderbird", "-calendar"]], "org.mozilla.Thunderbird"),
     ("evolution", "Evolution", [["evolution", "-c", "calendar"]], "org.gnome.Evolution"),
 ]
 LAUNCHER_DIRS = [os.path.expanduser("~/.local/share/applications"), "/usr/share/applications",
@@ -39,11 +39,10 @@ def calendar_installed(key):
     return False
 
 
-def open_calendar(key="merkuro"):
-    """Open the calendar app chosen in Orb-it (Merkuro if that one isn't there)."""
-    for k, _name, cmds, did in CALENDAR_APPS:
-        if k != key:
-            continue
+def open_calendar(key="gnome-calendar"):
+    """Open the calendar app chosen in Orb-it (else the first one installed)."""
+    order = [a for a in CALENDAR_APPS if a[0] == key] + [a for a in CALENDAR_APPS if a[0] != key]
+    for k, _name, cmds, did in order:
         for c in cmds:
             if shutil.which(c[0]):
                 subprocess.Popen(c, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -52,80 +51,12 @@ def open_calendar(key="merkuro"):
             subprocess.Popen(["gtk-launch", did], start_new_session=True,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return
-    if key != "merkuro":
-        open_calendar("merkuro")
-        return
-    subprocess.Popen(["gtk-launch", "org.kde.merkuro.calendar"], start_new_session=True,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 # ------------------------------------------------------------------ reading
-def _akonadi_external(name):
-    """Akonadi keeps big items as files in file_db_data (sometimes in a sub-folder)."""
-    name = os.path.basename(name)
-    for p in [os.path.join(AKONADI_FILES, name)] + glob.glob(os.path.join(AKONADI_FILES, "*", name)):
-        if os.path.isfile(p):
-            try:
-                return open(p, encoding="utf-8", errors="ignore").read()
-            except OSError:
-                pass
-    return None
-
-
-def _read_akonadi():
-    sock = f"/run/user/{os.getuid()}/akonadi/mysql.socket"
-    cli = shutil.which("mariadb") or shutil.which("mysql")
-    if not (cli and os.path.exists(sock)):
-        return []
-    base = [cli, f"--socket={sock}", "-D", "akonadi", "-N", "-B", "-e"]
-    # Only calendar items (not mail), including ones stored as external files.
-    sql = ("SELECT HEX(p.data), p.storage FROM parttable p "
-           "JOIN pimitemtable i ON p.pimItemId = i.id "
-           "JOIN mimetypetable m ON i.mimeTypeId = m.id "
-           "WHERE m.name LIKE 'application/x-vnd.akonadi.calendar.%';")
-    blobs = []
-    try:
-        out = subprocess.check_output(base + [sql], text=True, stderr=subprocess.DEVNULL, timeout=5)
-        for line in out.splitlines():
-            cols = line.split("\t")
-            if not cols or cols[0] in ("", "NULL"):
-                continue
-            try:
-                data = bytes.fromhex(cols[0]).decode("utf-8", errors="ignore")
-            except ValueError:
-                continue
-            storage = cols[1].strip() if len(cols) > 1 else "0"
-            if storage == "0":
-                blobs.append(data)
-            else:                                    # 1 = external file, 2 = foreign path
-                ext = _akonadi_external(data.strip()) if storage == "1" else (
-                    open(data.strip(), encoding="utf-8", errors="ignore").read() if os.path.isfile(data.strip()) else None)
-                if ext:
-                    blobs.append(ext)
-        return blobs
-    except Exception:
-        pass
-    # Older schema fallback
-    try:
-        sql = "SELECT HEX(data) FROM parttable WHERE data LIKE '%BEGIN:VEVENT%';"
-        out = subprocess.check_output(base + [sql], text=True, stderr=subprocess.DEVNULL, timeout=5)
-        for line in out.splitlines():
-            line = line.strip()
-            if line and line != "NULL":
-                try:
-                    blobs.append(bytes.fromhex(line).decode("utf-8", errors="ignore"))
-                except ValueError:
-                    pass
-    except Exception:
-        pass
-    return blobs
-
-
 def _read_all_vcal_blobs():
-    blobs = _read_akonadi()
-    for r in (os.path.expanduser("~/.local/share/korganizer"),
-              os.path.expanduser("~/.local/share/merkuro"),
-              os.path.expanduser("~/.local/share/calendars")):
+    blobs = []
+    for r in CAL_DIRS:
         if os.path.isdir(r):
             for dp, _, files in os.walk(r):
                 for f in files:
@@ -311,7 +242,7 @@ def build_schedule_box():
 
         fresh = _CACHE["events"] is not None and time.monotonic() - _CACHE["at"] < CACHE_SECONDS
         if not fresh:
-            # reading Akonadi's database can take a while: never on the main loop (it froze the orb)
+            # reading every calendar file can take a while: never on the main loop
             wait = Gtk.Label(label="Loading…")
             wait.set_halign(Gtk.Align.START)
             wait.set_name("sched-empty")

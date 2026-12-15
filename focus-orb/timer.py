@@ -17,7 +17,7 @@ DEFAULTS = {
     "dnd": True,                # Do Not Disturb while a focus session runs
     "chime": True,              # play a sound when time is up
     "flash": True,              # pulse the orb when time is up (False: a steady ring)
-    "calendar": True,           # plan the day around your Merkuro calendar and start blocks on time
+    "calendar": True,           # plan the day around your calendar (.ics) and start blocks on time
     "work_start": "09:00", "work_end": "17:00",   # the hours the plan fills
     "buffer_min": 5,            # a focus session ends this long before an event
     "min_focus": 10,            # don't plan a focus session shorter than this

@@ -71,7 +71,7 @@ file = "{target}/user.js"
 line = 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true); // Orb-it'
 
 # websites follow light and dark: "Website appearance: Automatic", which goes with the browser's theme (and that
-# with KDE's), live, as the system switches. (A site that has only one look keeps it.)
+# with the system's), live, as the system switches. (A site that has only one look keeps it.)
 [[lines]]
 file = "{target}/user.js"
 match = '^\s*user_pref\("layout\.css\.prefers-color-scheme\.content-override"'

@@ -1,10 +1,10 @@
-# Flatpak apps: read access to your GTK and KDE colours (a user override for all of them), so they follow the
-# KDE colours too; each app shows it when it restarts. Built in (it edits Flatpak's own override file).
+# Flatpak apps: read access to your GTK settings (a user override for all of them), so they follow the style
+# too; each app shows it when it restarts. Built in (it edits Flatpak's own override file).
 id = "flatpak"
 name = "Flatpak apps"
 when = "restart"
 order = 90
-about = "Lets Flatpak apps read your GTK and KDE colours."
+about = "Lets Flatpak apps read your GTK settings."
 builtin = "flatpak"
 
 [detect]
