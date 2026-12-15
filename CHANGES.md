@@ -1,5 +1,8 @@
 # What's new in Orb-it
 
+## 2026-12-15 00:30
+fixed notification indicator when pulsing is off.
+
 ## 2026-12-14 23:17
 fixed issues with keyboard navigation.
 

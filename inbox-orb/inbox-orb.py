@@ -1396,8 +1396,10 @@ class Inbox(Gtk.Window):
         c, R = W / 2, W / 2
         states = [s.get("state") for s in self.agents.values()      # not one that's asking in its terminal
                   if (s["key"], s.get("since")) not in self._quiet and s["key"] not in self._deciding]
-        pulsing = bool(self.approval_unseen) and not self.open and self.settings["flash"]
-        k = self._wave() if pulsing else 0.0
+        waiting = bool(self.approval_unseen) and not self.open
+        pulsing = waiting and self.settings["flash"]
+        # waiting for you: the orb pulses yellow, or (Pulse to get attention off) turns yellow and stays so
+        k = self._wave() if pulsing else (1.0 if waiting else 0.0)
         if not self.open or k > 0:
             # Closed, the orb has its own dark disc. Open, the panel is behind it: a disc there
             # would poke out past the panel's rounded corner and look like the orb had moved.

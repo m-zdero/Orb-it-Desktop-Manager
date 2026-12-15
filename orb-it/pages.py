@@ -2951,7 +2951,8 @@ def universe(win):
 
     # Behaviour
     be = card("Behaviour")
-    be.pack_start(row("Pulse to get attention", "Off: a steady ring instead", P.switch(INBOX, "flash", (FOCUS,))),
+    be.pack_start(row("Pulse to get attention", "Off: the orb turns yellow and stays that way",
+                      P.switch(INBOX, "flash", (FOCUS,))),
                   False, False, 0)
     r = row("Chime when something needs you", "x", P.switch(INBOX, "chime", (FOCUS,)))
     P.ai_text(r.sub_label, "Agents, meetings, and the focus timer alarm",
