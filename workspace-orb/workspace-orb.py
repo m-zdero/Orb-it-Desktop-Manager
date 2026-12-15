@@ -879,8 +879,9 @@ class WorkspaceOrb(Gtk.Window):
             self._redraw_cards()
             if self.link:
                 self.link.opening()               # the orb losing focus to us stays open
-            GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)
-            self.present()
+            if not (self.link and self.link.opened_by_hover()):   # opened by the mouse: no keyboard
+                GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)
+                self.present()
         else:
             ctx.remove_class("open")
             self.strip.hide()

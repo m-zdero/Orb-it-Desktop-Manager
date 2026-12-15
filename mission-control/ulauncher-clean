@@ -1,19 +1,45 @@
 #!/bin/bash
-# Wait for this session's display. After logging out and back in, autostart can run
-# before KWin is up, with the previous session's display name: pick up the current
-# one from the session environment and wait (up to 30 s) until it actually exists.
 wait_for_display() {
-    local rt="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" k v i
+    # The display this was started with wins if it's really there. Else the session's (after logging out and
+    # back in, autostart can run before KWin is up, with the previous session's display name), but only a
+    # display that exists: a stale or nested one (a test's wayland-2, say) would leave the app on X11.
+    local rt="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" k v i s
     for i in $(seq 1 60); do
+        if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -S "$rt/$WAYLAND_DISPLAY" ]; then return 0; fi
         while IFS='=' read -r k v; do
-            case "$k" in WAYLAND_DISPLAY|DISPLAY) export "$k=$v" ;; esac
+            case "$k" in
+                WAYLAND_DISPLAY) [ -S "$rt/$v" ] && export WAYLAND_DISPLAY="$v" ;;
+                DISPLAY) [ -n "${DISPLAY:-}" ] || export DISPLAY="$v" ;;
+            esac
         done < <(systemctl --user show-environment 2>/dev/null)
         if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -S "$rt/$WAYLAND_DISPLAY" ]; then return 0; fi
+        if [ "$i" -ge 10 ]; then                  # 5 s on: whichever Wayland display there is, if there's only one
+            set -- "$rt"/wayland-[0-9]*
+            s=""; for v in "$@"; do [ -S "$v" ] && { [ -z "$s" ] && s="$v" || s="many"; }; done
+            if [ -n "$s" ] && [ "$s" != many ]; then export WAYLAND_DISPLAY="${s##*/}"; return 0; fi
+        fi
         sleep 0.5
     done
     return 0    # try anyway; the app reports its own error if there is still no display
 }
 wait_for_display
+# Orbs are layer-shell surfaces on Wayland. A GDK_BACKEND=x11 passed on from a terminal or another app would
+# make them ordinary X11 windows (in the taskbar, tiled, no orb), so it isn't passed on to them.
+if [ -n "${WAYLAND_DISPLAY:-}" ]; then unset GDK_BACKEND; fi
+
+# Off the Trajectory map (Orb-it), Mission Control doesn't run, as an orb without a spot doesn't. (A layout that
+# can't be read, or no placement code: it runs, as it always did.)
+C="${CUSTOMIZATIONS:-/customizations}"
+if /usr/bin/python3 -I - "$C/orbs/common" 2>/dev/null <<'PYEOF'
+import sys
+sys.path.insert(0, sys.argv[1])
+import placement as PL
+sys.exit(0 if not PL.mission_on_map() else 1)
+PYEOF
+then
+    echo "Mission Control isn't on the Trajectory map (Orb-it), so it doesn't run. Put it on the map and it starts." >&2
+    exit 0
+fi
 
 exec /usr/bin/python3 -c '
 import os, shutil, subprocess, sys, traceback
@@ -340,6 +366,47 @@ def fade_hover(win, on):
     fade_update(win)
     return False
 
+HOVER = {"open": 0, "close": 0, "by": False, "in": False}  # by: opened by resting the mouse on the orb that stays
+HOVER_OPEN_MS, HOVER_CLOSE_MS = 350, 600                     # (as the other orbs: Universe-all, Open on hover)
+
+def hover_cancel(which):
+    if HOVER[which]:
+        GLib.source_remove(HOVER[which])
+        HOVER[which] = 0
+
+def hover_enter(win):
+    """The mouse on the bar or the orb that stays: resting on the orb opens the bar (when Open on hover is on)."""
+    HOVER["in"] = True
+    hover_cancel("close")
+    P = PLACE["p"]
+    if (P is not None and PLACE["collapsed"] and MINI["on"] and not MINI["id"] and not HOVER["open"]
+            and P.hover_open()):
+        def go():
+            HOVER["open"] = 0
+            if HOVER["in"] and PLACE["collapsed"] and not CLOSING["on"]:
+                HOVER["by"] = True
+                win.show_window()
+            return False
+        HOVER["open"] = GLib.timeout_add(HOVER_OPEN_MS, go)
+
+def hover_leave(win):
+    """Opened by the mouse and not used yet: the mouse leaving closes it again."""
+    HOVER["in"] = False
+    hover_cancel("open")
+    if HOVER["by"] and not PLACE["collapsed"] and not HOVER["close"]:
+        def go():
+            HOVER["close"] = 0
+            if HOVER["by"] and not HOVER["in"] and not PLACE["collapsed"] and win.get_visible():
+                HOVER["by"] = False
+                win.hide()
+            return False
+        HOVER["close"] = GLib.timeout_add(HOVER_CLOSE_MS, go)
+
+def hover_used(*_):
+    """A click or typing in the bar: it stays open, as if opened with the shortcut."""
+    HOVER["by"] = False
+    hover_cancel("close")
+
 def draw_mini(win, cr):
     """The small orb (growing into the bar orb, or back), drawn in the bar theme."""
     if not MINI["on"]:
@@ -526,11 +593,18 @@ def patch_window():
         if P is not None and P.on:
             self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.ENTER_NOTIFY_MASK |
                             Gdk.EventMask.LEAVE_NOTIFY_MASK)
-            self.connect("enter-notify-event", lambda w, e: fade_hover(w, True))
-            self.connect("leave-notify-event", lambda w, e: fade_hover(w, False)
+            self.connect("enter-notify-event", lambda w, e: (hover_enter(w), fade_hover(w, True))[1])
+            self.connect("leave-notify-event", lambda w, e: (hover_leave(w), fade_hover(w, False))[1]
                          if e.detail != Gdk.NotifyType.INFERIOR else False)
             self.connect("button-press-event", lambda w, e: (w.show_window(), True)[1] if PLACE["collapsed"] else False)
-            P.watch(lambda: reorb(self), (ZCFG.PATH,) if ZCFG is not None else ())
+            press = Gtk.GestureMultiPress.new(self)            # sees a click in the bar before the bar does
+            press.set_button(0)
+            press.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+            press.connect("pressed", lambda *a: hover_used() if not PLACE["collapsed"] else None)
+            HOVER["press"] = press
+            if entry:
+                entry.connect("changed", lambda e: hover_used() if e.get_text() else None)
+            P.watch(lambda: (reorb(self), P.stop_if_off_map()), (ZCFG.PATH,) if ZCFG is not None else ())
             GLib.idle_add(lambda: reorb(self) and False)
 
     orig_hide = W.hide
@@ -540,6 +614,8 @@ def patch_window():
         """Closed, with the orb staying on screen (Mission Control: Look, Orb always on screen)."""
         PLACE["collapsed"] = True
         CLOSING["on"] = False
+        HOVER["by"] = False
+        hover_cancel("close")
         P = PLACE["p"]
         P.keyboard(False)
         new_deity()

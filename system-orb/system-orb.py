@@ -814,9 +814,10 @@ class Orb(Gtk.Window):
         self._sync_vm_visibility()
         if self.open and self.link:
             self.link.opening()                   # the orb losing focus to us stays open
-        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE if self.open
+        keys = self.open and not (self.link and self.link.opened_by_hover())   # opened by the mouse: no keyboard
+        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE if keys
                                         else GtkLayerShell.KeyboardMode.NONE)
-        if self.open:
+        if keys:
             self.present()
         self.resize(1, 1)
         if self.link:

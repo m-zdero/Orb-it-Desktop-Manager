@@ -1145,8 +1145,9 @@ class CornerPill(Gtk.Window):
         active = self.tray_open or self.cal_open or self.moon_open
         if active and self.link and not self.is_active():
             self.link.opening()                   # the orb losing focus to us stays open
-        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE if active else GtkLayerShell.KeyboardMode.NONE)
-        if active:
+        keys = active and not (self.link and self.link.opened_by_hover())   # opened by the mouse: no keyboard
+        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE if keys else GtkLayerShell.KeyboardMode.NONE)
+        if keys:
             self.present()
         if self.link:
             self.link.announce()

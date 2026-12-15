@@ -556,9 +556,10 @@ class Pomodoro(Gtk.Window):
             self._choose_shape()
         if self.open and self.link:
             self.link.opening()                   # the orb losing focus to us stays open
-        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE if self.open
+        keys = self.open and not (self.link and self.link.opened_by_hover())   # opened by the mouse: no keyboard
+        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE if keys
                                         else GtkLayerShell.KeyboardMode.NONE)
-        if self.open:
+        if keys:
             self.present()
             self.set_focus(None)                  # nothing focused: Enter is Start / Pause until you point at a button
         self.resize(1, 1)

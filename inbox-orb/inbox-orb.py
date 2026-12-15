@@ -544,10 +544,12 @@ class Inbox(Gtk.Window):
             self._choose_shape()
             if self.link:
                 self.link.opening()
-        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE if self.open
+        keys = self.open and not (self.link and self.link.opened_by_hover())   # opened by the mouse: no keyboard
+        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE if keys
                                         else GtkLayerShell.KeyboardMode.NONE)
         if self.open:
-            self.present()
+            if keys:
+                self.present()
             self.set_focus(None)                  # nothing focused: Enter does nothing until you point at a button
             for b in (self.clear_btn, self.dnd_btn):
                 if not getattr(b, "_hover_focus", False):

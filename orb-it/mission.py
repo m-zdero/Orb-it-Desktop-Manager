@@ -53,6 +53,9 @@ def _small(text, cb, tip=None):
     return b
 
 
+FOLDER_ROW_H = 40          # a folder in Where it looks: one line or two, every row the same
+
+
 def _home(p):
     return p.replace(os.path.expanduser("~"), "~", 1) if p.startswith(os.path.expanduser("~")) else p
 
@@ -128,8 +131,9 @@ def launcher_strip(win, change):
 
     def show():
         pids, mb, secs = win.status.procs.get("mission", ([], 0, 0))
-        run_d.set_color(PG.GREEN if pids else PG.RED)
-        run_l.set_text("Running" if pids else "Not running")
+        off = not pids and "mission" in win.status.off_map
+        run_d.set_color(PG.GREEN if pids else ("#93a1ac" if off else PG.RED))
+        run_l.set_text("Running" if pids else ("Off · not on the Trajectory map" if off else "Not running"))
         sub = '<span foreground="#93a1ac">{}</span> {}'
         mem.set_markup(sub.format("Memory", f"{mb} MB" if pids else "—"))
         up.set_markup(sub.format("Up", PG.O.age(secs) if pids else "—"))
@@ -148,6 +152,9 @@ def mission(win):
         return pg
 
     def act(fn, says):
+        if fn is not K.stop and "mission" in win.status.off_map:
+            win.say("Mission Control isn't on the Trajectory map: put it there and it starts", 6)
+            return
         win.say(says)
         P.in_background(fn, lambda r: (win.say(r[1] if not isinstance(r, Exception) else str(r)), win.status.tick()))
     pg.pack_start(PG.header("mission", "Mission Control", blurb, (
@@ -494,13 +501,15 @@ def mission(win):
     # ------------------------------------------------------------------ Where it looks
     wl = card("Where it looks")
     wl.pack_start(label("File names", "rowlabel"), False, False, 0)
-    roots_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+    roots_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
     wl.pack_start(roots_box, False, False, 0)
     depth_adj = Gtk.Adjustment(value=4, lower=1, upper=8, step_increment=1)
     depth = Gtk.SpinButton(adjustment=depth_adj, digits=0)
     wl.pack_start(row("How deep", "Folders inside folders it goes into", depth), False, False, 0)
-    wl.pack_start(label("Text in files", "rowlabel"), False, False, 6)
-    content_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+    text_in = label("Text in files", "rowlabel")
+    text_in.set_margin_top(10)                            # (a heading: more room above it than below)
+    wl.pack_start(text_in, False, False, 0)
+    content_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
     wl.pack_start(content_box, False, False, 0)
     right.pack_start(wl, False, False, 0)
 
@@ -510,10 +519,13 @@ def mission(win):
                 box_.remove(c)
             for d in st["cfg"][key]:
                 there = os.path.isdir(K.Z.expand(d))
-                box_.pack_start(row(_home(K.Z.expand(d)), None if there else "Not there", _small(
-                    "×", lambda d=d, key=key: drop_dir(key, d), "Don't look here")), False, False, 0)
+                folder = row(_home(K.Z.expand(d)), None if there else "Not there", _small(
+                    "×", lambda d=d, key=key: drop_dir(key, d), "Don't look here"))
+                folder.set_size_request(-1, FOLDER_ROW_H)       # the same height, with "Not there" under it or not
+                box_.pack_start(folder, False, False, 0)
             add = button("+  Add a folder", lambda key=key: add_dir(key))
             add.set_halign(Gtk.Align.START)
+            add.set_margin_top(2)
             box_.pack_start(add, False, False, 0)
             box_.show_all()
         depth_adj.set_value(st["cfg"]["file_depth"])
@@ -950,6 +962,9 @@ def mission(win):
     answer_step = label("", "rowlabel", wrap=True)
     answer = label("", "sub", wrap=True)
     answer.set_selectable(True)
+    for w in (answer_step, answer):                       # no room kept for an answer until there is one
+        w.set_no_show_all(True)
+        w.connect("notify::label", lambda w, _p: w.set_visible(bool(w.get_text())))
     tq.pack_start(answer_step, False, False, 0)
     tq.pack_start(answer, False, False, 0)
     right.pack_start(tq, False, False, 0)

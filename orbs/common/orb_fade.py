@@ -5,6 +5,9 @@
   "stay_open": true        an open orb stays open when you click somewhere else
   "hidden_orbs": ["time"]  these orbs don't show while closed (no orb, no clicks there): their shortcut still
                            opens them at their spot, and they go again once closed
+  "open_on_hover": true    a closed orb opens when the mouse rests on it (HOVER_OPEN_S), without taking the
+                           keyboard, and closes again when the mouse leaves (HOVER_CLOSE_S) unless you clicked
+                           in it (then it's open as if clicked: keyboard and all)
 
 A see-through orb also turns solid while it needs you: an orb's window says so with an
 orb_needs_you() method (the inbox: an agent waiting for approval; the focus orb: time's up), checked
@@ -20,12 +23,13 @@ from gi.repository import Gdk, Gio, GLib
 
 import theme as TH
 
-LIVE = {"fade_closed": False, "closed_opacity": 50, "stay_open": False, "hidden_orbs": []}
+LIVE = {"fade_closed": False, "closed_opacity": 50, "stay_open": False, "hidden_orbs": [], "open_on_hover": False}
 ORBS = ("inbox", "system", "workspace", "time", "focus")
 LINK_NAMES = {"inbox": "inbox", "system": "system", "workspaces": "workspace", "pill": "time", "pomodoro": "focus"}
 _listeners = []
 _monitor = None
 FADE_IN_S, FADE_OUT_S = 0.12, 0.45      # quick to show up under the mouse, gentle going back
+HOVER_OPEN_S, HOVER_CLOSE_S = 0.35, 0.6  # resting on a closed orb opens it; away that long closes it again
 
 
 def _read():
@@ -41,6 +45,7 @@ def _read():
     LIVE["stay_open"] = t.get("stay_open") is True
     h = t.get("hidden_orbs")
     LIVE["hidden_orbs"] = [o for o in h if o in ORBS] if isinstance(h, list) else []
+    LIVE["open_on_hover"] = t.get("open_on_hover") is True
 
 
 def _changed(*_):
@@ -74,6 +79,11 @@ def hidden(orb):
     """This orb (inbox, system, workspace, time, focus) doesn't show while closed."""
     _watch()
     return orb in LIVE["hidden_orbs"]
+
+
+def open_on_hover():
+    _watch()
+    return LIVE["open_on_hover"]
 
 
 def on_change(cb):
@@ -210,3 +220,111 @@ class Fade:
                 return False
             return True
         self._anim = GLib.timeout_add(16, step)
+
+
+class Hover:
+    """Open on hover (LIVE["open_on_hover"]): a closed orb opens when the mouse rests on it, without the keyboard;
+    by_hover says it's open that way, and then it closes again soon after the mouse leaves. A click in it makes it
+    an ordinary open orb (keyboard and all), as if it had been opened with a click.
+    open_self(), close_self(), is_open(): the orb's own; take_keyboard(): give it the keyboard (it's open)."""
+    def __init__(self, window, is_open, open_self, close_self, take_keyboard, hidden=lambda: False):
+        _watch()
+        self.window, self.is_open = window, is_open
+        self.open_self, self.close_self, self.take_keyboard, self.hidden = open_self, close_self, take_keyboard, hidden
+        self.by_hover = False
+        self.inside = False
+        self._open_t = 0
+        self._close_t = 0
+        window.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK
+                          | Gdk.EventMask.BUTTON_PRESS_MASK)
+        window.connect("enter-notify-event", self._enter)
+        window.connect("leave-notify-event", self._leave)
+        from gi.repository import Gtk                    # (the orb has loaded GTK 3 already)
+        self._press = Gtk.GestureMultiPress.new(window)      # sees each click before the orb's own buttons do
+        self._press.set_button(0)
+        self._press.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        self._press.connect("pressed", self._clicked)
+
+    def _cancel(self, which):
+        t = getattr(self, which)
+        if t:
+            GLib.source_remove(t)
+            setattr(self, which, 0)
+
+    def _opened(self):
+        try:
+            return bool(self.is_open())
+        except Exception:
+            return False
+
+    def _enter(self, w, ev):
+        self.inside = True
+        self._cancel("_close_t")
+        if LIVE["open_on_hover"] and not self._opened() and not self._open_t and not self.hidden():
+            self._open_t = GLib.timeout_add(int(HOVER_OPEN_S * 1000), self._open_now)
+        return False
+
+    def _leave(self, w, ev):
+        if ev.detail == Gdk.NotifyType.INFERIOR:      # into one of its own parts: still on it
+            return False
+        self.inside = False
+        self._cancel("_open_t")
+        if self.by_hover and self._opened() and not self._close_t:
+            self._close_t = GLib.timeout_add(int(HOVER_CLOSE_S * 1000), self._close_now)
+        return False
+
+    def _open_now(self):
+        self._open_t = 0
+        if not self.inside or self._opened() or not LIVE["open_on_hover"]:
+            return False
+        self.by_hover = True                           # (before it opens: losing the keyboard isn't a click away)
+        try:
+            self.open_self()
+        except Exception:
+            self.by_hover = False
+            return False
+        if not self._opened():
+            self.by_hover = False
+            return False
+        GLib.idle_add(self._no_keyboard)
+        return False
+
+    def _no_keyboard(self):
+        """Opened by the mouse: what you're typing in keeps the keyboard."""
+        if not self.by_hover:
+            return False
+        try:
+            from gi.repository import GtkLayerShell as gi_ls
+            gi_ls.set_keyboard_mode(self.window, gi_ls.KeyboardMode.NONE)
+        except Exception:
+            pass
+        return False
+
+    def _close_now(self):
+        self._close_t = 0
+        if self.by_hover and not self.inside and self._opened():
+            self.by_hover = False
+            try:
+                self.close_self()
+            except Exception:
+                pass
+        elif not self._opened():
+            self.by_hover = False
+        return False
+
+    def _clicked(self, *_a):
+        if self.by_hover:
+            self.by_hover = False                      # a click in it: an ordinary open orb from now on
+            self._cancel("_close_t")
+            if self._opened():
+                try:
+                    self.take_keyboard()
+                except Exception:
+                    pass
+        return False
+
+    def closed(self):
+        """The orb closed (any way): forget it was opened by the mouse."""
+        if not self._opened():
+            self.by_hover = False
+            self._cancel("_close_t")

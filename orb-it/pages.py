@@ -462,16 +462,18 @@ def universe_strip(win):
             import launchpad_core as LCK
             P.in_background(LCK.dock_hiding, got_dock)
         orbs = [o[0] for o in O.ORBS if o[0] not in win.status.off_map]     # (off the map: not meant to run)
-        if win._launcher_set_up():
+        launcher = win._launcher_set_up()
+        if launcher and "mission" not in win.status.off_map:
             orbs.append("mission")                     # Mission Control's launcher
         got = [win.status.procs.get(k, ([], 0, 0)) for k in orbs]
         running = [g for g in got if g[0]]
         n, total = len(running) + (1 if dock["running"] else 0), len(orbs) + 1     # (+ Launchpad)
-        off = len(O.ORBS) - len([o for o in orbs if o != "mission"])
+        off = len(O.ORBS) - len([o for o in orbs if o != "mission"]) + \
+            (1 if launcher and "mission" in win.status.off_map else 0)
         run_d.set_color(GREEN if n == total else (AMBER if n else RED))
         run_l.set_text((f"{n} of {total} running" if n != total else f"All {total} running") +
                        (f" · {off} off the map" if off else ""))
-        r.set_tooltip_text("The orbs, Mission Control and Launchpad (the dock)" +
+        r.set_tooltip_text("The orbs, Mission Control and Launchpad (the dock). Off the Trajectory map, they don't run" +
                            ("" if dock["running"] is not False else " · Launchpad: the dock isn't running"))
         sub = '<span foreground="#93a1ac">{}</span> {}'
         mb = sum(g[1] for g in running)
@@ -584,7 +586,7 @@ def placement_cards(win, changed=None):
         try:                                             # an orb put back on the map starts (off it, it stops itself)
             keys = [s_["key"] for s_ in state["screens"] if s_.get("key")] or None
             if "on_map" not in state:
-                state["on_map"] = {o for o in SPOT.ORBS if SPOT.on_map(o, keys)}
+                state["on_map"] = SPOT.placed_now(keys)
             else:
                 before = set(state["on_map"])
                 P.in_background(lambda: SPOT.start_new(before, keys), started)
@@ -2931,6 +2933,8 @@ def universe(win):
     vi.pack_start(level, False, False, 0)
     vi.pack_start(row("Popup persistence", "Open orbs do not close when you click away. Click the orb to close it",
                       P.switch(THEME, "stay_open")), False, False, 0)
+    vi.pack_start(row("Open on hover", "Rest the mouse on an orb to open it. It closes when the mouse leaves, "
+                      "unless you click in it", P.switch(THEME, "open_on_hover")), False, False, 0)
     vi.pack_start(row("Edge colouring around open orbs", None,
                       choice_combo(THEME, "panel_outline", [("accent", "Style accent"), ("subtle", "Subtle"),
                                                             ("none", "None")])), False, False, 0)

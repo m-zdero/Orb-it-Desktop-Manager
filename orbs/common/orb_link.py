@@ -13,7 +13,8 @@ the orb's window from the callbacks it is given (e.g. its own _grab_focus method
 send it, and ignore it.
 
 Version 3 also carries two Universe-all settings (orb_fade): closed orbs see-through until the mouse
-is on them, and open orbs staying open when you click somewhere else.
+is on them, and open orbs staying open when you click somewhere else. And open on hover (orb_fade.Hover):
+an orb the mouse opened doesn't take the keyboard, and the mouse leaving closes it, not a click elsewhere.
 
 The same file is copied into each orb's folder, so each still installs on its own."""
 import time
@@ -65,6 +66,15 @@ class OrbLink:
                 self.fade = orb_fade.Fade(self.window, is_open, orb_fade.LINK_NAMES.get(name))
             except Exception:
                 self.fade = None
+        self.hover = None                # open on hover (orb_fade.Hover): the orb's own way of opening
+        opener = getattr(self.window, "toggle_all", None) or getattr(self.window, "toggle", None)
+        if orb_fade is not None and hasattr(orb_fade, "Hover") and self.window is not None and opener is not None:
+            fade = self.fade
+            try:
+                self.hover = orb_fade.Hover(self.window, is_open, opener, close_self, grab_focus,
+                                            hidden=lambda: bool(fade and fade.is_hidden()))
+            except Exception:
+                self.hover = None
         try:
             self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         except GLib.Error:
@@ -106,6 +116,8 @@ class OrbLink:
         self._queue_geometry()
         if self.fade is not None:
             self.fade.update()                   # solid while open, see-through again once closed
+        if self.hover is not None:
+            self.hover.closed()
 
     def opening(self):
         """Call just before taking focus to open, so the orb losing focus stays open."""
@@ -224,8 +236,12 @@ class OrbLink:
         except Exception:
             pass
 
+    def opened_by_hover(self):
+        """Open because the mouse rests on it (open on hover): it hasn't the keyboard, and doesn't want it."""
+        return self.hover is not None and self.hover.by_hover
+
     def _refocus_if_needed(self):
-        if self.stays_open():                    # don't take the keyboard back from what you clicked
+        if self.stays_open() or self.opened_by_hover():   # don't take the keyboard back from what you clicked
             return False
         if self.is_open() and not self.is_active() and not self.peer_has_focus():
             self.grab_focus()
@@ -253,6 +269,8 @@ class OrbLink:
         def check():
             self._check_id = 0
             if not self.is_open() or self.is_active():
+                return False
+            if self.opened_by_hover():           # it never had the keyboard: the mouse leaving closes it
                 return False
             if self.stays_open():
                 self._let_go_of_keyboard()

@@ -289,8 +289,14 @@ def check_mission(rep):
         rep.add(True, W + "commands", "~/.local/bin → " + zl.replace(HOME, "~"))
 
     run = MC.running() if MC else None
+    try:
+        off = not PL.mission_on_map()
+    except Exception:
+        off = False
     if run:
         rep.add(True, W + "running")
+    elif off:
+        rep.add(True, W + "running", "off · not on the Trajectory map, so it doesn't run (put it there and it starts)")
     elif run is False:
         rep.add(False, W + "running", "the launcher isn't running, so its shortcut does nothing",
                 fix=("start the launcher", lambda: _need(MC.restart())))

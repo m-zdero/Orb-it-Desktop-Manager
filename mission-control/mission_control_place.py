@@ -9,7 +9,9 @@ Used by ulauncher-clean:
   P.halign()                 how the bar lines up in its window while it is an orb (it grows from there)
   P.keyboard(open_)          take the keyboard while open; leave it alone as an orb
   P.always()                 "Orb always on screen" (Mission Control: Look) is on
+  P.hover_open()             Universe-all "Open on hover": resting the mouse on the orb that stays opens the bar
   P.watch(cb)                cb() when the layout or the screens change (to move the orb that stays)
+  P.stop_if_off_map()        Mission Control has no spot on the Trajectory map now: the launcher stops (as an orb does)
 """
 import json
 import os
@@ -241,7 +243,13 @@ class Place:
             op = t.get("closed_opacity")
             op = max(10, min(100, op)) if isinstance(op, int) and not isinstance(op, bool) else 50
             self._fade = (t.get("fade_closed") is True, op / 100.0)
+            self._hover = t.get("open_on_hover") is True
         return self._fade
+
+    def hover_open(self):
+        """Universe-all, Visibility, "Open on hover" (the orbs follow it too)."""
+        self.fade_settings()
+        return bool(self.on and getattr(self, "_hover", False))
 
     def halign(self):
         return self.align if self.on else Gtk.Align.CENTER
@@ -282,6 +290,19 @@ class Place:
             self.win.input_shape_combine_region(cairo.Region(r))
         except Exception:
             pass
+
+    def stop_if_off_map(self):
+        """No spot for Mission Control on any screen there is now: the launcher stops, as an orb off the map does
+        (Orb-it, or an orb, starts it again once it's back on the map)."""
+        try:
+            keys = [s["key"] for s in PL.screens()]
+            if keys and not PL.mission_on_map(keys):
+                import signal
+                _log("off the Trajectory map: stopping")
+                os.kill(os.getpid(), signal.SIGTERM)
+        except Exception:
+            pass
+        return False
 
     # ------------------------------------------------------------ watching
     def watch(self, cb, also=()):

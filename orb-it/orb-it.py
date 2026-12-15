@@ -373,6 +373,8 @@ class Status:
             import placement as SPOT
             keys = [s["key"] for s in SPOT.screens()]
             self.off_map = {k for k in ORBS if not SPOT.on_map(k, keys or None)}
+            if hasattr(SPOT, "mission_on_map") and not SPOT.mission_on_map(keys or None):
+                self.off_map.add("mission")              # Mission Control off the map: it stops too
         except Exception:
             self.off_map = set()
         self._tell()

@@ -425,6 +425,27 @@ def on_map(orb, keys=None, d=None):
     return any(orb in lay.values() for lay in lays)
 
 
+def mission_on_map(keys=None, d=None):
+    """Mission Control has a spot (as on_map). Off the map it doesn't run either. A layout from before Mission
+    Control was on the map (Orb-it hasn't put it there yet: no mission_known) counts as on it."""
+    d = d or load()
+    return not d.get("mission_known") or on_map(MISSION, keys, d)
+
+
+def placed(item, keys=None, d=None):
+    """on_map for an orb, mission_on_map for Mission Control."""
+    return mission_on_map(keys, d) if item == MISSION else on_map(item, keys, d)
+
+
+def placed_now(keys=None, d=None):
+    """Everything on the map that runs: the orbs and Mission Control that have a spot."""
+    d = d or load()
+    return {o for o in PLACEABLE if placed(o, keys, d)}
+
+
+LAUNCHER = "ulauncher-clean"                # Mission Control's launcher, started as at login
+
+
 def _own_session(pid, _me=[]):
     """The process is in this session's PID namespace (not inside a sandbox, such as a test that runs
     stand-ins with the orbs' names)."""
@@ -441,6 +462,8 @@ def _own_session(pid, _me=[]):
 
 def orb_running(orb):
     """Its program, or its start script, is running (this user's, in this session)."""
+    if orb == MISSION:
+        return mission_running()
     names = (f"{orb}-orb/{orb}-orb.py", f"start-{orb}-orb.sh")
     for d in os.listdir("/proc"):
         if not d.isdigit():
@@ -456,13 +479,40 @@ def orb_running(orb):
     return False
 
 
+def mission_running():
+    """Mission Control's launcher (or its start script) is running (this user's, in this session)."""
+    import re
+    pat = re.compile(r"ulauncher\.main|^(/usr/bin/)?python3[0-9.]* /usr/bin/ulauncher( |$)|/" + LAUNCHER + r"( |$)")
+    for d in os.listdir("/proc"):
+        if not d.isdigit():
+            continue
+        try:
+            if os.stat(f"/proc/{d}").st_uid != os.getuid():
+                continue
+            cmd = open(f"/proc/{d}/cmdline", "rb").read().replace(b"\0", b" ").decode(errors="replace").strip()
+        except OSError:
+            continue
+        if pat.search(cmd) and _own_session(d):
+            return True
+    return False
+
+
+def _launcher():
+    """Mission Control's launcher command, if it's set up here."""
+    c = os.environ.get("CUSTOMIZATIONS") or "/customizations"
+    for p in (os.path.join(os.path.expanduser("~"), ".local", "bin", LAUNCHER), os.path.join(c, "mission-control", LAUNCHER)):
+        if os.access(p, os.X_OK):
+            return p
+    return None
+
+
 def start_new(before, keys=None):
-    """The orbs that have come onto the map (on it now, not in before) start, if they aren't running: one place
-    at a time does it (several orbs see the same change). The set on the map now."""
+    """The orbs (and Mission Control) that have come onto the map (on it now, not in before) start, if they
+    aren't running: one place at a time does it (several orbs see the same change). The set on the map now."""
     import fcntl
     import subprocess
     d = load()
-    now = {o for o in ORBS if on_map(o, keys, d)}
+    now = placed_now(keys, d)
     new = now - set(before)
     if not new:
         return now
@@ -475,8 +525,13 @@ def start_new(before, keys=None):
     try:
         c = os.environ.get("CUSTOMIZATIONS") or "/customizations"
         for o in sorted(new):
-            script = os.path.join(c, f"{o}-orb", f"start-{o}-orb.sh")
-            if not orb_running(o) and os.access(script, os.X_OK):
+            script = _launcher() if o == MISSION else os.path.join(c, f"{o}-orb", f"start-{o}-orb.sh")
+            if o == MISSION and script and not orb_running(o):
+                subprocess.Popen(["setsid", "-f", script, "--hide-window"], stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+                time.sleep(0.3)
+                continue
+            if o != MISSION and script and not orb_running(o) and os.access(script, os.X_OK):
                 subprocess.Popen(["setsid", "-f", script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                  stdin=subprocess.DEVNULL)
                 time.sleep(0.3)                            # (so the next look sees its start script running)
@@ -1356,8 +1411,7 @@ class Copies:
             return True
         try:
             before = getattr(self, "_on_map", None)
-            before = before if before is not None else \
-                {o for o in ORBS if on_map(o, keys)}
+            before = before if before is not None else placed_now(keys)
             self._on_map = start_new(before, keys)
         except Exception:
             pass
