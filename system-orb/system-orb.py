@@ -448,7 +448,8 @@ class Orb(Gtk.Window):
         self.open = False
         self.place = SPOT.Place(self, "system")    # its spot (Orb-it's Placement map): anchors and margins
         self._place_corner()
-        GtkLayerShell.set_exclusive_zone(self, -1)
+        from placement import orb_zone            # (-1: on top of panels; Hyprland with a bar of yours: below it)
+        GtkLayerShell.set_exclusive_zone(self, orb_zone())
         GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.NONE)
         screen = self.get_screen()
         if screen.get_rgba_visual():

@@ -624,6 +624,7 @@ class Window(Gtk.ApplicationWindow):
         if _hyprland():
             import hyprland_page
             built.insert(4, ("hyprland", hyprland_page.hyprland))
+            GLib.timeout_add(1500, hyprland_page.offer_other_bars, self)   # (another bar on screen: asks once)
         for key, build in built:
             page = build(self)
             line_up(page)

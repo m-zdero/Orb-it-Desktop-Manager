@@ -41,7 +41,7 @@ BINDS = [
     ("close", "Close all orbs", "inbox-orb/close-all-orbs.sh", "Meta+Del"),
     ("mission", "Mission Control", "hyprland/toggle-mission-control.sh", "Meta"),
 ]
-DEFAULT_SETTINGS = {"bar": True, "dock": True, "titlebars": False}
+DEFAULT_SETTINGS = {"bar": True, "dock": True, "titlebars": False, "hide_bars": []}
 
 
 def settings():
@@ -291,6 +291,200 @@ def status():
     k = kind()
     return {"kind": k, "file": file_path(k), "included": included(k), "config": main_config(k),
             "binds": {b[0]: keys_for(b[0]) for b in BINDS}, "settings": settings()}
+
+
+def _own_pid(pid):
+    """A process of Orb-it's own (its Waybar, the dock, an orb)."""
+    try:
+        with open(f"/proc/{int(pid)}/cmdline", "rb") as f:
+            cmd = f.read().replace(b"\0", b" ").decode(errors="replace")
+    except (OSError, ValueError, TypeError):
+        return False
+    return "/orbs/waybar/" in cmd or C in cmd or "nwg-dock-hyprland" in cmd
+
+
+def _layers():
+    """[(namespace, x, y, w, h, pid)] of every layer surface, from Hyprland's JSON reply, else its text one."""
+    h = DT.hypr()
+    out = []
+    data = h.json("layers") if h is not None else None
+    try:
+        for info in (data or {}).values():
+            levels = (info or {}).get("levels") or {}
+            for level in (levels.values() if isinstance(levels, dict) else levels):
+                for ly in level or []:
+                    out.append((str(ly.get("namespace") or ""), ly.get("x") or 0, ly.get("y") or 0,
+                                ly.get("w") or 0, ly.get("h") or 0, ly.get("pid")))
+    except (AttributeError, TypeError):
+        out = []
+    if out or h is None:
+        return out
+    import re
+    for m in re.finditer(r"xywh: (-?\d+) (-?\d+) (\d+) (\d+),.*?namespace: ([^,\n]*)(?:, pid: (\d+))?",
+                         h.ask("layers") or ""):
+        out.append((m.group(5).strip(), int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4)),
+                    int(m.group(6)) if m.group(6) else None))
+    return out
+
+
+# Bars other setups bring, and how Orb-it can hide one for the session (and again at each login, while you have it
+# on Orb-it's list) without touching that bar's own settings. The first command that works is used.
+OTHER_BARS = [
+    ("noctalia", "Noctalia's bar", ("noctalia-bar",),
+     [["noctalia", "msg", "bar-hide"], ["noctalia-shell", "ipc", "call", "bar", "hideBar"],
+      ["qs", "-c", "noctalia-shell", "ipc", "call", "bar", "hideBar"]],
+     [["noctalia", "msg", "bar-show"], ["noctalia-shell", "ipc", "call", "bar", "showBar"],
+      ["qs", "-c", "noctalia-shell", "ipc", "call", "bar", "showBar"]]),
+    ("waybar", "Waybar", ("waybar",), "stop", [["waybar"]]),
+]
+
+
+def _bar_layers():
+    """[(namespace, pid)] of the layers that look like a bar (most of a screen's width, along its top or bottom
+    edge) and aren't Orb-it's own."""
+    h = DT.hypr()
+    if h is None:
+        return []
+    mons = h.monitors()
+    found = []
+    for ns, x, y, w, hh, pid in _layers():
+        if ns in ("dock", "orbs-keep-clear", "mission-control", "nwg-dock") or (pid and _own_pid(pid)):
+            continue                                      # (the orbs, Orb-it's bar and its dock)
+        if not 0 < hh <= 120:
+            continue                                      # (a wallpaper or a full-screen layer isn't a bar)
+        for m in mons:
+            sc = m.get("scale") or 1
+            mw, mh = (m.get("width") or 0) / sc, (m.get("height") or 0) / sc
+            if (m.get("transform") or 0) % 2:
+                mw, mh = mh, mw
+            mx, my = m.get("x") or 0, m.get("y") or 0
+            inside = mx - 4 <= x <= mx + mw and my - 4 <= y <= my + mh
+            at_edge = y <= my + 40 or y + hh >= my + mh - 40
+            if inside and at_edge and mw and w >= mw * 0.5:
+                found.append((ns or "a bar", pid))
+                break
+    return found
+
+
+def _known(ns):
+    for key, label, prefixes, hide, show in OTHER_BARS:
+        if any(ns.startswith(p) for p in prefixes):
+            return key, label, hide, show
+    return None
+
+
+def other_bars():
+    """The bars on screen that aren't Orb-it's: [{"key", "label", "can_hide"}], one entry per kind of bar."""
+    import shutil
+    out, seen = [], set()
+    for ns, _pid in _bar_layers():
+        k = _known(ns)
+        key, label = (k[0], k[1]) if k else (ns, ns)
+        if key in seen:
+            continue
+        seen.add(key)
+        if k is None:
+            can = False
+        elif k[2] == "stop":
+            can = True
+        else:
+            can = any(shutil.which(c[0]) for c in k[2])
+        out.append({"key": key, "label": label, "can_hide": can})
+    return out
+
+
+def foreign_bar():
+    """The first bar on screen that isn't Orb-it's (its namespace), or None."""
+    found = _bar_layers()
+    return found[0][0] if found else None
+
+
+def _run_first(cmds):
+    import shutil
+    import subprocess
+    for c in cmds:
+        if shutil.which(c[0]):
+            try:
+                if subprocess.run(c, capture_output=True, timeout=5).returncode == 0:
+                    return True
+            except (OSError, subprocess.SubprocessError):
+                continue
+    return False
+
+
+def _foreign_waybar_pids():
+    import subprocess
+    try:
+        out = subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", "waybar"], capture_output=True, text=True).stdout
+    except OSError:
+        return []
+    return [int(p) for p in out.split() if not _own_pid(p)]
+
+
+def hide_bar(key):
+    """Hide another bar now (Waybar: stop it). True if it worked."""
+    for k, _label, _pre, hide, _show in OTHER_BARS:
+        if k != key:
+            continue
+        if hide == "stop":
+            import signal
+            pids = _foreign_waybar_pids()
+            for p in pids:
+                try:
+                    os.kill(p, signal.SIGTERM)
+                except OSError:
+                    pass
+            return True
+        return _run_first(hide)
+    return False
+
+
+def show_bar(key):
+    """Bring another bar back now (Waybar: start it as your setup would)."""
+    import subprocess
+    for k, _label, _pre, _hide, show in OTHER_BARS:
+        if k != key:
+            continue
+        if k == "waybar":
+            if _foreign_waybar_pids():
+                return True
+            try:
+                subprocess.Popen(["waybar"], start_new_session=True, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL)
+                return True
+            except OSError:
+                return False
+        return _run_first(show)
+    return False
+
+
+def hidden_bars():
+    return [k for k in settings().get("hide_bars") or [] if isinstance(k, str)]
+
+
+def set_hidden(key, hidden):
+    """Keep key on (or off) Orb-it's list of bars it hides while its own bar is on, and hide or show it now."""
+    lst = [k for k in hidden_bars() if k != key] + ([key] if hidden else [])
+    save_settings(hide_bars=lst)
+    if hidden and settings().get("bar", True):
+        return hide_bar(key)
+    if not hidden:
+        return show_bar(key)
+    return True
+
+
+def hide_chosen():
+    """At login (and when Orb-it's bar is turned on): hide the bars on Orb-it's list."""
+    if not settings().get("bar", True):
+        return
+    for k in hidden_bars():
+        hide_bar(k)
+
+
+def show_chosen():
+    """When Orb-it's bar is turned off: the bars it was hiding come back."""
+    for k in hidden_bars():
+        show_bar(k)
 
 
 # Hyprland's modifier bits, as hyprctl binds reports them

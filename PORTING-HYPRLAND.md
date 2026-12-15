@@ -50,6 +50,7 @@ paru -S ulauncher
 | Screen names | kscreen-doctor | `hyprctl monitors` |
 | Launchpad (dock) | Fancy Tasks NG panel | nwg-dock-hyprland, placed where the Trajectory map puts the dock |
 | Status bar | Plasma panel | Waybar (`hyprland/waybar`), pills that line up with the orbs |
+| Another bar already there (Noctalia, Waybar…) | n/a | found through Hyprland's layers; the installer, Orb-it (once) and the Doctor offer to turn it off while Orb-it's bar is on (`noctalia msg bar-hide`, or stopping that Waybar), hidden again at each login, its own settings untouched; kept, the orbs sit below it |
 | Title bars | KWin decorations | the hyprbars plugin, in Orb-it's colours |
 | Brightness slider (Time orb) | PowerDevil | brightnessctl |
 | Mission Control words (log out, lock, screenshot, clipboard, apps) | Plasma | `hyprland/session.sh` |

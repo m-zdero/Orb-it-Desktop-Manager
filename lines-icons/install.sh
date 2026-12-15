@@ -40,8 +40,10 @@ fi
 
 "$BIN/lines-icons-update"
 
-systemctl --user daemon-reload
-systemctl --user enable --now lines-icons.path lines-icons.timer
+# (the watcher for new apps; if your session has no systemd user manager, Lines still works: run lines-icons-update)
+if ! { systemctl --user daemon-reload && systemctl --user enable --now lines-icons.path lines-icons.timer; } 2>/dev/null; then
+  echo "Couldn't start the watcher for new apps (no systemd user session?): run lines-icons-update after installing apps."
+fi
 
 if (( APPLY )); then
   for p in /usr/libexec/plasma-changeicons /usr/lib64/libexec/plasma-changeicons /usr/lib/libexec/plasma-changeicons "$(command -v plasma-changeicons || true)"; do

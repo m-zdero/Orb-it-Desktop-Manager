@@ -664,6 +664,11 @@ def panel_rect(spot, mon_w, mon_h, w, h, v=None, hd=None, drop=False):
 def screens():
     """[{"key", "name", "x", "y", "w", "h", "primary"}] for each monitor, main screen first. Names come from KDE's
     screen settings when it can say (DP-1, HDMI-A-1 …), else the monitor's model."""
+    import gi
+    try:
+        gi.require_version("Gdk", "3.0")                   # (the orbs' GTK; without it, a warning in orbs status)
+    except ValueError:
+        pass
     from gi.repository import Gdk
     disp = Gdk.Display.get_default()
     if disp is None:
@@ -703,6 +708,20 @@ def _kde_outputs(geos=None):
         _kde_cache.clear()
         _kde_cache[geos] = (time.monotonic(), res)
     return res
+
+
+def orb_zone():
+    """The orbs' layer-shell exclusive zone. -1 (the whole screen, panels or not) as on KDE, and on Hyprland with
+    Orb-it's own bar, whose pills leave room for them. On Hyprland with a bar of yours instead (Orb-it's Hyprland
+    page: Orb-it's bar off), 0: the orbs sit below your bar, not on top of it."""
+    if _hypr() is None:
+        return -1
+    try:
+        with open(os.path.join(os.path.expanduser("~"), ".config", "orbs", "hyprland.json")) as f:
+            bar = json.load(f).get("bar", True)
+    except (OSError, ValueError, AttributeError):
+        bar = True
+    return -1 if bar else 0
 
 
 def _hypr():
@@ -1121,7 +1140,7 @@ class StandIn:
         LS.set_namespace(self.win, "dock")
         LS.set_layer(self.win, layer if layer is not None else LS.Layer.OVERLAY)   # (default: above the panel,
                                                                                  # with the orb along its header)
-        LS.set_exclusive_zone(self.win, -1)
+        LS.set_exclusive_zone(self.win, orb_zone())
         LS.set_keyboard_mode(self.win, LS.KeyboardMode.NONE)
         scr = self.win.get_screen()
         if scr.get_rgba_visual():

@@ -141,8 +141,72 @@ def check_trajectory(rep):
 
 
 # ================================================================== Launchpad
+def check_launchpad_hyprland(rep):
+    """On Hyprland the dock is nwg-dock-hyprland, started where the Trajectory map has the dock."""
+    import shutil
+    import subprocess
+    W = "Launchpad: "
+    sys.path.insert(0, os.path.join(C, "hyprland"))
+    try:
+        import dock as D
+    except Exception:
+        rep.add(None, W + "dock", "Orb-it's Hyprland dock part couldn't be loaded")
+        return
+    spot, _s = D.spot()
+    try:
+        on = HS.settings().get("dock", True)
+    except Exception:
+        on = True
+    if not on:
+        rep.add(True, W + "dock", "off (Orb-it, Hyprland page)")
+    elif not shutil.which("nwg-dock-hyprland"):
+        rep.add(None, W + "dock", "nwg-dock-hyprland isn't installed (sudo pacman -S nwg-dock-hyprland)")
+    elif not spot:
+        rep.add(True, W + "dock", "not on the Trajectory map, so it doesn't run")
+    elif D.pids():
+        rep.add(True, W + "running", "nwg-dock-hyprland, " + PL.DOCK_NAMES.get(spot, spot))
+    else:
+        rep.add(False, W + "running", "the dock isn't running",
+                fix=("start it", lambda: subprocess.run([sys.executable, os.path.join(C, "hyprland", "dock.py"), "start"],
+                                                     capture_output=True, timeout=20)))
+    check_bars_hyprland(rep)
+
+
+def check_bars_hyprland(rep):
+    """Another bar on screen along with Orb-it's (they overlap): offered to be turned off."""
+    W = "Bars: "
+    try:
+        st = HS.settings()
+        if not st.get("bar", True):
+            rep.add(True, W + "Orb-it's bar", "off (the orbs sit below your own bar)")
+            return
+        found = HS.other_bars()
+    except Exception as e:
+        rep.add(None, W + "check", f"couldn't ask Hyprland ({e})")
+        return
+    if not found:
+        rep.add(True, W + "Orb-it's bar", "the only bar on screen")
+    for b in found:
+        if b["can_hide"]:
+            rep.add(False, W + b["label"], "on screen along with Orb-it's bar",
+                    fix=(f"turn {b['label']} off while Orb-it's bar is on (hidden again at each login)",
+                         lambda key=b["key"]: HS.set_hidden(key, True)))
+        else:
+            rep.add(None, W + b["label"], "on screen along with Orb-it's bar: turn it off in its own settings, "
+                    "or Orb-it's bar off (Orb-it, Hyprland page)")
+
+
 def check_launchpad(rep):
     W = "Launchpad: "
+    try:
+        import orb_desktop
+        if orb_desktop.is_hyprland():
+            import hypr_setup
+            global HS
+            HS = hypr_setup
+            return check_launchpad_hyprland(rep)
+    except ImportError:
+        pass
     if LC is None:
         rep.add(None, W + "checks", "Orb-it's Launchpad part couldn't be loaded")
         return

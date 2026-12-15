@@ -57,12 +57,19 @@ def active():
 def _apply_setup(key, value):
     HS.write()
     if key == "bar":
+        own = os.path.join(HOME, ".config", "orbs", "waybar", "config.jsonc")
         if value:
+            HS.hide_chosen()                          # the bars you turned off for it
             subprocess.Popen([os.path.join(HY, "start-bar.sh")], start_new_session=True,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return "Saved · status bar started"
-        subprocess.run(["pkill", "-u", str(os.getuid()), "-x", "waybar"])
-        return "Saved · status bar stopped"
+            said = "Saved · Orb-it's bar started"
+        else:                                         # Orb-it's off: the bars it was hiding come back
+            subprocess.run(["pkill", "-u", str(os.getuid()), "-f", "waybar -c " + own])
+            HS.show_chosen()
+            said = "Saved · Orb-it's bar is off" + (" · your bar is back" if HS.hidden_bars() else "")
+        subprocess.run(["orbs", "restart"], capture_output=True, timeout=60,
+                       env=dict(os.environ, PATH=P.user_path()))   # (on top of a bar, or below it)
+        return said
     if key == "dock":
         subprocess.run([sys.executable, os.path.join(HY, "dock.py"), "restart" if value else "stop"],
                        capture_output=True, timeout=15)
@@ -143,8 +150,10 @@ def hyprland(win):
     # ---------------- status bar
     bc = card("Status bar")
     have_bar = bool(P.which("waybar"))
-    bc.pack_start(row("Waybar", "Clock, workspaces, tray, sound and battery along the top" if have_bar else
-                      "Waybar isn't installed (sudo dnf install waybar)", P.switch(store, "bar")), False, False, 0)
+    bc.pack_start(row("Orb-it's bar", "Waybar with Orb-it's look, its pills between the orbs. Off: the orbs sit below "
+                      "your own bar, and any bar turned off for Orb-it's (below) comes back" if have_bar else
+                      "Waybar isn't installed (sudo pacman -S waybar, or sudo dnf install waybar)",
+                      P.switch(store, "bar")), False, False, 0)
     bb = Gtk.Box(spacing=10)
     bb.pack_start(button("Restart it", lambda: act(lambda: (subprocess.run(["pkill", "-u", str(os.getuid()), "-x", "waybar"]),
                                                             subprocess.Popen([os.path.join(HY, "start-bar.sh")],
@@ -154,6 +163,46 @@ def hyprland(win):
         ["xdg-open", os.path.join(HOME, ".config", "orbs", "waybar", "config.jsonc")], start_new_session=True)),
         False, False, 0)
     bc.pack_start(bb, False, False, 0)
+
+    # other bars: found on screen, or on Orb-it's list of those it hides while its own bar is on
+    others = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+    bc.pack_start(others, False, False, 0)
+
+    def fill_others(*_):
+        def ask():
+            return HS.other_bars(), HS.hidden_bars()
+
+        def got(res):
+            if isinstance(res, Exception):
+                return
+            found, hidden = res
+            for w in others.get_children():
+                others.remove(w)
+            labels = {k: lab for k, lab, *_r in HS.OTHER_BARS}
+            rows = [(b["key"], b["label"], b["can_hide"]) for b in found]
+            rows += [(k, labels.get(k, k), True) for k in hidden if k not in {r[0] for r in rows}]
+            if not rows:
+                return
+            others.pack_start(label("OTHER BARS", "h"), False, False, 0)
+            for key, lab, can in rows:
+                if not can:
+                    others.pack_start(row(lab, "On screen too. Orb-it can't turn this one off: switch it off in its "
+                                               "own settings, or turn Orb-it's bar off above"), False, False, 0)
+                    continue
+                sw = Gtk.Switch()
+                sw.set_active(key in hidden)
+
+                def flip(w, _p, key=key, lab=lab):
+                    on = w.get_active()
+                    win.say(("Hiding " if on else "Showing ") + lab + "…")
+                    P.in_background(lambda: HS.set_hidden(key, on),
+                                    lambda r: win.say(lab + (" is hidden while Orb-it's bar is on" if on else " is back")))
+                sw.connect("notify::active", flip)
+                others.pack_start(row(lab, "Off while Orb-it's bar is on (hidden again at each login; its own "
+                                           "settings aren't changed)", sw), False, False, 0)
+            others.show_all()
+        P.in_background(ask, got)
+    bc.connect("map", fill_others)
     left.pack_start(bc, False, False, 0)
 
     # ---------------- title bars
@@ -250,3 +299,31 @@ def dock_state():
     except (OSError, ValueError, AttributeError):
         auto = False
     return ({"always": not auto} if running else None), ({"spot": spot} if spot else None), {"shortcut": "None"}
+
+
+def offer_other_bars(win):
+    """When Orb-it opens on Hyprland with its bar on: another bar on screen too (Noctalia's, a Waybar…) that it
+    can turn off, and hasn't asked about yet: it asks, once for each kind of bar."""
+    if not active():
+        return False
+
+    def ask():
+        st = HS.settings()
+        if not st.get("bar", True):
+            return None
+        asked = set(st.get("bars_asked") or [])
+        return next((b for b in HS.other_bars() if b["can_hide"] and b["key"] not in asked
+                     and b["key"] not in HS.hidden_bars()), None)
+
+    def got(b):
+        if not b or isinstance(b, Exception):
+            return
+        HS.save_settings(bars_asked=sorted(set(HS.settings().get("bars_asked") or []) | {b["key"]}))
+
+        def yes():
+            win.say("Turning " + b["label"] + " off…")
+            P.in_background(lambda: HS.set_hidden(b["key"], True),
+                            lambda r: win.say(b["label"] + " is off while Orb-it's bar is on (Hyprland page to undo)", 6))
+        win.offer(b["label"] + " is on screen with Orb-it's bar. Turn it off?", "Turn it off", yes, secs=15)
+    P.in_background(ask, got)
+    return False

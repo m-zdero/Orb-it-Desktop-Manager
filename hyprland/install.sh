@@ -115,9 +115,38 @@ check_deps \
     'optional|cmd:slurp|slurp|slurp, to pick the area for "snip"' \
     'optional|cmd:wl-copy|wl-clipboard|wl-clipboard, so screenshots land on the clipboard too' \
     'optional|cmd:cliphist|cliphist|cliphist, for Mission Control'"'"'s "clipboard history"' \
-    'optional|cmd:hyprpm|hyprland-devel|hyprpm and Hyprland'"'"'s headers, to build the title bars (hyprbars)'
+    'optional|cmd:hyprpm|hyprland-devel|hyprpm and Hyprland'"'"'s headers, to build the title bars (hyprbars)' \
+    'optional|anycmd:kitty foot alacritty ghostty wezterm konsole|kitty|a terminal (kitty), for commands Orb-it runs in one' \
+    'optional|anycmd:pavucontrol pwvucontrol|pavucontrol|pavucontrol, for sound settings (the Time orb, Mission Control "sound")' \
+    'optional|cmd:nm-connection-editor|nm-connection-editor|nm-connection-editor, for network settings ("wifi", "network")' \
+    'optional|cmd:blueman-manager|blueman|Blueman, for Bluetooth settings ("bluetooth")' \
+    'optional|anycmd:nwg-displays wdisplays|nwg-displays|nwg-displays, for screen layout ("display"; Fedora: the solopasha/hyprland COPR)' \
+    'optional|anycmd:missioncenter resources gnome-system-monitor plasma-systemmonitor|gnome-system-monitor|a system monitor (the System orb'"'"'s "Open System Monitor")'
 
 if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+    # bars your setup already has (Waybar, Noctalia's…): turned off for Orb-it's bar, or kept with the orbs below them
+    BAR=true; HIDE=""
+    hs() { CUSTOMIZATIONS="$C" python3 -c "import sys; sys.path.insert(0, '$C/orbs/common'); import hypr_setup as HS; $1" 2>/dev/null; }
+    mapfile -t FOUND < <(hs 'print("\n".join(b["key"] + "|" + b["label"] + "|" + ("1" if b["can_hide"] else "0") for b in HS.other_bars()))')
+    for line in "${FOUND[@]}"; do               # (a list first: the questions below read from your keyboard)
+        IFS='|' read -r key label can <<<"$line"
+        [ -n "$key" ] || continue
+        echo
+        echo "Your setup already has a bar: $label."
+        if [ "$can" = 1 ]; then
+            if ask "Turn $label off and use Orb-it's bar instead? (Orb-it hides it at each login; No: keep it, the orbs sit below it)"; then
+                HIDE="$HIDE \"$key\","
+            else
+                BAR=false
+            fi
+        elif ask "Keep it? (Yes: the orbs sit below it. No: Orb-it's bar instead, once you turn $label off in its own settings)"; then
+            BAR=false
+        else
+            echo "Turn $label off in its own settings, or the two bars overlap."
+        fi
+    done
+    CUSTOMIZATIONS="$C" python3 -c "
+import sys; sys.path.insert(0, '$C/orbs/common'); import hypr_setup as HS; HS.save_settings(bar=$( [ "$BAR" = true ] && echo True || echo False ), hide_bars=sorted(set(HS.hidden_bars() + [$HIDE]))); HS.hide_chosen()"
     echo
     if ask "Add Orb-it to your Hyprland config (shortcuts, and the orbs starting at login)?"; then
         CUSTOMIZATIONS="$C" python3 - <<'PY'
@@ -138,7 +167,11 @@ PY
         bash "$HERE/titlebars.sh" install && CUSTOMIZATIONS="$C" python3 -c "
 import sys; sys.path.insert(0, '$C/orbs/common'); import hypr_setup as HS; HS.save_settings(titlebars=True); HS.write()"
     fi
-    "$C/orbs/orbs" start || true
+    "$C/orbs/orbs" restart >/dev/null 2>&1 || "$C/orbs/orbs" start || true   # (with the bar choice above)
+    if command -v ulauncher >/dev/null 2>&1; then                         # Mission Control, likewise
+        pkill -f 'ulauncher\.main' 2>/dev/null || true
+        setsid -f "$C/mission-control/ulauncher-clean" --hide-window >/dev/null 2>&1 </dev/null || true
+    fi
     [ -x "$HERE/start-bar.sh" ] && "$HERE/start-bar.sh" || true
     [ -f "$HERE/dock.py" ] && python3 "$HERE/dock.py" start || true
 fi

@@ -427,7 +427,8 @@ class CornerPill(Gtk.Window):
         GtkLayerShell.set_layer(self, GtkLayerShell.Layer.TOP)
         self.place = SPOT.Place(self, "time")     # its spot (Orb-it's Placement map): anchors and margins
         self._place_corner(False)
-        GtkLayerShell.set_exclusive_zone(self, -1)
+        from placement import orb_zone            # (-1: on top of panels; Hyprland with a bar of yours: below it)
+        GtkLayerShell.set_exclusive_zone(self, orb_zone())
         screen = self.get_screen()
         if screen.get_rgba_visual(): self.set_visual(screen.get_rgba_visual())
         self.set_app_paintable(True)

@@ -80,7 +80,7 @@ class Place:
             LS.init_for_window(win)
             LS.set_namespace(win, "mission-control")
             LS.set_layer(win, LS.Layer.OVERLAY)                # in front of every window and the orbs
-            LS.set_exclusive_zone(win, -1)                     # (placed on the whole screen, as the orbs are)
+            LS.set_exclusive_zone(win, PL.orb_zone() if hasattr(PL, "orb_zone") else -1)   # (as the orbs are)
             LS.set_keyboard_mode(win, LS.KeyboardMode.NONE)
         except Exception as e:
             _log("layer-shell failed:", type(e).__name__)
