@@ -59,6 +59,11 @@ ALTERNATIVES = {
     "nobara-package-manager": ["nobara-package-manager", "dnf-app-center", "plasma-discover"],
     "nobara-sync": ["nobara-sync", "nobara-updater"],
     "kcmshell6": ["kcmshell6", "systemsettings"],
+    # outside KDE (Hyprland on Arch): whatever does the same job
+    "plasma-systemmonitor": ["plasma-systemmonitor", "missioncenter", "resources", "gnome-system-monitor"],
+    "kcalc": ["kcalc", "gnome-calculator", "qalculate-gtk", "galculator"],
+    "kcolorchooser": ["kcolorchooser", "hyprpicker", "gcolor3"],
+    "plasma-emojier": ["plasma-emojier", "smile", "rofimoji"],
 }
 
 # Session, power and destructive actions: exact words only, never fuzzy-matched.
@@ -271,6 +276,32 @@ SYSTEM_ACTIONS = {
     "trash settings": ["dolphin", "trash:/"],
     "user folders": ["kcmshell6", "kcm_desktoppaths"],
 }
+
+# Hyprland: Plasma's session, clipboard, screenshot and app-grid words go to hyprland/session.sh instead, and
+# the KWin settings pages to your Hyprland config.
+if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+    _HS = os.path.join(os.environ.get("CUSTOMIZATIONS") or "/customizations", "hyprland", "session.sh")
+    for _words, _cmd in (
+        (("logout", "log out"), ["logout"]),
+        (("restart", "reboot"), ["reboot"]),
+        (("shutdown", "shut down", "power off"), ["shutdown"]),
+        (("lock", "lock screen"), ["lock"]),
+        (("screenshot", "snip", "screen capture"), ["screenshot", "region"]),
+        (("full screenshot",), ["screenshot", "full"]),
+        (("window screenshot",), ["screenshot", "window"]),
+        (("clipboard", "clipboard history"), ["clipboard"]),
+        (("apps", "applications", "app launcher", "application dashboard"), ["apps"]),
+        (("window rules", "window behavior", "kwin", "kwin scripts", "desktop effects", "animations",
+          "virtual desktops", "workspaces", "hyprland", "hyprland config"), ["config"]),
+        (("audio", "sound", "volume", "microphone"), ["settings", "audio"]),
+        (("wifi", "wi-fi", "network", "ethernet", "vpn"), ["settings", "network"]),
+        (("bluetooth",), ["settings", "bluetooth"]),
+        (("display", "displays", "monitor", "monitors", "resolution", "refresh rate"), ["settings", "display"]),
+    ):
+        for _w in _words:
+            SYSTEM_ACTIONS[_w] = [_HS] + _cmd
+    SYSTEM_ACTIONS.pop("screen recording", None)
+    SYSTEM_ACTIONS["empty trash"] = ["gio", "trash", "--empty"]
 
 
 # ----------------------------------------------------------------- helpers

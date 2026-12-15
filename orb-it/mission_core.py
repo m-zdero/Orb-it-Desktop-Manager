@@ -245,8 +245,26 @@ def _kread():
     return out.strip() if ok else None
 
 
+def _hs():
+    """orbs/common/hypr_setup on Hyprland, else None."""
+    common = os.path.join(C, "orbs", "common")
+    if common not in sys.path:
+        sys.path.insert(0, common)
+    try:
+        import orb_desktop
+        if orb_desktop.is_hyprland():
+            import hypr_setup
+            return hypr_setup
+    except Exception:
+        pass
+    return None
+
+
 def shortcut():
     """The keys that open Mission Control ("Meta", "Meta+Space"…), "" for none, or None if KDE can't say."""
+    hs = _hs()
+    if hs is not None:
+        return hs.keys_for("mission")
     got = _kread()
     if got is None:
         return None
@@ -298,6 +316,13 @@ def _accel(method, args, reply=None):
 
 def set_shortcut(keys):
     """keys ("Meta+Space", or "" for none) open Mission Control. (ok, what happened)."""
+    hs = _hs()
+    if hs is not None:                                  # Hyprland: a bind in Orb-it's Hyprland file
+        clash = hs.conflicts(keys) if keys else []
+        hs.save_keys("mission", keys)
+        if not hs.included():
+            return True, "Shortcut saved: it works once Orb-it is in your Hyprland config (Hyprland page)"
+        return True, "Shortcut saved: it works now" + (f" (also on {clash[0]} in your config)" if clash else "")
     if not os.path.exists(TOGGLE_FILE):                 # the launcher KDE's shortcut runs
         os.makedirs(os.path.dirname(TOGGLE_FILE), exist_ok=True)
         with open(TOGGLE_FILE, "w") as f:

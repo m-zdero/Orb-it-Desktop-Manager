@@ -93,6 +93,10 @@ check_deps() {
 }
 # -----------------------------------------------------------------------------
 
+for _cd in "$HERE/../orbs/common/check_deps.sh" "${CUSTOMIZATIONS:-/customizations}/orbs/common/check_deps.sh"; do
+    [ -f "$_cd" ] && { . "$_cd"; break; }        # (dnf or pacman; KDE-only needs left out elsewhere)
+done
+type orbit_kde >/dev/null 2>&1 || orbit_kde() { [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; }
 check_deps \
     'required|cmd:python3|python3|Python 3' \
     'required|cmd:ulauncher|ulauncher|Ulauncher 5 (the Mission Control window)' \

@@ -47,9 +47,27 @@ if (( APPLY )); then
   for p in /usr/libexec/plasma-changeicons /usr/lib64/libexec/plasma-changeicons /usr/lib/libexec/plasma-changeicons "$(command -v plasma-changeicons || true)"; do
     [[ -x "$p" ]] && { "$p" Lines; APPLIED=1; break; }
   done
-  if [[ -z "${APPLIED:-}" ]]; then
+  if [[ -z "${APPLIED:-}" ]] && command -v kwriteconfig6 >/dev/null 2>&1; then
     kwriteconfig6 --file kdeglobals --group Icons --key Theme Lines 2>/dev/null || true
     echo "Set icon theme to Lines (log out/in if icons don't refresh)."
+  elif [[ -z "${APPLIED:-}" ]]; then
+    # outside KDE: GTK apps read it from gsettings and settings.ini; Qt apps from qt6ct/qt5ct when they use them
+    command -v gsettings >/dev/null 2>&1 && gsettings set org.gnome.desktop.interface icon-theme Lines 2>/dev/null || true
+    for g in gtk-3.0 gtk-4.0; do
+      ini="$HOME/.config/$g/settings.ini"; mkdir -p "$(dirname "$ini")"
+      if [[ -f "$ini" ]] && grep -q '^gtk-icon-theme-name' "$ini"; then
+        sed -i 's/^gtk-icon-theme-name=.*/gtk-icon-theme-name=Lines/' "$ini"
+      elif [[ -f "$ini" ]] && grep -q '^\[Settings\]' "$ini"; then
+        sed -i '/^\[Settings\]/a gtk-icon-theme-name=Lines' "$ini"
+      else
+        printf '[Settings]\ngtk-icon-theme-name=Lines\n' >> "$ini"
+      fi
+    done
+    for q in qt6ct qt5ct; do
+      conf="$HOME/.config/$q/$q.conf"
+      [[ -f "$conf" ]] && sed -i 's/^icon_theme=.*/icon_theme=Lines/' "$conf"
+    done
+    echo "Set icon theme to Lines for GTK apps (and Qt apps that use qt6ct/qt5ct)."
   fi
 fi
 # the launchers only take Lines' icon names while Lines is the icon theme: now that it is, once more

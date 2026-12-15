@@ -91,6 +91,10 @@ check_deps() {
 }
 # -----------------------------------------------------------------------------
 
+for _cd in "$HERE/../orbs/common/check_deps.sh" "${CUSTOMIZATIONS:-/customizations}/orbs/common/check_deps.sh"; do
+    [ -f "$_cd" ] && { . "$_cd"; break; }        # (dnf or pacman; KDE-only needs left out elsewhere)
+done
+type orbit_kde >/dev/null 2>&1 || orbit_kde() { [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; }
 check_deps \
     'required|cmd:python3|python3|Python 3' \
     'required|py:import gi|python3-gobject|PyGObject (python3-gobject)' \
@@ -114,6 +118,7 @@ Exec=$HERE/start-focus-orb.sh
 X-KDE-AutostartScript=true
 DESK
 
+if orbit_kde; then
 # Meta+F12 -> toggle-focus-orb.sh, the same way the system orb binds Meta+F9.
 SHORTCUT="Meta+F12"
 APPS="$HOME/.local/share/applications"
@@ -137,6 +142,9 @@ DESK
         kwriteconfig6 --file kglobalshortcutsrc --group services --group pomodoro-orb-toggle.desktop --key _launch "$SHORTCUT"
         echo "Bound $SHORTCUT to open/close the focus orb (takes effect after you log out and back in)."
     fi
+fi
+else
+    echo "Not KDE: its shortcut comes from Orb-it's Hyprland file (Orb-it, Hyprland page)."
 fi
 
 # The other orbs share orb_link.py, layout.py and theme.py from /customizations/orbs/common,

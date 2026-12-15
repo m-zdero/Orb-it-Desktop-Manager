@@ -106,9 +106,19 @@ def launchpad(win):
     pg.pack_start(label("LINES ICONS", "h"), False, False, 0)
     grid, (left, right) = PG.columns(0, 0)
     pg.pack_start(grid, False, False, 0)
-    pg.pack_start(label("SPLIT DOCK", "h"), False, False, 0)
+    try:                                                   # on Hyprland the dock is nwg-dock-hyprland
+        import hyprland_page as HP
+        hypr = HP.active()
+    except Exception:
+        HP, hypr = None, False
+    pg.pack_start(label("DOCK" if hypr else "SPLIT DOCK", "h"), False, False, 0)
     grid2, (dleft, dright) = PG.columns(0, 0)
-    pg.pack_start(grid2, False, False, 0)
+    if hypr:
+        hgrid, (hleft, hright) = PG.columns(0, 0)
+        pg.pack_start(hgrid, False, False, 0)
+        HP.dock_cards(win, hleft, hright)                 # (the Plasma dock's cards are made but not shown)
+    else:
+        pg.pack_start(grid2, False, False, 0)
 
     st = {"apps": None, "skip": [], "query": ""}
     lines_cards = []
@@ -990,6 +1000,10 @@ def launchpad(win):
             fill_sides()
             fill_skip()
         P.in_background(K.installed_apps, done)
+        if hypr:                                           # no Plasma dock to ask about
+            load_apps()
+            show_upkeep()
+            return False
         if os.path.exists(K.RULES):                           # the dock has the rules you set, even if it was
             P.in_background(lambda: K.push_rules(dict(r)))  # repaired or restored since
         load_apps()

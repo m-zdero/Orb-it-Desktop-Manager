@@ -871,6 +871,13 @@ class Orb(Gtk.Window):
         return False
 
     def open_system_monitor(self):
+        try:                                          # the one you picked, else whichever is installed
+            import orb_desktop
+            argv = orb_desktop.system_monitor(SET["monitor_app"])
+            if argv and self._spawn(argv):
+                return
+        except ImportError:
+            pass
         app = (SET["monitor_app"] or "").split()
         if app and app[0] == "htop":                  # a terminal program: in Konsole
             app = ["konsole", "-e", "htop"]

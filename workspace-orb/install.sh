@@ -93,6 +93,10 @@ check_deps() {
 }
 # -----------------------------------------------------------------------------
 
+for _cd in "$HERE/../orbs/common/check_deps.sh" "${CUSTOMIZATIONS:-/customizations}/orbs/common/check_deps.sh"; do
+    [ -f "$_cd" ] && { . "$_cd"; break; }        # (dnf or pacman; KDE-only needs left out elsewhere)
+done
+type orbit_kde >/dev/null 2>&1 || orbit_kde() { [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; }
 check_deps \
     'required|cmd:python3|python3|Python 3' \
     'required|py:import gi|python3-gobject|PyGObject (python3-gobject)' \
@@ -111,6 +115,7 @@ if [ "$SRC" != "$HERE" ]; then
 fi
 chmod +x "$HERE/workspace-orb.py" "$HERE/start-workspace-orb.sh" "$HERE/toggle-workspace-orb.sh" "$HERE/set_shortcuts.py" "$HERE/backup-workspace-orb"
 
+if orbit_kde; then
 # ---- KWin helper (sends window layouts for the previews) ---------------------
 KDIR="$HOME/.local/share/kwin/scripts/workspace-orb"
 mkdir -p "$KDIR"
@@ -128,6 +133,9 @@ if [ -n "$Q" ]; then
         "$Q" org.kde.KWin /Scripting org.kde.kwin.Scripting.start >/dev/null 2>&1 || true
     fi
     echo "KWin helper loaded: $("$Q" org.kde.KWin /Scripting org.kde.kwin.Scripting.isScriptLoaded workspace-orb 2>/dev/null)"
+fi
+else
+    echo "Not KDE: no KWin helper needed (the orb reads Hyprland itself)."
 fi
 
 # ---- autostart ----------------------------------------------------------------
@@ -161,6 +169,7 @@ if [ -f "$HERE/backup-all" ] && [ -f /customizations/backup-all ] && ! grep -q w
     echo "backup-all now includes the workspace orb."
 fi
 
+if orbit_kde; then
 # ---- shortcuts ------------------------------------------------------------------
 APPS="$HOME/.local/share/applications"
 mkdir -p "$APPS"
@@ -183,12 +192,17 @@ echo
 echo "Shortcuts:"
 python3 "$HERE/set_shortcuts.py" sysmon-orb-toggle.desktop=Meta+F9 workspace-orb-toggle.desktop=Meta+F10 \
     | sed 's/^/  /' || true
+else
+    echo "Not KDE: its shortcut comes from Orb-it's Hyprland file (Orb-it, Hyprland page)."
+fi
 
 # ---- start ----------------------------------------------------------------------
 setsid -f "$HERE/start-workspace-orb.sh" >/dev/null 2>&1
 echo
 echo "Workspace orb installed and running (top centre)."
 echo "  Meta+F10: workspace previews    Meta+F9: system orb"
+if orbit_kde; then
 echo "If a shortcut above says 'pending', it starts working after you log out and back in."
 echo "If one says 'failed', set it in System Settings → Keyboard → Shortcuts:"
 echo "  'Toggle Workspace Orb' → Meta+F10, 'Toggle System Orb' → Meta+F9."
+fi

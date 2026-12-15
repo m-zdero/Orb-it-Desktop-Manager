@@ -20,6 +20,7 @@ the bottom row, right from the left half, left from the right half. Its window i
 grows away from, so the orb itself never moves when the panel opens. No GTK needed except in screens()."""
 import json
 import os
+import sys
 import time
 
 import theme as TH
@@ -406,6 +407,8 @@ def dock_screen(info, found):
 def sync_dock(d, found=None):
     """Move the dock's panel to where the layout of its screen puts it (if that layout has it, and it isn't
     there already). True if it moved."""
+    if _hypr() is not None:                # Hyprland: the dock is nwg-dock-hyprland, started where the map says
+        return _hypr_sync_dock()
     info = dock_panel()
     if info is None:
         return False
@@ -413,6 +416,30 @@ def sync_dock(d, found=None):
         found = screens()
     want = dock_spot(layout(d, dock_screen(info, found)))
     return bool(want and want != info["spot"] and move_dock(want))
+
+
+def _hypr_sync_dock():
+    """Restart the Hyprland dock if the map moved it (or took it off, or put it back)."""
+    import subprocess
+    dock = os.path.join(os.environ.get("CUSTOMIZATIONS") or "/customizations", "hyprland", "dock.py")
+    if not os.path.isfile(dock):
+        return False
+    try:
+        want = subprocess.run([sys.executable, dock, "args"], capture_output=True, text=True, timeout=10).stdout.strip()
+        now = subprocess.run(["pgrep", "-u", str(os.getuid()), "-a", "-x", "nwg-dock-hyprla"], capture_output=True,
+                             text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return False
+    have = now.split(" ", 1)[1] if " " in now else ""
+    if want.startswith("(off the map)"):
+        if now:
+            subprocess.run([sys.executable, dock, "stop"], capture_output=True, timeout=10)
+            return True
+        return False
+    if have == want:
+        return False
+    subprocess.Popen([sys.executable, dock, "restart"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return True
 
 
 def on_map(orb, keys=None, d=None):
@@ -678,9 +705,26 @@ def _kde_outputs(geos=None):
     return res
 
 
+def _hypr():
+    """orb_desktop.hypr() on Hyprland, else None."""
+    try:
+        import orb_desktop
+        return orb_desktop.hypr() if orb_desktop.is_hyprland() else None
+    except Exception:
+        return None
+
+
 def _ask_kscreen():
     import shutil
     import subprocess
+    h = _hypr()
+    if h is not None:                      # Hyprland: its monitors (no main screen there: the first one is)
+        res = []
+        for m in sorted(h.monitors(), key=lambda m: m.get("id", 0)):
+            if not m.get("disabled"):
+                res.append({"name": m.get("name"), "x": m.get("x"), "y": m.get("y"),
+                            "priority": 1 if not res else 2})
+        return res
     kd = shutil.which("kscreen-doctor")
     if not kd:
         return []
@@ -1185,8 +1229,27 @@ def _screen_named(name, x=None, y=None):
     return None
 
 
+def _hypr_mouse_screen():
+    h = _hypr()
+    if h is None:
+        return None
+    pos = h.json("cursorpos") or {}
+    if isinstance(pos.get("x"), (int, float)):
+        for m in h.monitors():
+            sc = m.get("scale") or 1
+            w, hh = (m.get("width") or 0) / sc, (m.get("height") or 0) / sc
+            if (m.get("transform") or 0) % 2:
+                w, hh = hh, w
+            if m.get("x", 0) <= pos["x"] < m.get("x", 0) + w and m.get("y", 0) <= pos["y"] < m.get("y", 0) + hh:
+                return _screen_named(m.get("name"))
+    focused = next((m for m in h.monitors() if m.get("focused")), None)
+    return _screen_named(focused.get("name")) if focused else None
+
+
 def pointer_screen():
     """KDE's active screen (it follows the mouse only when "Active screen follows mouse" is on), or None."""
+    if _hypr() is not None:
+        return _hypr_mouse_screen()
     try:
         from gi.repository import Gio, GLib
         bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
@@ -1216,6 +1279,10 @@ def mouse_screen(then):
     import os
     import tempfile
     from gi.repository import Gio, GLib
+    if _hypr() is not None:                # Hyprland says where the pointer is when asked
+        key = _hypr_mouse_screen()
+        GLib.idle_add(lambda: (then(key), False)[1])
+        return
     state = {"done": False, "reg": 0, "path": None}
 
     def finish(key):

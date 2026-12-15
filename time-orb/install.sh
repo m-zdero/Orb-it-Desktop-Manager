@@ -89,6 +89,10 @@ check_deps() {
 }
 # -----------------------------------------------------------------------------
 
+for _cd in "$HERE/../orbs/common/check_deps.sh" "${CUSTOMIZATIONS:-/customizations}/orbs/common/check_deps.sh"; do
+    [ -f "$_cd" ] && { . "$_cd"; break; }        # (dnf or pacman; KDE-only needs left out elsewhere)
+done
+type orbit_kde >/dev/null 2>&1 || orbit_kde() { [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; }
 check_deps \
     'required|cmd:python3|python3|Python 3' \
     'required|py:import gi|python3-gobject|PyGObject (python3-gobject)' \
@@ -107,10 +111,12 @@ mkdir -p ~/.config/waybar ~/.config/autostart
 # Point ~/.config/waybar/scripts at this folder. A real folder there is moved aside, never deleted.
 if [ -L ~/.config/waybar/scripts ]; then
     rm ~/.config/waybar/scripts
+elif [ -e ~/.config/waybar/scripts ] && ! orbit_kde; then
+    : # outside KDE your own Waybar may use this folder: it stays as it is
 elif [ -e ~/.config/waybar/scripts ]; then
     mv ~/.config/waybar/scripts ~/.config/waybar/scripts.bak-"$(date +%Y%m%d-%H%M%S)"
 fi
-ln -s "$HERE" ~/.config/waybar/scripts
+[ -e ~/.config/waybar/scripts ] || ln -s "$HERE" ~/.config/waybar/scripts
 chmod +x "$HERE"/*.sh "$HERE/time-orb.py"
 cat << DESK > ~/.config/autostart/time-orb.desktop
 [Desktop Entry]

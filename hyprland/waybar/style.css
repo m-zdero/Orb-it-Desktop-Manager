@@ -1,0 +1,29 @@
+/* Orb-it's look for Waybar: pills in the orbs' colours on a clear bar. Your copy is
+   ~/.config/orbs/waybar/style.css (Orb-it updates never replace it). */
+* {
+    font-family: "Noto Sans", "Symbols Nerd Font", sans-serif;
+    font-size: 12px;
+    min-height: 0;
+}
+window#waybar { background: transparent; color: #e6eef3; }
+.modules-left, .modules-right {
+    background-color: #11181c;
+    border: 1px solid rgba(230, 238, 243, 0.10);
+    border-radius: 18px;
+    padding: 0 10px;
+}
+#workspaces button {
+    color: rgba(230, 238, 243, 0.55);
+    padding: 0 8px;
+    border-radius: 12px;
+    background: transparent;
+    border: none;
+}
+#workspaces button.active { color: #4fb3ff; background-color: #182127; }
+#workspaces button:hover { background-color: #1d2830; box-shadow: none; }
+#window { color: rgba(230, 238, 243, 0.75); padding: 0 6px; }
+#tray, #pulseaudio, #network, #battery, #clock { padding: 0 8px; }
+#battery.low { color: #ffc247; }
+#battery.critical { color: #ff5a5a; }
+#pulseaudio.muted { color: rgba(230, 238, 243, 0.45); }
+tooltip { background-color: #11181c; border: 1px solid #182127; border-radius: 10px; }

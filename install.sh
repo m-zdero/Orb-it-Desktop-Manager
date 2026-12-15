@@ -37,14 +37,17 @@ part() {  # part "Name" command...  -> runs one part's installer; if it stops, s
     fi
 }
 PARTS=(orbs inbox-orb system-orb workspace-orb time-orb focus-orb orb-it lines-icons mission-control
-       fancytasksng-custom-backup)
+       fancytasksng-custom-backup hyprland)
+HYPR=0; [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && HYPR=1
 
 # ---- is this the right kind of desktop? -------------------------------------------------------
 if [ "$(id -u)" = 0 ]; then
     echo "Run this as yourself, not as root (it asks for your password when it needs it)."; exit 1
 fi
-if [ "${XDG_CURRENT_DESKTOP:-}" != "KDE" ] || [ "${XDG_SESSION_TYPE:-}" != "wayland" ]; then
-    echo "Orb-it is made for KDE Plasma 6 on Wayland (this session: ${XDG_CURRENT_DESKTOP:-unknown} on ${XDG_SESSION_TYPE:-unknown})."
+if [ "$HYPR" = 1 ]; then
+    echo "Hyprland session: installing Orb-it's Hyprland edition (work in progress: PORTING-HYPRLAND.md)."
+elif [ "${XDG_CURRENT_DESKTOP:-}" != "KDE" ] || [ "${XDG_SESSION_TYPE:-}" != "wayland" ]; then
+    echo "Orb-it is made for KDE Plasma 6 or Hyprland, on Wayland (this session: ${XDG_CURRENT_DESKTOP:-unknown} on ${XDG_SESSION_TYPE:-unknown})."
     ask "Install anyway?" n || exit 1
 fi
 if command -v plasmashell >/dev/null 2>&1; then
@@ -68,7 +71,7 @@ if [ "$SRC" != "$C" ]; then
             echo "$C/$p is there already and doesn't look like Orb-it. Move it away first."; exit 1
         fi
     done
-    for p in "${PARTS[@]}" setup-fancy-split-dock.sh README.md USER-GUIDE.md LICENSE CHANGES.md; do
+    for p in "${PARTS[@]}" setup-fancy-split-dock.sh README.md USER-GUIDE.md LICENSE CHANGES.md PORTING-HYPRLAND.md; do
         [ -e "$SRC/$p" ] && cp -a "$SRC/$p" "$C/"
     done
     cp -a "$SRC/install.sh" "$C/install.sh"
@@ -104,7 +107,15 @@ part "Mission Control" bash "$C/mission-control/install.sh"
 step "Orb-it"
 part "Orb-it" python3 "$C/orb-it/install-icon.py"
 
+if [ "$HYPR" = 1 ]; then
+    step "Hyprland"
+    if [ "$YES" = 1 ]; then part "Hyprland" bash "$C/hyprland/install.sh" --yes
+    else part "Hyprland" bash "$C/hyprland/install.sh"; fi
+    DOCK=no                                        # (the dock here is nwg-dock-hyprland: Orb-it → Launchpad)
+fi
+
 step "Launchpad (the split dock)"
+[ "$HYPR" = 1 ] && echo "On Hyprland the dock is nwg-dock-hyprland (set up above); this Plasma one is skipped."
 echo "Turns a Fancy Tasks NG 2.3.0 panel into a dock split around an app grid. It needs Fancy Tasks NG"
 echo "first (right-click the panel → Add or Manage Widgets → Get New Widgets → \"Fancy Tasks NG\")."
 if [ "$DOCK" != no ] && ask "Set up the split dock now?" n; then
@@ -124,5 +135,6 @@ fi
 echo
 echo "Open Orb-it from your app launcher (\"Orb-it\") to place the orbs, pick their shortcuts and more."
 echo "Shortcuts: Meta+F8 inbox, Meta+F9 system, Meta+F10 workspace, Meta+F11 time, Meta+F12 focus."
+[ "$HYPR" = 1 ] && echo "Hyprland: Orb-it's page \"Hyprland\" turns the status bar, dock and title bars on and off."
 echo "Anything looks wrong? Orb-it's Doctor, or: orbs doctor"
 echo "Updates: Orb-it checks once a day and asks first (Universe-all → Updates: or automatic). Or: orbs update"

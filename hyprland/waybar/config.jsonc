@@ -1,0 +1,41 @@
+// Orb-it's status bar for Hyprland (Waybar). Your copy is ~/.config/orbs/waybar/config.jsonc: edit that one;
+// Orb-it updates never replace it. The bar leaves the corners and the middle of the top edge free, where the
+// orbs sit (System top left, Workspaces top centre, Time top right), so its pills line up with them.
+{
+    "layer": "top",
+    "position": "top",
+    "height": 36,
+    "margin-top": 19,
+    "margin-left": 72,
+    "margin-right": 72,
+    "spacing": 8,
+    "reload_style_on_change": true,
+
+    "modules-left": ["hyprland/workspaces", "hyprland/window"],
+    "modules-center": [],
+    "modules-right": ["tray", "pulseaudio", "network", "battery", "clock"],
+
+    "hyprland/workspaces": { "format": "{id}" },
+    "hyprland/window": { "max-length": 48, "separate-outputs": true },
+    // (the tray here is also what lets the Time orb show your tray icons: Waybar keeps the list of them)
+    "tray": { "icon-size": 16, "spacing": 8 },
+    "pulseaudio": {
+        "format": "{icon} {volume}%",
+        "format-muted": "󰝟 muted",
+        "format-icons": { "default": ["󰕿", "󰖀", "󰕾"] },
+        "on-click": "pavucontrol"
+    },
+    "network": {
+        "format-wifi": "󰤨 {essid}",
+        "format-ethernet": "󰈀 wired",
+        "format-disconnected": "󰤭 offline",
+        "tooltip-format": "{ifname} {ipaddr}"
+    },
+    "battery": {
+        "states": { "low": 20, "critical": 10 },
+        "format": "{icon} {capacity}%",
+        "format-charging": "󰂄 {capacity}%",
+        "format-icons": ["󰁺", "󰁼", "󰁾", "󰂀", "󰁹"]
+    },
+    "clock": { "format": "{:%a %d  %H:%M}", "tooltip-format": "{:%A %d %B %Y}" }
+}

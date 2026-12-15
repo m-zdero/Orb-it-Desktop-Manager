@@ -194,9 +194,28 @@ def _toggle_mute():
 
 
 _BRI_MAX = {"screen": None, "kbd": None}
+# Outside Plasma (Hyprland) there's no PowerDevil to ask: brightnessctl does it instead, when it's installed
+BCTL = shutil.which("brightnessctl") if (os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+                                         or not os.environ.get("KDE_FULL_SESSION")) else None
+KBD_DEV = "*::kbd_backlight"
+
+
+def _bctl(dev=None):
+    """(current, max) from brightnessctl, or None."""
+    try:
+        out = subprocess.check_output([BCTL, "-m"] + (["-d", dev] if dev else []) + ["info"], text=True,
+                                      timeout=1, stderr=subprocess.DEVNULL).strip().splitlines()[0].split(",")
+        return int(out[2]), int(out[4])
+    except Exception:
+        return None
 
 
 def _qdbus_int(path, method):
+    if BCTL and not _solid():
+        got = _bctl(KBD_DEV if path == KBD_PATH else None)
+        if not got:
+            return None
+        return got[1] if method.endswith("Max") else got[0]
     if not QDBUS:
         return None
     try:
@@ -205,8 +224,28 @@ def _qdbus_int(path, method):
         return None
 
 
+_SOLID = []
+
+
+def _solid():
+    """Plasma's power service answers (it does under KDE, not under Hyprland)."""
+    if not _SOLID:
+        ok = False
+        if QDBUS:
+            try:
+                ok = subprocess.run([QDBUS, PM, BRI_PATH, "brightnessMax"], capture_output=True,
+                                    timeout=1).returncode == 0
+            except Exception:
+                ok = False
+        _SOLID.append(ok)
+    return _SOLID[0]
+
+
 def _set_bri(val):
     v = max(5, min(100, int(round(val))))
+    if BCTL and not _solid():
+        spawn([BCTL, "-q", "set", f"{v}%"])
+        return
     if _BRI_MAX["screen"] is None:
         _BRI_MAX["screen"] = _qdbus_int(BRI_PATH, "brightnessMax")
     mx = _BRI_MAX["screen"]
@@ -215,6 +254,9 @@ def _set_bri(val):
 
 
 def _set_kbd_pct(pct):
+    if BCTL and not _solid():
+        spawn([BCTL, "-q", "-d", KBD_DEV, "set", f"{int(pct)}%"])
+        return
     if _BRI_MAX["kbd"] is None:
         _BRI_MAX["kbd"] = _qdbus_int(KBD_PATH, "keyboardBrightnessMax")
     mx = _BRI_MAX["kbd"]
@@ -235,9 +277,20 @@ def _cycle_kbd_bri():
 
 
 def _open_kcm(mod):
-    cmd = "kcmshell6" if shutil.which("kcmshell6") else "systemsettings"
-    subprocess.Popen([cmd, mod] if "kcmshell" in cmd else [cmd], start_new_session=True,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:                                          # outside KDE: the app that does the same job (pavucontrol…)
+        import orb_desktop
+        argv = orb_desktop.settings_cmd(mod)
+    except ImportError:
+        argv = None
+    if argv is None:
+        cmd = "kcmshell6" if shutil.which("kcmshell6") else "systemsettings"
+        if not shutil.which(cmd):
+            if shutil.which("notify-send"):
+                subprocess.Popen(["notify-send", "-a", "Time orb", "No settings app for this here",
+                                  "Install pavucontrol, nm-connection-editor, blueman or nwg-displays"])
+            return
+        argv = [cmd, mod] if "kcmshell" in cmd else [cmd]
+    subprocess.Popen(argv, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def _bt_on():
@@ -471,7 +524,10 @@ def build_controls_box():
             run_async(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], on_vol)
         else:
             run_async(["pactl", "get-sink-volume", "@DEFAULT_SINK@"], lambda o: on_vol(_pactl_to_wpctl(o)))
-        run_async([QDBUS, PM, BRI_PATH, "brightness"] if QDBUS else [], on_bri)
+        if BCTL and not _solid():
+            run_async([BCTL, "-m", "info"], lambda o: on_bri((o or "").split(",")[2] if (o or "").count(",") >= 4 else ""))
+        else:
+            run_async([QDBUS, PM, BRI_PATH, "brightness"] if QDBUS else [], on_bri)
         run_async(["bluetoothctl", "show"], on_bt)
         run_async(["nmcli", "radio", "wifi"], on_wifi)
         plane = _airplane_on()

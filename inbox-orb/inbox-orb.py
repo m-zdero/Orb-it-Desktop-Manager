@@ -967,7 +967,12 @@ class Inbox(Gtk.Window):
         app = (it.get("app") or "").strip()
         low, desk = app.lower(), (it.get("desktop") or "").strip()
         if low == "network management" or "networkmanagement" in desk.lower() or "network-manager" in desk.lower():
-            return ("Network settings", ("cmd", ["systemsettings", "kcm_networkmanagement"]))
+            try:
+                import orb_desktop
+                net = orb_desktop.settings_cmd("kcm_networkmanagement")
+            except ImportError:
+                net = ["systemsettings", "kcm_networkmanagement"]
+            return ("Network settings", ("cmd", net)) if net else None
         words = f"{it.get('summary', '')} {it.get('body', '')}".lower()
         updates = low in self.UPDATERS or ("update" in words and "available" in words)
         info = self._app_info(desk, app if updates else None)

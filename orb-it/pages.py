@@ -1770,6 +1770,12 @@ def launchpad_strip(win):
         ch.set_can_focus(False)
 
     def ask():
+        try:
+            import hyprland_page as HP
+            if HP.active():                          # Hyprland: nwg-dock-hyprland, where the map puts it
+                return HP.dock_state()
+        except ImportError:
+            pass
         return LCK.dock_hiding(), SPOT.dock_panel(), LCK.dock_shortcut()
 
     def got(res):
@@ -5171,14 +5177,30 @@ def workspace(win):
     helper_state.pack_start(hl, False, False, 0)
     ws.pack_start(row("KWin helper script", None, helper_state), False, False, 0)
     bb = Gtk.Box(spacing=10)
-    bb.pack_start(button("Desktop settings", lambda: P.in_background(
-        lambda: subprocess.Popen(["systemsettings", "kcm_kwin_virtualdesktops"], start_new_session=True))), False, False, 0)
+    import orb_desktop as _OD
+    desk_cmd = _OD.settings_cmd("kcm_kwin_virtualdesktops")
+    if desk_cmd:                                       # (Hyprland: your config, where workspaces are set up)
+        bb.pack_start(button("Hyprland config" if _OD.is_hyprland() else "Desktop settings", lambda: P.in_background(
+            lambda: subprocess.Popen(desk_cmd, start_new_session=True))), False, False, 0)
+    if _OD.is_hyprland():
+        ws.get_children()[-1].set_no_show_all(True)   # no KWin helper on Hyprland: the orb reads Hyprland itself
+        ws.get_children()[-1].hide()
 
     def reload():
         win.say("Reloading the helper (restarting the workspace orb)…")
         P.in_background(lambda: P.run(["orbs", "restart", "workspace"]),
                         lambda r: (win.say("Workspace orb restarted"), check()))
-    bb.pack_start(button("Reload helper", reload), False, False, 0)
+    if not _OD.is_hyprland():
+        bb.pack_start(button("Reload helper", reload), False, False, 0)
+    else:                                              # Hyprland makes and removes workspaces as you use them
+        for r in ws.get_children():
+            if isinstance(r, Gtk.Box) and r.get_style_context().has_class("row") and any(
+                    isinstance(w, Gtk.Label) and w.get_text() == "Number of workspaces"
+                    for w in r.get_children()[0].get_children()):
+                r.set_no_show_all(True)
+                r.hide()
+        ws.pack_start(label("Hyprland makes workspaces as you use them: the orb shows each one in use, plus an "
+                            "empty one to start something new.", "sub", wrap=True), False, False, 0)
     ws.pack_start(bb, False, False, 0)
     right.pack_start(ws, False, False, 0)
 

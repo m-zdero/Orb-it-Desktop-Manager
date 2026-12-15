@@ -172,7 +172,18 @@ if (found) {
 """
 
 
+def _hypr():
+    """Hyprland's sockets (orbs/common/orb_desktop.py) on Hyprland, else None (KDE: KWin scripts)."""
+    try:
+        import orb_desktop as DT
+        return DT.hypr() if DT.is_hyprland() else None
+    except Exception:
+        return None
+
+
 def unload_kwin_script(plugin):
+    if _hypr() is not None:
+        return
     try:
         Gio.bus_get_sync(Gio.BusType.SESSION, None).call_sync(
             "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript",
@@ -430,6 +441,9 @@ def raise_window(pids, pane=None):
     pids = terminal_pids(pids)
     if not pids and not mark:
         return False
+    h = _hypr()
+    if h is not None:
+        return h.raise_window(pids, mark)
     return run_kwin_script(KWIN_JS % (_json.dumps(pids), _json.dumps(mark)), "inbox-orb-raise")
 
 
@@ -474,7 +488,7 @@ class ActiveWindow:
             pass
 
         self._tidy = None
-        if self.ok:                                   # one left behind by an earlier inbox
+        if self.ok and _hypr() is None:              # one left behind by an earlier inbox
             self._tidy = threading.Thread(target=unload_kwin_script, args=(WATCH_PLUGIN,), daemon=True)
             self._tidy.start()
 
@@ -496,6 +510,11 @@ class ActiveWindow:
     def ask_mark(self, mark, callback):
         """callback(True) if the window in front carries `mark` in its title, else callback(False)."""
         import json as _json
+        h = _hypr()
+        if h is not None:
+            yes = bool(mark) and mark in (h.active_window().get("title") or "")
+            GLib.idle_add(lambda: (callback(yes), False)[1])
+            return
         if not self.ok:
             callback(False)
             return
@@ -515,6 +534,11 @@ class ActiveWindow:
         return False
 
     def ask(self, callback):
+        h = _hypr()
+        if h is not None:
+            pid = h.active_window().get("pid") or 0
+            GLib.idle_add(lambda: (callback(int(pid)), False)[1])
+            return
         if not self.ok:
             callback(0)
             return

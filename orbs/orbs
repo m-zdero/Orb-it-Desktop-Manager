@@ -227,6 +227,21 @@ def key_name(c):
 SHORTCUTS = os.path.join(HOME, ".config", "orbs", "shortcuts.json")   # shortcuts changed in Orb-it, by orb
 
 
+def hypr():
+    """orbs/common/hypr_setup on Hyprland (shortcuts and login are Orb-it's own Hyprland file there), else None."""
+    common = os.path.join(C, "orbs", "common")
+    if common not in sys.path:
+        sys.path.insert(0, common)
+    try:
+        import orb_desktop
+        if not orb_desktop.is_hyprland():
+            return None
+        import hypr_setup
+        return hypr_setup
+    except Exception:
+        return None
+
+
 def shortcut_for(key, default=None):
     """The shortcut an orb ("time", ...) or Close all orbs ("close") should have: the one picked in Orb-it,
     else its default."""
@@ -274,6 +289,9 @@ def shortcut_check(which, text):
     for k, other in [(o[0], o[1]) for o in ORBS] + [("close", CLOSE_ALL[1])]:
         if k != which and key_code(shortcut_for(k)) == code:
             return f"{text} is already the shortcut for {other}", []
+    hs = hypr()
+    if hs is not None:
+        return None, hs.conflicts(text)
     acc = accel()
     if acc is None:
         return None, []
@@ -284,6 +302,17 @@ def shortcut_check(which, text):
 def shortcuts_report():
     """Plasma's shortcuts back on (in case a pause from Orb-it was left), then each orb's shortcut: the one it
     should have, what Plasma has on its launcher, and anything else in Plasma with the same keys."""
+    hs = hypr()
+    if hs is not None:
+        st = hs.status()
+        print(f"Hyprland ({st['kind']} config): Orb-it's file {st['file']} is "
+              + ("loaded by your config" if st["included"] else "not in your config yet (Orb-it → Hyprland → Add Orb-it)"))
+        for name, label, _s, _d in hs.BINDS:
+            keys = hs.keys_for(name)
+            clash = hs.conflicts(keys)
+            mark = OK("✓") if st["included"] and not clash else BAD("✗")
+            print(f" {mark} {label:<16} {keys or 'none':<10}" + (f" · also on {', '.join(clash)}" if clash else ""))
+        return 0
     acc = accel()
     if acc is None:
         print("Can't reach Plasma's shortcut service")
@@ -319,6 +348,17 @@ def set_shortcut(which, text, override=False):
     for k, other in [(o[0], o[1]) for o in ORBS] + [("close", CLOSE_ALL[1])]:
         if k != which and key_code(shortcut_for(k)) == code:
             return False, f"{text} is already the shortcut for {other}"
+    hs = hypr()
+    if hs is not None:                                  # Hyprland: Orb-it's own file of binds, re-read at once
+        clash = hs.conflicts(text)
+        if clash and not override:
+            return False, f"{text} is already the shortcut for {clash[0].split(' → ', 1)[-1]}"
+        _save_shortcut(which, text)
+        hs.write()
+        note = "" if hs.included() else " (add Orb-it to your Hyprland config on Orb-it's Hyprland page)"
+        if clash:
+            note += f"; your own bind on it stays in your config: take it out there"
+        return True, f"{label}: {text}{note}"
     acc = accel()
     if acc is None:
         return False, "Can't reach Plasma's shortcut service right now"
@@ -524,6 +564,15 @@ def check_orb(o, acc, rep):
             n = 1
         when = time.strftime("%a %-I:%M %p", time.localtime(os.path.getmtime(slow)))
         rep.add(None, f"{label}: stalled", f"{n}x (3 s or more), last {when}; where it was busy: {slow}")
+    hs = hypr()
+    if hs is not None:                                  # Hyprland: login and keys come from Orb-it's Hyprland file
+        if hs.included():
+            rep.add(True, f"{label}: starts at login and has its shortcut", f"{shortcut_for(o[0], o[3])} (Hyprland)")
+        else:
+            rep.add(False, f"{label}: starts at login", "Orb-it's Hyprland file isn't in your Hyprland config",
+                    fix=("add it (one line at the end of your config; a copy is kept first)",
+                         lambda: (hs.write(reload=False), hs.include())))
+        return
     # autostart
     try:
         a = open(p["auto"], encoding="utf-8").read()
@@ -541,6 +590,8 @@ def check_orb(o, acc, rep):
 
 
 def check_shortcut(label, script, want, acc, rep, default_id, name):
+    if hypr() is not None:
+        return                                          # (Hyprland: checked with the orbs, above)
     ls = launchers(script)
     wrong = [(f, ex) for f, ex in ls if ex != script]
     if wrong:

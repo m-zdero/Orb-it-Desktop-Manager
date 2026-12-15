@@ -536,6 +536,10 @@ def in_terminal(cmd, title="Orb-it", env=None, done_file=None):
         script += f"; echo $? > {shlex.quote(done_file)}"
     script += '; echo; read -rp "Press Enter to close this window. "'
     for term in (["konsole", "--hide-menubar", "-p", f"tabtitle={title}", "-e", "bash", "-lc", script],
+                 ["kitty", "--title", title, "bash", "-lc", script],          # (Hyprland setups often have
+                 ["foot", "-T", title, "bash", "-lc", script],                 #  one of these, not Konsole)
+                 ["alacritty", "-T", title, "-e", "bash", "-lc", script],
+                 ["ghostty", f"--title={title}", "-e", "bash", "-lc", script],
                  ["xterm", "-T", title, "-e", "bash", "-lc", script]):
         try:
             subprocess.Popen(term, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -557,6 +561,7 @@ ICONS = {
     "trajectory": ("#ff9f5a", '<path d="M3.5 19.5C6 11 12 6 20 4.5"/><path d="M16.2 3.2 20 4.5l-1.6 3.6"/><circle cx="7.2" cy="13.6" r="2.4" fill="#ff9f5a" stroke="none"/>'),
     "mission": ("#f5a524", '<path d="M3 11h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm0 0a9 9 0 1 1 18 0m0 0v5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2z"/><path d="M21 16v2a4 4 0 0 1-4 4h-5"/>'),
     "launchpad": ("#4fb3ff", '<path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/>'),
+    "hyprland": ("#3fd6d0", '<rect x="3" y="4" width="8" height="16" rx="2"/><rect x="13" y="4" width="8" height="7" rx="2"/><rect x="13" y="13" width="8" height="7" rx="2"/>'),
     "doctor": ("#ff5a6e", '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7"/><path d="M12 10.5v6M9 13.5h6"/>'),
     "close": ("#93a1ac", '<path d="M6 6l12 12M18 6 6 18"/>'),
     "check": ("#5fdc8f", '<path d="M5 12.5l4.5 4.5L19 7.5"/>'),

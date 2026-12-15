@@ -1,5 +1,7 @@
 # Orb-it: Desktop Manager
 
+> **Hyprland edition (work in progress):** this is the `hyprland` branch. It runs on KDE Plasma just like `main`, and under Hyprland 0.55+ it uses Hyprland's own sockets, binds, Waybar, nwg-dock-hyprland and hyprbars. See [PORTING-HYPRLAND.md](PORTING-HYPRLAND.md) for what's done and what isn't yet.
+
 Small round panels ("orbs") that sit at the edges of a KDE Plasma desktop, plus Orb-it, one settings app for all of them.
 
 - **Inbox orb:** your notifications, and your coding agents (Claude Code and Codex): what they're doing, and when one is waiting for you. Meta+F8.

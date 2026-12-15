@@ -216,7 +216,13 @@ for (const w of workspace.windowList()) {
 
 
 def raise_pids(pids):
-    """Bring forward the first normal window owned by one of pids (a one-off KWin script)."""
+    """Bring forward the first normal window owned by one of pids (a one-off KWin script; on Hyprland, its socket)."""
+    try:
+        import orb_desktop as DT
+        if DT.is_hyprland() and DT.hypr() is not None:
+            return DT.hypr().raise_window(pids)
+    except ImportError:
+        pass
     try:
         import tempfile
         from gi.repository import Gio, GLib

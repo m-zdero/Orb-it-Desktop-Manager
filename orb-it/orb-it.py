@@ -107,6 +107,15 @@ except ImportError:
 P.RECOLOR = TH.recolor if TH else None
 
 
+def _hyprland():
+    """Orb-it is running under Hyprland (it gets a Hyprland page, and Launchpad's dock is nwg-dock-hyprland)."""
+    try:
+        import orb_desktop
+        return orb_desktop.is_hyprland()
+    except Exception:
+        return False
+
+
 def load_orbs():
     """The orbs command, as a module: status checks, start/stop, the doctor's fixes."""
     path = os.path.join(C, "orbs", "orbs")
@@ -607,11 +616,15 @@ class Window(Gtk.ApplicationWindow):
         GLib.idle_add(lambda: (P.set_system_rings(pages.visible_rings()), False)[1])   # the System icon's rings
         import launchpad
         import mission
-        for key, build in (("all", pages.universe), ("trajectory", pages.trajectory),
-                           ("launchpad", launchpad.launchpad), ("mission", mission.mission),
-                           ("inbox", pages.inbox), ("system", pages.system),
-                           ("workspace", pages.workspace), ("time", pages.time_), ("focus", pages.focus),
-                           ("doctor", pages.doctor)):
+        built = [("all", pages.universe), ("trajectory", pages.trajectory),
+                 ("launchpad", launchpad.launchpad), ("mission", mission.mission),
+                 ("inbox", pages.inbox), ("system", pages.system),
+                 ("workspace", pages.workspace), ("time", pages.time_), ("focus", pages.focus),
+                 ("doctor", pages.doctor)]
+        if _hyprland():
+            import hyprland_page
+            built.insert(4, ("hyprland", hyprland_page.hyprland))
+        for key, build in built:
             page = build(self)
             line_up(page)
             sw = Gtk.ScrolledWindow()
@@ -738,6 +751,8 @@ class Window(Gtk.ApplicationWindow):
         nav.pack_start(item("trajectory", "Trajectory", "trajectory"), False, False, 0)
         nav.pack_start(item("launchpad", "Launchpad", "launchpad"), False, False, 0)
         nav.pack_start(item("mission", "Mission Control", "mission"), False, False, 0)
+        if _hyprland():
+            nav.pack_start(item("hyprland", "Hyprland", "hyprland"), False, False, 0)
         for key in ("inbox", "system", "workspace", "time", "focus"):
             nav.pack_start(item(key, key.capitalize(), key), False, False, 0)
         nav.pack_end(item("doctor", "Doctor", "doctor"), False, False, 0)

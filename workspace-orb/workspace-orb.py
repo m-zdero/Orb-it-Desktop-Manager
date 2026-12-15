@@ -9,7 +9,10 @@ Open:   arrows choose  ·  Enter switch  ·  1-9 jump  ·  Esc close
 Closed: scroll on the orb to step through desktops
 
 The previews are drawn from the window layout that the "workspace-orb" KWin script sends
-over D-Bus; without it the orb still works, the previews just show no windows."""
+over D-Bus; without it the orb still works, the previews just show no windows.
+
+On Hyprland the workspaces and windows come from Hyprland's own sockets instead (orbs/common/orb_desktop.py):
+workspaces 1 to the highest one in use, plus one empty one after it to start something new."""
 import atexit, json, math, os, signal, sys, time
 import gi
 gi.require_version("Gtk", "3.0")
@@ -31,6 +34,10 @@ try:
     from orb_link import OrbLink
 except ImportError:
     OrbLink = None
+try:                                     # KDE or Hyprland (orb_desktop.py: Hyprland's sockets)
+    import orb_desktop as DT  # noqa: E402
+except ImportError:
+    DT = None
 try:                                     # newer PyGObject moved unix signals to GLibUnix
     gi.require_version("GLibUnix", "2.0")
     from gi.repository import GLibUnix
@@ -353,6 +360,22 @@ class WorkspaceOrb(Gtk.Window):
 
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         self._export_service()
+        self.hy = DT.hypr() if DT and DT.is_hyprland() else None
+        self._hy_pending = 0
+        if self.hy is not None:
+            self.hy.listen(self._hypr_event)
+            self._hypr_refresh()
+        else:
+            self._kde_watch()
+
+        self.show_all()
+        self.strip.hide()
+        self.head.hide()
+        if not self.place.placed:
+            self.hide()                           # no spot on this screen
+        self.resize(1, 1)
+
+    def _kde_watch(self):
         self.bus.signal_subscribe(VDM[0], VDM[2], None, VDM[1], None, Gio.DBusSignalFlags.NONE,
                                   lambda *a: self._read_vdm(), None)
         self.bus.signal_subscribe("org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged",
@@ -361,12 +384,67 @@ class WorkspaceOrb(Gtk.Window):
         self._read_vdm()
         GLib.timeout_add(600, lambda: (self._kick_script(), False)[1])
 
-        self.show_all()
-        self.strip.hide()
-        self.head.hide()
-        if not self.place.placed:
-            self.hide()                           # no spot on this screen
-        self.resize(1, 1)
+    # ---------------- Hyprland: data in (its event socket says what changed; its other socket says how things are)
+    HY_EVENTS = {"workspace", "workspacev2", "createworkspace", "createworkspacev2", "destroyworkspace",
+                 "destroyworkspacev2", "moveworkspace", "moveworkspacev2", "renameworkspace", "focusedmon",
+                 "focusedmonv2", "activewindow", "activewindowv2", "openwindow", "closewindow", "movewindow",
+                 "movewindowv2", "windowtitle", "windowtitlev2", "changefloatingmode", "fullscreen", "pin",
+                 "monitoradded", "monitoraddedv2", "monitorremoved", "monitorremovedv2", "configreloaded"}
+
+    def _hypr_event(self, ev, data):
+        if ev == "workspacev2":                   # "3,3": the new current one, at once (the rest follows)
+            wid = data.split(",", 1)[0].strip()
+            if wid.lstrip("-").isdigit() and int(wid) > 0:
+                self._set_current(wid)
+        if ev in self.HY_EVENTS and not self._hy_pending:   # bursts (dragging a window): read once they settle
+            self._hy_pending = GLib.timeout_add(120, self._hypr_refresh_later)
+
+    def _hypr_refresh_later(self):
+        self._hy_pending = 0
+        self._hypr_refresh()
+        return False
+
+    def _hypr_refresh(self):
+        hy = self.hy
+        spaces = [w for w in hy.workspaces() if isinstance(w.get("id"), int) and w["id"] > 0]   # (special ones < 0)
+        act_ws = hy.active_workspace()
+        cur = act_ws.get("id") if isinstance(act_ws.get("id"), int) else None
+        if not spaces and cur is None:
+            return                                # Hyprland didn't answer: keep what we have
+        names = {w["id"]: w.get("name") or "" for w in spaces}
+        used = {w["id"] for w in spaces if w.get("windows")}
+        top = max([1] + list(used) + ([cur] if cur else []))
+        top = min(top + 1, len(DOTS))             # one empty one after the last in use, for something new
+        desks = []
+        for i in range(1, top + 1):
+            n = names.get(i, "")
+            desks.append({"id": str(i), "name": "" if n in ("", str(i)) else n})
+        aw = hy.active_window().get("address")
+        wins = []
+        for c in hy.clients():
+            ws = (c.get("workspace") or {}).get("id")
+            if not c.get("mapped", True) or not isinstance(ws, int) or ws <= 0:
+                continue
+            at, size = c.get("at") or [0, 0], c.get("size") or [0, 0]
+            wins.append({"cap": c.get("title") or "", "cls": c.get("class") or "",
+                         "app": c.get("initialClass") or c.get("class") or "", "all": bool(c.get("pinned")),
+                         "desks": [str(ws)], "x": at[0], "y": at[1], "w": size[0], "h": size[1],
+                         "min": bool(c.get("hidden")), "act": c.get("address") == aw,
+                         "_order": (bool(c.get("floating")), -(c.get("focusHistoryID") or 0))})
+        wins.sort(key=lambda w: w.pop("_order"))  # bottom to top: tiled under floating, last used on top
+        screen = None
+        geos = []
+        for m in hy.monitors():
+            sc = m.get("scale") or 1
+            w, h = (m.get("width") or 0) / sc, (m.get("height") or 0) / sc
+            if (m.get("transform") or 0) % 2:
+                w, h = h, w
+            geos.append((m.get("x") or 0, m.get("y") or 0, w, h))
+        if geos:
+            x0, y0 = min(g[0] for g in geos), min(g[1] for g in geos)
+            x1, y1 = max(g[0] + g[2] for g in geos), max(g[1] + g[3] for g in geos)
+            screen = {"x": x0, "y": y0, "w": round(x1 - x0), "h": round(y1 - y0)}
+        self._apply_snapshot({"desks": desks, "cur": str(cur) if cur else "", "screen": screen, "wins": wins})
 
     # ---------------- D-Bus: data in
     def _export_service(self):
@@ -397,6 +475,9 @@ class WorkspaceOrb(Gtk.Window):
         self._redraw_cards()
 
     def _read_vdm(self):
+        if getattr(self, "hy", None) is not None:
+            self._hypr_refresh()
+            return
         def done(conn, res):
             try:
                 props = conn.call_finish(res).unpack()[0]
@@ -413,7 +494,7 @@ class WorkspaceOrb(Gtk.Window):
 
     def _kick_script(self):
         """Restart the KWin helper so it sends a snapshot right away (it also sends one every 5 s)."""
-        if not os.path.isfile(SCRIPT_JS):
+        if getattr(self, "hy", None) is not None or not os.path.isfile(SCRIPT_JS):
             return
         def call(method, args, then=None):
             def done(conn, res):
@@ -457,7 +538,7 @@ class WorkspaceOrb(Gtk.Window):
 
     def _name(self, i):
         if 0 <= i < len(self.desks):
-            return self.desks[i]["name"] or f"Desktop {i + 1}"
+            return self.desks[i]["name"] or (f"Workspace {i + 1}" if getattr(self, "hy", None) else f"Desktop {i + 1}")
         return ""
 
     # ---------------- D-Bus: switching
@@ -465,6 +546,10 @@ class WorkspaceOrb(Gtk.Window):
         if not (0 <= i < len(self.desks)):
             return
         did = self.desks[i]["id"]
+        if self.hy is not None:
+            self.hy.focus_workspace(int(did))
+            self._set_current(did)
+            return
         def done(conn, res):
             try:
                 conn.call_finish(res)

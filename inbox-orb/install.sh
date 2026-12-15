@@ -91,6 +91,10 @@ check_deps() {
 }
 # -----------------------------------------------------------------------------
 
+for _cd in "$HERE/../orbs/common/check_deps.sh" "${CUSTOMIZATIONS:-/customizations}/orbs/common/check_deps.sh"; do
+    [ -f "$_cd" ] && { . "$_cd"; break; }        # (dnf or pacman; KDE-only needs left out elsewhere)
+done
+type orbit_kde >/dev/null 2>&1 || orbit_kde() { [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; }
 check_deps \
     'required|cmd:python3|python3|Python 3' \
     'required|py:import gi|python3-gobject|PyGObject (python3-gobject)' \
@@ -142,6 +146,7 @@ else
     echo "(--remove takes it all out again)."
 fi
 
+if orbit_kde; then
 # ---- Meta+F8 --------------------------------------------------------------------
 SHORTCUT="Meta+F8"
 APPS="$HOME/.local/share/applications"
@@ -202,6 +207,9 @@ else
         ok*) echo "Bound $CLOSE_KEY to close every open orb panel." ;;
         *)   echo "Bound $CLOSE_KEY to close every open orb panel (takes effect after you log out and back in)." ;;
     esac
+fi
+else
+    echo "Not KDE: its shortcut comes from Orb-it's Hyprland file (Orb-it, Hyprland page)."
 fi
 
 # ---- backup-all: add the inbox as a part, once (keeps a copy of the script as it was) ----
