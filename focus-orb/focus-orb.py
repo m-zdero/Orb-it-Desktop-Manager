@@ -76,7 +76,6 @@ button {{ background-image: none; box-shadow: none; text-shadow: none; -gtk-icon
 #primary {{ background-color: {FOCUS_C}; color: #1d0716; border: none; border-radius: 10px; font-weight: 600;
             font-size: 14px; padding: 8px 12px; min-height: 22px; }}
 #primary:hover {{ background-color: #f7a3ea; }}
-button:focus {{ box-shadow: 0 0 0 2px rgba(142,197,252,0.75); }}
 #primary.break {{ background-color: {SHORT_C}; color: #062421; }}
 #primary.break:hover {{ background-color: #7fe6e1; }}
 #icon-btn {{ background-color: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px;
@@ -384,6 +383,7 @@ class Pomodoro(Gtk.Window):
         orb_ev.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
         orb_ev.add(self.orb)
         orb_ev.connect("button-press-event", self._on_orb_click)
+        orb_ev.orb_keys_skip = True               # the orb itself: not a stop for the keyboard (Escape closes it)
         orb_ev.set_valign(Gtk.Align.CENTER)
         self.header.pack_end(orb_ev, False, False, 0)
         self.orb_holder = orb_ev
@@ -669,7 +669,7 @@ class Pomodoro(Gtk.Window):
             self.set_open(False)
             return True
         if (e.keyval in (Gdk.KEY_space, Gdk.KEY_Return, Gdk.KEY_KP_Enter) and self.open
-                and not isinstance(self.get_focus(), Gtk.Button)):
+                and self.get_focus() is None):          # (something has the keyboard: Enter is that one's)
             self.do_primary()                     # Start / Pause, the highlighted button (one under the mouse: that one)
             return True
         return False

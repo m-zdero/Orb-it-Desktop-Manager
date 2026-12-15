@@ -401,7 +401,7 @@ def build_controls_box():
     q_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6); q_row.set_homogeneous(True)
 
     def make_qbtn(on_left, on_right):
-        btn = Gtk.Button(); btn.set_always_show_image(True); btn.set_name("quick-btn"); btn.set_can_focus(False)
+        btn = Gtk.Button(); btn.set_always_show_image(True); btn.set_name("quick-btn"); btn.set_focus_on_click(False)
         btn.connect("button-press-event", lambda w, ev: (on_right(ev), True)[1] if ev.button == 3 else ((on_left(), refresh(), True)[2] if ev.button == 1 else False))
         q_row.pack_start(btn, True, True, 0)
         return btn

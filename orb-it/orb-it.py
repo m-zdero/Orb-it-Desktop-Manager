@@ -282,11 +282,20 @@ flowbox, flowboxchild { padding: 0; background: none; border: none; outline: non
 .mono { font-family: monospace; font-size: 11px; color: #93a1ac; }
 progressbar.busy trough { min-height: 4px; background-color: @raised; border: none; border-radius: 2px; }
 progressbar.busy progress { min-height: 4px; background-color: @teal; border: none; border-radius: 2px; }
-.btn:focus { box-shadow: 0 0 0 2px alpha(@teal, 0.7); }
-window.kbd button:focus, window.kbd switch:focus, window.kbd radiobutton:focus, window.kbd checkbutton:focus,
+window.kbd .btn:focus { box-shadow: 0 0 0 2px alpha(@teal, 0.7); }
+window.kbd button.pri:focus { box-shadow: 0 0 0 2px @card, 0 0 0 4px @teal; }   /* a gap: ring and button differ */
+window.kbd switch:focus { box-shadow: none; outline-style: none; }   /* its ring: _switch_ring */
+window.kbd switch:focus slider { outline-style: none; }
+window.kbd .kbd.kbdbtn.focus { border-color: @teal; color: @teal; box-shadow: 0 0 0 2px alpha(@teal, 0.85); }
+window.kbd scale:focus trough { box-shadow: 0 0 0 2px alpha(@teal, 0.85); }
+window.kbd .chipflow flowboxchild button:focus { box-shadow: 0 0 0 2px alpha(@teal, 0.85); }
+window.kbd button.iconbtn:focus { box-shadow: inset 0 0 0 2px alpha(@teal, 0.85); }   /* (inside: nothing cuts it off) */
+window.kbd button:focus, window.kbd radiobutton:focus, window.kbd checkbutton:focus,
 window.kbd .navbtn:focus, window.kbd .favtile:focus { box-shadow: 0 0 0 2px alpha(@teal, 0.85); }
 window.kbd entry:focus, window.kbd spinbutton:focus, window.kbd combobox button:focus { border-color: @teal;
-    box-shadow: 0 0 0 1px @teal; }
+    box-shadow: 0 0 0 2px alpha(@teal, 0.85); }
+window.kbd entry.editing:focus, window.kbd spinbutton.editing:focus { border-color: @teal; box-shadow: 0 0 0 2px @teal;
+    background-color: alpha(@teal, 0.08); }
 window.kbd spinbutton entry:focus { box-shadow: none; }
 window.kbd .spot:focus { border: 2px solid @teal; box-shadow: 0 0 0 2px alpha(@teal, 0.35); }
 window.kbd .spot.dock:focus { border: 2px solid @teal; }
@@ -483,6 +492,13 @@ def line_up(widget):
 
 
 # ------------------------------------------------------------------ the window
+
+def _content(sw):
+    """What a scrolled window scrolls, for measuring in: the page itself (a Viewport's own coordinates are the
+    part in view, which moves as it scrolls)."""
+    c = sw.get_child()
+    return c.get_child() if isinstance(c, Gtk.Viewport) and c.get_child() is not None else c
+
 class Window(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Orb-it")
@@ -504,7 +520,15 @@ class Window(Gtk.ApplicationWindow):
         P.THEME_LISTENERS.append(lambda: GLib.timeout_add(500, lambda: (P.refresh_app_icon(), False)[1]))
         self.connect("key-press-event", self._key)
         self.connect("button-press-event", lambda *_: (self.keyboard_used(False), False)[1])
+        self._clicks = Gtk.GestureMultiPress.new(self)        # a click anywhere (in a box too): rings away, and
+        self._clicks.set_button(0)                            # a box clicked into is for typing straight away
+        self._clicks.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        self._clicks.connect("pressed", lambda *_: (self.keyboard_used(False), self._unlock_entry()))
+        self._editing = None
+        self.connect("set-focus", self._focus_moving)
         self.connect_after("set-focus", lambda w, widget: self._show_focus(widget))
+        self.connect_after("set-focus", lambda w, widget: self._switch_ring(widget))
+        self.connect_after("set-focus", lambda w, widget: self._area_ring(widget))
         self.connect("key-release-event", lambda w, ev: getattr(self, "_key_release_capture", None) and
                      self._key_release_capture(ev) or False)    # choosing a shortcut: keys let go
 
@@ -527,10 +551,11 @@ class Window(Gtk.ApplicationWindow):
         root.pack_start(self._nav(), False, False, 0)
         root.pack_start(self.stack, True, True, 0)
 
-        close = Gtk.Button()
+        close = self._close_btn = Gtk.Button()
         close.add(P.Picture(P.icon_svg("close", width=2.2), 18))
         close.get_style_context().add_class("iconbtn")
         close.set_tooltip_text("Close Orb-it (Esc)")
+        close.set_focus_on_click(False)
         close.set_halign(Gtk.Align.END)
         close.set_valign(Gtk.Align.START)
         close.set_margin_top(14)
@@ -878,6 +903,13 @@ class Window(Gtk.ApplicationWindow):
         if self._css is not None:
             Gtk.StyleContext.remove_provider_for_screen(screen, self._css)
         Gtk.StyleContext.add_provider_for_screen(screen, prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        if not getattr(self, "_no_switch_outline", None):
+            # a switch's ring is drawn on it (_switch_ring): no other outline or shadow round it, whatever the
+            # GTK theme or ~/.config/gtk-3.0/gtk.css says (the theme's dotted focus outline showed as corners)
+            self._no_switch_outline = Gtk.CssProvider()
+            self._no_switch_outline.load_from_data(b"switch, switch:focus, switch:checked, switch:checked:focus, switch slider, switch:focus slider { outline-style: none; outline-width: 0; } switch:focus, switch:checked:focus { box-shadow: none; }")
+            Gtk.StyleContext.add_provider_for_screen(screen, self._no_switch_outline,
+                                                     Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
         self._css = prov
         self.queue_draw()
 
@@ -1039,6 +1071,12 @@ class Window(Gtk.ApplicationWindow):
                 capture_cancel()()
                 return True
             return cap(ev)
+        if ev.keyval in self.MOVE_KEYS:
+            self._by_key = True                   # a box reached this way waits for Enter (not one a question
+            GLib.idle_add(lambda: setattr(self, "_by_key", False))   # puts the keyboard in, to type its answer)
+        took = self._box_keys(ev)
+        if took is not None:
+            return took
         if getattr(self, "_offer_cb", None) is not None and self.offer_rev.get_reveal_child():
             if ev.keyval in (Gdk.KEY_Left, Gdk.KEY_Right, Gdk.KEY_Up, Gdk.KEY_Down, Gdk.KEY_KP_Left,
                              Gdk.KEY_KP_Right, Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
@@ -1079,6 +1117,341 @@ class Window(Gtk.ApplicationWindow):
                  Gdk.KEY_KP_Up, Gdk.KEY_KP_Down, Gdk.KEY_KP_Left, Gdk.KEY_KP_Right, Gdk.KEY_Home, Gdk.KEY_End,
                  Gdk.KEY_Page_Up, Gdk.KEY_Page_Down, Gdk.KEY_F6}
 
+    # -- boxes you type in, and dropdowns: the arrows go on to the next control; Enter (or typing) to type
+    ARROWS = {Gdk.KEY_Up: Gtk.DirectionType.UP, Gdk.KEY_KP_Up: Gtk.DirectionType.UP,
+              Gdk.KEY_Down: Gtk.DirectionType.DOWN, Gdk.KEY_KP_Down: Gtk.DirectionType.DOWN,
+              Gdk.KEY_Left: Gtk.DirectionType.LEFT, Gdk.KEY_KP_Left: Gtk.DirectionType.LEFT,
+              Gdk.KEY_Right: Gtk.DirectionType.RIGHT, Gdk.KEY_KP_Right: Gtk.DirectionType.RIGHT}
+    ENTER = (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_ISO_Enter)
+
+    def _move_focus(self, way):
+        """On to the previous (↑ ←) or next (↓ →) control, in Tab's order: the same way every time."""
+        back = way in (Gtk.DirectionType.UP, Gtk.DirectionType.LEFT)
+        tab = Gtk.DirectionType.TAB_BACKWARD if back else Gtk.DirectionType.TAB_FORWARD
+        root = self._sheet_card if self._sheet is not None and self._sheet_card is not None else self
+        self._by_key = True                       # (the box it lands on waits for Enter)
+        if root is self:
+            f = self.get_focus()
+            if f is None or not self._spatial(f, way):
+                if f is None:
+                    self._step(not back)
+        elif not root.child_focus(tab):
+            self.set_focus(None)
+            root.child_focus(tab)                 # (a question: round again from the other end)
+        self.keyboard_used(True)
+
+    def _spatial(self, f, way):
+        """To the nearest control in that direction, by where things sit on the page (as laid out, not as
+        scrolled: the header stays above everything in the page). The ones straight that way, within a 45°
+        cone, first; off to the side costs three times as much. Nothing in the cone: ↓ ↑ take the nearest that
+        way at all; ← from the page goes to this page in the sidebar; → stays. False: nothing that way."""
+        def box(w):
+            xy = w.translate_coordinates(self, 0, 0)
+            if xy is None:
+                return None
+            x, y = xy
+            sws = []
+            p = w.get_parent()
+            while p is not None:
+                if isinstance(p, Gtk.ScrolledWindow):
+                    sws.append(p)
+                p = p.get_parent()
+            if sws:                               # where it is with the page scrolled to the top (a list
+                page_sw = sws[-1]                 # scrolled inside the page stays as it shows)
+                x += page_sw.get_hadjustment().get_value()
+                y += page_sw.get_vadjustment().get_value()
+            return_hidden = False
+            for inner in sws[:-1]:                # in a list's scrolled part, out of sight there: only from
+                ixy = w.translate_coordinates(inner, 0, 0)     # inside the same list (it scrolls to it)
+                a_ = w.get_allocation()
+                if ixy is None or ixy[1] + a_.height <= 0 or ixy[1] >= inner.get_allocated_height():
+                    if f is None or not f.is_ancestor(inner):
+                        return_hidden = True
+            if return_hidden:
+                return None
+            a = w.get_allocation()
+            return x, y, x + a.width, y + a.height
+        me = box(f)
+        if me is None:
+            return False
+        mx, my = (me[0] + me[2]) / 2, (me[1] + me[3]) / 2
+
+        def card_of(w):
+            p = w.get_parent()
+            while p is not None and not p.get_style_context().has_class("card"):
+                p = p.get_parent()
+            return p
+        mine = card_of(f)
+        col = box(mine) if mine is not None else me          # (the column it's in: its card's width)
+        cone, column, anywhere = [], [], []
+        navs = set(self.nav_buttons.values())
+        for w in self._stops():
+            if w is f or self._skipped_row(w) or not w.get_mapped() or not w.get_sensitive():
+                continue
+            if f not in navs and w in navs and way != Gtk.DirectionType.LEFT:
+                continue                          # (the sidebar is reached with ←, not ↑ ↓ →)
+            b = box(w)
+            if b is None or b[2] - b[0] < 2 or b[3] - b[1] < 2:
+                continue
+            cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+            if way in (Gtk.DirectionType.DOWN, Gtk.DirectionType.UP):
+                down = way == Gtk.DirectionType.DOWN
+                ahead = (cy - my) if down else (my - cy)
+                side = max(0, b[0] - me[2], me[0] - b[2])
+                ok = (b[1] >= me[1] + 2 if down else b[3] <= me[3] - 2) and ahead > 1
+            else:
+                right = way == Gtk.DirectionType.RIGHT
+                ahead = (cx - mx) if right else (mx - cx)
+                side = max(0, b[1] - me[3], me[1] - b[3])
+                ok = (b[0] >= me[0] + 2 if right else b[2] <= me[2] - 2) and ahead > 1
+            if not ok:
+                continue
+            d = ahead + 3 * side
+            same_col = col is not None and b[0] < col[2] and b[2] > col[0]
+            if way in (Gtk.DirectionType.DOWN, Gtk.DirectionType.UP) and same_col:
+                column.append((d, w))             # ↓ ↑ keep to the column (the card's width) while they can
+            elif side <= ahead:
+                cone.append((d, w))
+            else:
+                anywhere.append((d, w))
+        pick = None
+        if way in (Gtk.DirectionType.DOWN, Gtk.DirectionType.UP) and column:
+            pick = min(column, key=lambda t: t[0])[1]
+        if pick is None and cone:
+            pick = min(cone, key=lambda t: t[0])[1]
+        if pick is None and way in (Gtk.DirectionType.DOWN, Gtk.DirectionType.UP) and anywhere:
+            pick = min(anywhere, key=lambda t: t[0])[1]
+        if pick is None and way == Gtk.DirectionType.LEFT and f not in navs:
+            pick = self.nav_buttons.get(self._page_now())
+        if pick is None:
+            return False
+        if pick in navs:                          # off the page's left edge: this page in the sidebar
+            pick = self.nav_buttons.get(self._page_now(), pick)
+        self._by_key = True
+        pick.grab_focus()
+        self.keyboard_used(True)
+        return True
+
+    @staticmethod
+    def _skipped_row(w):
+        """A list's row that only holds controls (a step and its switch, a machine, a ring): not a stop of its
+        own, the keyboard goes to what's in it. (A row you pick, in a list of apps, stays one.)"""
+        if not isinstance(w, Gtk.ListBoxRow) or w.get_activatable():
+            return False
+        found = []
+
+        def look(x):
+            if found:
+                return
+            if x.get_can_focus() and x.get_visible() and x.get_sensitive():
+                found.append(x)
+            elif isinstance(x, Gtk.Container):
+                x.forall(look)
+        child = w.get_child()
+        if child is not None:
+            look(child)
+        return bool(found)
+
+    def _stops(self):
+        """Every stop in the window, in Tab's order (GTK's), found without moving there for good."""
+        f = self.get_focus()
+        out = []
+        self._probing = True
+        try:
+            self.set_focus(None)
+            for _i in range(600):
+                if not self.child_focus(Gtk.DirectionType.TAB_FORWARD):
+                    break
+                w = self.get_focus()
+                if w is None or w in out:
+                    break
+                out.append(w)
+        finally:
+            if f is not None and f.get_toplevel() is self:
+                f.grab_focus()
+            else:
+                self.set_focus(None)
+            self._probing = False
+        return out
+
+    def _step(self, forward):
+        """On to the next (or previous) stop, the rows that only hold controls left out."""
+        f = self.get_focus()
+        stops = [w for w in self._stops() if not self._skipped_row(w)]
+        self.keyboard_used(True)
+        if not stops:
+            return
+        here = f
+        if here is not None and here not in stops:   # (on a row left out: from what's in it)
+            inside = [w for w in stops if w.is_ancestor(here)]
+            here = inside[0] if inside else None
+            if here is not None and forward:
+                here.grab_focus()
+                return
+        if here is None:
+            stops[0 if forward else -1].grab_focus()
+            return
+        i = stops.index(here)
+        stops[(i + (1 if forward else -1)) % len(stops)].grab_focus()
+
+    def _box_keys(self, ev):
+        """A box you type in, reached with the keyboard, waits: the arrows go on to the next control, and
+        Enter (or Space, or just typing) starts typing in it. Typing: the arrows move in the text; Enter or
+        Esc is done (Enter also does what the box does with it). A dropdown: the arrows go on too; Enter or
+        Space opens it. None: not for here."""
+        f = self.get_focus()
+        st = ev.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK)
+        if f is None or st:
+            return None
+        kv = ev.keyval
+        if isinstance(f, Gtk.ToggleButton) and f.get_ancestor(Gtk.ComboBox) is not None and kv in self.ARROWS:
+            self._move_focus(self.ARROWS[kv])
+            return True
+        if not isinstance(f, Gtk.Entry):
+            return None
+        if f is self._editing:
+            if kv == Gdk.KEY_Escape:
+                self._end_edit(f)
+                return True
+            if kv in self.ENTER:
+                self._end_edit(f)
+                return False                      # (and the box's own Enter: a search, a value taken)
+            return None
+        if not getattr(f, "_nav_locked", False):
+            return None
+        if kv in self.ARROWS:
+            self._move_focus(self.ARROWS[kv])
+            return True
+        if kv in self.ENTER or kv in (Gdk.KEY_space, Gdk.KEY_KP_Space):
+            self._start_edit(f)
+            return True
+        ch = ev.string or ""
+        if len(ch) == 1 and ch.isprintable():
+            self._start_edit(f)                   # typing straight away: the key goes in
+            return False
+        return None
+
+    def _lock(self, f):
+        if isinstance(f, Gtk.Entry) and f.get_editable() and not getattr(f, "_nav_locked", False):
+            f._nav_locked = True
+            f.set_editable(False)
+
+    def _unlock(self, f):
+        if f is not None and getattr(f, "_nav_locked", False):
+            f._nav_locked = False
+            f.set_editable(True)
+
+    def _start_edit(self, f):
+        self._unlock(f)
+        self._editing = f
+        f.get_style_context().add_class("editing")
+        f.set_position(-1)
+
+    def _end_edit(self, f):
+        self._editing = None
+        f.get_style_context().remove_class("editing")
+        if f.has_focus() and self.get_style_context().has_class("kbd"):
+            self._lock(f)
+
+    def _unlock_entry(self):
+        """Clicked: a waiting box is for typing straight away."""
+        f = self.get_focus()
+        if isinstance(f, Gtk.Entry) and getattr(f, "_nav_locked", False):
+            self._start_edit(f)
+
+    def _focus_moving(self, _w, new):
+        if getattr(self, "_probing", False):
+            return
+        if not getattr(self, "_redraw_soon", False):  # a ring reaches past its control: the window is redrawn
+            self._redraw_soon = True                   # once the keyboard has moved, so none is left behind
+            GLib.idle_add(lambda: (setattr(self, "_redraw_soon", False), self.queue_draw(), False)[2])
+        old = self.get_focus()                    # (before the move)
+        if old is not None and old is not new and isinstance(old, Gtk.Entry):
+            if old is self._editing:
+                self._editing = None
+                old.get_style_context().remove_class("editing")
+            self._unlock(old)
+        if isinstance(new, Gtk.Entry) and getattr(self, "_by_key", False):
+            GLib.idle_add(self._lock_if_keys, new)
+
+    def _lock_if_keys(self, f):
+        if f.has_focus() and f is not self._editing and self.get_style_context().has_class("kbd"):
+            self._lock(f)
+        return False
+
+    def _area_ring(self, widget):
+        """A part with nothing to press in it (the Doctor's report) has the keyboard: its ring is drawn over
+        what's in it, so the cards scrolling past don't cover it."""
+        if not isinstance(widget, Gtk.ScrolledWindow) or getattr(widget, "_ringed", False):
+            return
+        widget._ringed = True
+
+        def draw(w, cr):
+            if not w.has_focus() or not self.get_style_context().has_class("kbd"):
+                return False
+            ok, teal = self.get_style_context().lookup_color("teal")
+            a = w.get_allocation()
+            x, y, wd, ht, r = 1, 1, a.width - 2, a.height - 2, 12
+            cr.new_sub_path()
+            cr.arc(x + wd - r, y + r, r, -math.pi / 2, 0)
+            cr.arc(x + wd - r, y + ht - r, r, 0, math.pi / 2)
+            cr.arc(x + r, y + ht - r, r, math.pi / 2, math.pi)
+            cr.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
+            cr.close_path()
+            cr.set_line_width(2)
+            Gdk.cairo_set_source_rgba(cr, teal if ok else Gdk.RGBA(0.3, 0.8, 0.8, 1))
+            cr.stroke()
+            return False
+        widget.connect_after("draw", draw)
+        widget.connect("focus-out-event", lambda w, e: (w.queue_draw(), False)[1])
+        widget.queue_draw()
+
+    def _switch_ring(self, widget):
+        """A switch's focus ring, drawn on the switch itself (one outside it gets cut off, and in the style's
+        colour it would vanish against a switch that's on): a light line round its edge with a dark gap inside
+        it when it's on, the style's colour when it's off."""
+        if not isinstance(widget, Gtk.Switch) or getattr(widget, "_ringed", False):
+            return
+        widget._ringed = True
+
+        def draw(w, cr):
+            if not w.has_focus() or not self.get_style_context().has_class("kbd"):
+                return False
+            ctx = self.get_style_context()
+            a = w.get_allocation()
+            sc = w.get_style_context()
+            m = sc.get_margin(sc.get_state())       # the switch itself, inside any margin the GTK theme gives it
+            x, y, wd, ht = m.left, m.top, a.width - m.left - m.right, a.height - m.top - m.bottom
+            if wd < 8 or ht < 8:
+                return False
+
+            def pill(inset):
+                r = (ht - 2 * inset) / 2
+                cr.new_sub_path()
+                cr.arc(x + wd - inset - r, y + ht / 2, r, -math.pi / 2, math.pi / 2)
+                cr.arc(x + inset + r, y + ht / 2, r, math.pi / 2, 3 * math.pi / 2)
+                cr.close_path()
+            cr.save()
+            cr.rectangle(x, y, wd, ht)              # (and nothing outside it)
+            cr.clip()
+            ok_t, teal = ctx.lookup_color("teal")
+            ok_x, text = ctx.lookup_color("text")
+            ok_c, card = ctx.lookup_color("card")
+            cr.set_line_width(2)                  # (each line wholly inside the switch, on whole pixels, round its own curve: none
+            if w.get_active():                     # of it cut off at the edge, at any screen scale)
+                if ok_c:
+                    pill(3); Gdk.cairo_set_source_rgba(cr, card); cr.stroke()
+                pill(1)
+                Gdk.cairo_set_source_rgba(cr, text if ok_x else Gdk.RGBA(1, 1, 1, 1))
+            else:
+                pill(1)
+                Gdk.cairo_set_source_rgba(cr, teal if ok_t else Gdk.RGBA(0.3, 0.8, 0.8, 1))
+            cr.stroke()
+            cr.restore()
+            return False
+        widget.connect_after("draw", draw)
+        widget.queue_draw()
+
     def keyboard_used(self, on=True):
         """Focus rings show while the keyboard is in use; a click puts them away."""
         ctx = self.get_style_context()
@@ -1098,6 +1471,15 @@ class Window(Gtk.ApplicationWindow):
                 return w
             w = w.get_parent()
         return None
+
+    def start_focus(self):
+        """Opening: the keyboard starts on this page in the sidebar (not on the close button, GTK's first pick),
+        so the arrows go from there: up and down through the pages, right into the page."""
+        nb = self.nav_buttons.get(self._page_now())
+        f = self.get_focus()
+        if nb is not None and (f is None or f is self._close_btn):
+            nb.grab_focus()
+        return False
 
     def _page_now(self):
         return self.stack.get_visible_child_name() or "all"
@@ -1123,6 +1505,31 @@ class Window(Gtk.ApplicationWindow):
             self.keyboard_used(True)
         f = self.get_focus()
         typing = isinstance(f, (Gtk.Entry, Gtk.TextView))
+        updown = kv in (Gdk.KEY_Up, Gdk.KEY_Down, Gdk.KEY_KP_Up, Gdk.KEY_KP_Down)
+        # a slider: Left and Right move it, Up and Down go on to what's above or below (as in the orbs)
+        if isinstance(f, Gtk.Scale) and f.get_orientation() == Gtk.Orientation.HORIZONTAL and updown and not ctrl:
+            self._move_focus(self.ARROWS[kv])
+            return True
+        # in a list's row (a step's switch): ↑ and ↓ go on to the next row's, as Tab does (the list's own
+        # ↑ ↓ put the keyboard on the rows themselves)
+        if updown and not ctrl and f is not None and f.get_ancestor(Gtk.ListBoxRow) is not None and \
+                self._skipped_row(f.get_ancestor(Gtk.ListBoxRow)):
+            self._spatial(f, self.ARROWS[kv])
+            return True
+        # Tab: GTK's order, but a list's row that only holds controls (a step: its switch) isn't a stop itself
+        if kv in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab) and not ctrl and not alt and self._sheet is None:
+            self._step(not (kv == Gdk.KEY_ISO_Left_Tab or shift))
+            return True
+        # a part with nothing to press in it (the Doctor's report) has the keyboard: the keys scroll it
+        if isinstance(f, Gtk.ScrolledWindow) and not ctrl and kv in (Gdk.KEY_Up, Gdk.KEY_Down, Gdk.KEY_KP_Up,
+                Gdk.KEY_KP_Down, Gdk.KEY_Page_Up, Gdk.KEY_Page_Down, Gdk.KEY_Home, Gdk.KEY_End):
+            adj = f.get_vadjustment()
+            step = {Gdk.KEY_Up: -48, Gdk.KEY_KP_Up: -48, Gdk.KEY_Down: 48, Gdk.KEY_KP_Down: 48,
+                    Gdk.KEY_Page_Up: -adj.get_page_size() * 0.9, Gdk.KEY_Page_Down: adj.get_page_size() * 0.9}.get(kv)
+            top, bottom = adj.get_lower(), adj.get_upper() - adj.get_page_size()
+            v = top if kv == Gdk.KEY_Home else bottom if kv == Gdk.KEY_End else adj.get_value() + step
+            adj.set_value(max(top, min(bottom, v)))
+            return True
         pages = [k for k in self.PAGE_KEYS if k in self.nav_buttons]
         now = self._page_now()
         # a question (sheet) open: Tab goes round its buttons and boxes, not out to the page behind it
@@ -1170,6 +1577,14 @@ class Window(Gtk.ApplicationWindow):
         if nav_now is not None and kv in (Gdk.KEY_Right, Gdk.KEY_KP_Right):
             self._into_page()
             return True
+        # the arrows, anywhere else on the page: to the nearest control that way, by where things are on the
+        # screen (GTK's own looks only inside the card first, and misses the card beside or below)
+        if kv in self.ARROWS and not ctrl and not alt and f is not None and self._sheet is None and \
+                not f.get_style_context().has_class("spot") and not isinstance(f, (Gtk.Entry, Gtk.TextView)):
+            if isinstance(f, Gtk.Scale) and kv in (Gdk.KEY_Left, Gdk.KEY_Right, Gdk.KEY_KP_Left, Gdk.KEY_KP_Right):
+                return False                      # (a slider: left and right move it)
+            self._spatial(f, self.ARROWS[kv])
+            return True
         # the keys, listed: F1, or ? when not typing
         if kv == Gdk.KEY_F1 or (kv == Gdk.KEY_question and not typing) or (ctrl and kv == Gdk.KEY_slash):
             self.keys_help()
@@ -1178,12 +1593,15 @@ class Window(Gtk.ApplicationWindow):
 
     def keys_help(self):
         rows = [("Tab / Shift+Tab", "Next / previous control"),
+                ("Arrows", "To the nearest control that way, across cards too (← at the edge: the sidebar)"),
                 ("↑ ↓ in the sidebar", "Go from page to page (→ goes into the page)"),
                 ("Ctrl+Page Down / Up", "Next / previous page (Ctrl+Tab too)"),
                 ("Alt+1 … Alt+0", "Universe-all … Doctor"),
                 ("F6", "Between the sidebar and the page"),
-                ("Enter or Space", "Press the button, flip the switch, open the list"),
-                ("Arrows on the layout map", "From spot to spot; Enter opens the spot's menu"),
+                ("Enter or Space", "Press the button, flip the switch, open the list, change a shortcut"),
+                ("Enter on a box", "Type in it (or just start typing); Enter or Esc when you're done"),
+                ("← → on a slider", "Move it (↑ ↓ go on to the next control)"),
+                ("Arrows on the layout map", "From spot to spot (at its edge: back to the sidebar, or on); Enter opens the spot's menu"),
                 ("Ctrl+arrows on the layout map", "Move the orb (or Launchpad) that way"),
                 ("Esc", "Close the menu or question, then Orb-it"),
                 ("F1 or ?", "These keys")]
@@ -1198,7 +1616,7 @@ class Window(Gtk.ApplicationWindow):
 
     def _show_focus(self, widget):
         """While the keyboard is in use, the page (and any list) scrolls so the focused control is in view."""
-        if widget is None or not self.get_style_context().has_class("kbd"):
+        if widget is None or getattr(self, "_probing", False) or not self.get_style_context().has_class("kbd"):
             return
         GLib.idle_add(lambda: (self._scroll_to(widget), False)[1])     # (once it's laid out)
 
@@ -1207,7 +1625,7 @@ class Window(Gtk.ApplicationWindow):
         w = widget.get_parent()
         while w is not None:
             if isinstance(w, Gtk.ScrolledWindow) and w.get_child() is not None:
-                xy = widget.translate_coordinates(w.get_child(), 0, 0)
+                xy = widget.translate_coordinates(_content(w), 0, 0)
                 if xy is not None:
                     adj = w.get_vadjustment()
                     adj.set_value(min(max(adj.get_lower(), xy[1] - 12), adj.get_upper() - adj.get_page_size()))
@@ -1221,7 +1639,7 @@ class Window(Gtk.ApplicationWindow):
         while w is not None:
             if isinstance(w, Gtk.ScrolledWindow) and w.get_child() is not None:
                 inner = w.get_child()
-                xy = widget.translate_coordinates(inner, 0, 0)
+                xy = widget.translate_coordinates(_content(w), 0, 0)
                 if xy is not None:
                     adj = w.get_vadjustment()
                     top, h = xy[1], widget.get_allocated_height()
@@ -1260,6 +1678,7 @@ class App(Gtk.Application):
         if not self.win:
             self.win = Window(self)
         self.win.present()
+        GLib.idle_add(self.win.start_focus)
 
 
 if __name__ == "__main__":

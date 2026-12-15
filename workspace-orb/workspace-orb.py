@@ -345,6 +345,8 @@ class WorkspaceOrb(Gtk.Window):
                             lambda: self.open, self.is_active, self._place) if OrbLink else None
         self.layouts = OL.Client("workspaces", self.place, self._apply_layout, self.link) if OL else None
         self.connect("key-press-event", self._on_key)
+        if self.link and getattr(self.link, "keys", None) is not None:
+            self.link.keys.enabled = False        # the desktops have their own keys (arrows, Tab, Enter, 1-9)
         _signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda: (self._shortcut(), True)[1])
         for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             _signal_add(GLib.PRIORITY_DEFAULT, s, lambda: (Gtk.main_quit(), False)[1])
@@ -1044,6 +1046,12 @@ class WorkspaceOrb(Gtk.Window):
             self._set_hover(-1)
         elif k in (Gdk.KEY_Right, Gdk.KEY_KP_Right, Gdk.KEY_Tab) and n:
             self.sel = (self.sel + 1) % n
+            self._set_hover(-1)
+        elif k == Gdk.KEY_ISO_Left_Tab and n:       # Shift+Tab: back
+            self.sel = (self.sel - 1) % n
+            self._set_hover(-1)
+        elif k in (Gdk.KEY_Home, Gdk.KEY_KP_Home, Gdk.KEY_End, Gdk.KEY_KP_End) and n:
+            self.sel = 0 if k in (Gdk.KEY_Home, Gdk.KEY_KP_Home) else n - 1
             self._set_hover(-1)
         elif k in (Gdk.KEY_Up, Gdk.KEY_Down, Gdk.KEY_KP_Up, Gdk.KEY_KP_Down) and n and self.layout:
             step = self.layout[0] * (-1 if k in (Gdk.KEY_Up, Gdk.KEY_KP_Up) else 1)

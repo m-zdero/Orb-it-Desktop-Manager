@@ -14,6 +14,11 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import GObject, Gdk, Gtk  # noqa: E402
 
+try:
+    import orb_keys                       # (orbs/common: the focus ring on the day that has the keyboard)
+except Exception:
+    orb_keys = None
+
 
 def first_weekday():
     """0 for weeks starting on Monday, 6 for Sunday (from the locale; Sunday if it can't be told)."""
@@ -91,6 +96,11 @@ class MonthCalendar(Gtk.Box):
                 lbl.set_name("mcal-day")
                 ev.add(lbl)
                 ev.connect("button-press-event", self._pressed, len(self.cells))
+                ev.connect("key-press-event", self._key)
+                ev.orb_keys_skip = True           # the days are one keyboard stop: arrows move inside (_key)
+                ev.get_style_context().add_class("orb-key")
+                if orb_keys is not None:
+                    orb_keys.ring(ev)
                 self.grid.attach(ev, col + c, r + 1, 1, 1)
                 self.cells.append((ev, lbl, None))
         self.add_events(Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK)
@@ -151,6 +161,7 @@ class MonthCalendar(Gtk.Box):
         for i, (ev, lbl, _d) in enumerate(self.cells):
             d = start + datetime.timedelta(days=i)
             self.cells[i] = (ev, lbl, d)
+            ev.set_can_focus(d.month == self.month and d.day == self.day)     # the selected day: one stop
             lbl.set_text(str(d.day))
             ctx = lbl.get_style_context()
             for cls in ("other", "selected", "today"):
@@ -165,6 +176,41 @@ class MonthCalendar(Gtk.Box):
             row_start = start + datetime.timedelta(days=7 * r)
             thursday = row_start + datetime.timedelta(days=(3 - row_start.weekday()) % 7)
             lbl.set_text(str(thursday.isocalendar()[1]))
+
+    def _key(self, w, ev):
+        """The selected day has the keyboard (one stop for Tab): the arrows move a day or a week, Page Up and
+        Page Down a month, Home and End to the month's first and last day. Moving selects, as a click does."""
+        k = ev.keyval
+        d = datetime.date(self.year, self.month, self.day)
+        last = calendar.monthrange(self.year, self.month)[1]
+        step = {Gdk.KEY_Left: -1, Gdk.KEY_KP_Left: -1, Gdk.KEY_Right: 1, Gdk.KEY_KP_Right: 1,
+                Gdk.KEY_Up: -7, Gdk.KEY_KP_Up: -7, Gdk.KEY_Down: 7, Gdk.KEY_KP_Down: 7}.get(k)
+        if step is not None:
+            d = d + datetime.timedelta(days=step)
+        elif k in (Gdk.KEY_Page_Up, Gdk.KEY_Page_Down):
+            self._shift(-1 if k == Gdk.KEY_Page_Up else 1)
+            self._focus_selected()
+            return True
+        elif k in (Gdk.KEY_Home, Gdk.KEY_KP_Home):
+            d = d.replace(day=1)
+        elif k in (Gdk.KEY_End, Gdk.KEY_KP_End):
+            d = d.replace(day=last)
+        elif k in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_ISO_Enter, Gdk.KEY_space):
+            self.emit("day-selected")
+            return True
+        else:
+            return False
+        self.year, self.month, self.day = d.year, d.month, d.day
+        self._fill()
+        self.emit("day-selected")
+        self._focus_selected()
+        return True
+
+    def _focus_selected(self):
+        for ev, _lbl, d in self.cells:
+            if d is not None and (d.year, d.month, d.day) == (self.year, self.month, self.day):
+                ev.grab_focus()
+                return
 
     def _pressed(self, _w, ev, i):
         if ev.button != 1:

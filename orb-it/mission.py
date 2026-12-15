@@ -41,6 +41,7 @@ def _scrolled(child, height):
     sc = Gtk.ScrolledWindow()
     sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
     sc.set_size_request(-1, height)
+    sc.set_can_focus(False)                  # (the keyboard goes to what's in it; an empty list isn't a stop)
     sc.add(child)
     return sc
 
@@ -123,6 +124,7 @@ def launcher_strip(win, change):
     ev.connect("enter-notify-event", lambda *_: ctx.add_class("hover"))
     ev.connect("leave-notify-event", lambda *_: ctx.remove_class("hover"))
     ev.connect("button-press-event", lambda _w, e: (change(), True)[1] if e.button == 1 else False)
+    P.keyable(ev, ctx, change)                       # Enter or Space on it, too
     sc.pack_start(ev, False, False, 0)
     sc.set_halign(Gtk.Align.END)
     box.add(sc)

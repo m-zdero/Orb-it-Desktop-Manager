@@ -456,11 +456,13 @@ class CornerPill(Gtk.Window):
         clock_btn.set_visible_window(False)
         clock_btn.add(self.clock_lbl)
         clock_btn.connect("button-press-event", lambda w, ev: (self.toggle_all(), True)[1] if ev.button == 1 else False)
+        clock_btn.orb_keys_skip = True        # opens or closes the orb: not a keyboard stop
         self.luna_lbl.set_name("luna")
         luna_btn = Gtk.EventBox()
         luna_btn.set_visible_window(False)
         luna_btn.add(self.luna_lbl)
         luna_btn.connect("button-press-event", lambda w, ev: (self.toggle_all(), True)[1] if ev.button == 1 else False)
+        luna_btn.orb_keys_skip = True        # opens or closes the orb: not a keyboard stop
         # Open, the orb stays exactly where it was (the moon, without the time on it), the time sits
         # in the middle and the battery on the left. Equal-width sides keep the time centred.
         self.open_orb = Gtk.DrawingArea()
@@ -471,6 +473,7 @@ class CornerPill(Gtk.Window):
         open_orb_ev.set_above_child(True)
         open_orb_ev.add(self.open_orb)
         open_orb_ev.connect("button-press-event", lambda w, ev: (self.toggle_all(), True)[1] if ev.button == 1 else False)
+        open_orb_ev.orb_keys_skip = True        # opens or closes the orb: not a keyboard stop
         open_orb_ev.set_valign(Gtk.Align.START)
         open_orb_ev.set_margin_top(TH.ORB_INSET)
         open_orb_ev.set_margin_end(TH.ORB_INSET)
@@ -502,6 +505,7 @@ class CornerPill(Gtk.Window):
         self.bat_orb_ev.set_valign(Gtk.Align.START)
         self.bat_orb_ev.add(self.bat_orb)
         self.bat_orb_ev.connect("button-press-event", lambda w, ev: (popup_battery_menu(ev, get_battery(), _open_kcm), True)[1] if ev.button == 3 else ((self.toggle_all(), True)[1] if ev.button == 1 else False))
+        self.bat_orb_ev.orb_keys_skip = True        # opens or closes the orb: not a keyboard stop
         self.orb = Gtk.DrawingArea()
         self.orb.set_size_request(ORB_R * 2, ORB_R * 2)
         self.orb.connect("draw", self._draw_orb)
@@ -510,6 +514,7 @@ class CornerPill(Gtk.Window):
         orb_ev.set_above_child(True)
         orb_ev.add(self.orb)
         orb_ev.connect("button-press-event", lambda w, ev: (self.toggle_all(), True)[1] if ev.button == 1 else False)
+        orb_ev.orb_keys_skip = True        # opens or closes the orb: not a keyboard stop
         self.orb_row.pack_start(self.bat_orb_ev, False, False, 0)
         self.orb_row.pack_start(orb_ev, False, False, 0)
         self._bat_orb_pb = None

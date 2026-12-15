@@ -1,5 +1,8 @@
 # What's new in Orb-it
 
+## 2026-12-14 23:17
+fixed issues with keyboard navigation.
+
 ## 2026-12-14 19:05
 fixed issue with x11 redrawing orb pop-ups as regular windows.
 

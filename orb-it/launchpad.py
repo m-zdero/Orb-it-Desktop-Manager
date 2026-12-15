@@ -9,7 +9,7 @@ import time
 
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk  # noqa: E402
+from gi.repository import Pango, GLib, Gtk  # noqa: E402
 
 import parts as P  # noqa: E402
 from parts import button, card, label, row  # noqa: E402
@@ -29,6 +29,7 @@ def _scrolled(child, height):
     sc = Gtk.ScrolledWindow()
     sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
     sc.set_size_request(-1, height)
+    sc.set_can_focus(False)                  # (the keyboard goes to what's in it; an empty list isn't a stop)
     sc.add(child)
     return sc
 
@@ -142,7 +143,10 @@ def launchpad(win):
             b.get_style_context().add_class("choice")
             r = Gtk.Box(spacing=12)
             r.pack_start(_icon_of(a, 22), False, False, 0)
-            r.pack_start(label(a["name"]), False, False, 0)
+            name_l = label(a["name"])
+            name_l.set_ellipsize(Pango.EllipsizeMode.END)      # (a long name shortens: the row fits the card)
+            name_l.set_hexpand(True)
+            r.pack_start(name_l, True, True, 0)
             how = "Drawn by hand" if a.get("own") else HOW.get(a["how"].split(" ")[0], HOW.get(a["how"], ""))
             if a["how"] == "skipped":
                 how = "Keeps its own icon"
@@ -152,7 +156,10 @@ def launchpad(win):
                 how = "From Lines' own list"
             if a.get("own") and a["how"] != "skipped":
                 how = "Drawn by hand"                           # (whatever Lines would have chosen)
-            r.pack_end(label(how, "sub"), False, False, 0)
+            how_l = label(how, "sub", xalign=1.0)
+            how_l.set_ellipsize(Pango.EllipsizeMode.END)
+            how_l.set_tooltip_text(how)
+            r.pack_end(how_l, False, False, 0)
             b.add(r)
             b.connect("clicked", lambda w, a=a: edit_icon(a))
             app_list.pack_start(b, False, False, 0)

@@ -741,7 +741,13 @@ def placement_cards(win, changed=None):
             to.set_can_focus(True)
             to.grab_focus()
             pl._last_spot = to._spot
-        return True                                      # (the map keeps the arrows: Tab leaves it)
+        elif dx < 0 or dy < 0:                           # the map's edge: ← or ↑ back to the sidebar,
+            nb = win.nav_buttons.get(win._page_now())
+            if nb is not None:
+                nb.grab_focus()
+        else:                                            # → or ↓ on to what's after the map
+            win.child_focus(Gtk.DirectionType.TAB_FORWARD)
+        return True                                      # (the map keeps the arrows inside it: Tab leaves it)
 
     # ---- the dock (the split dock's panel): three spots wide; moving it here moves the panel
     def dock_here():
@@ -1696,6 +1702,7 @@ def strip_shortcut(change, tip="Click to change: hold the new keys for 3 seconds
     ev.connect("enter-notify-event", lambda *_: ctx.add_class("hover"))
     ev.connect("leave-notify-event", lambda *_: ctx.remove_class("hover"))
     ev.connect("button-press-event", lambda _w, e: (change(kbd), True)[1] if e.button == 1 else False)
+    P.keyable(ev, ctx, lambda: change(kbd))          # Enter or Space on it, too
     sc.pack_start(ev, False, False, 0)
     sc.set_halign(Gtk.Align.END)
     return sc, kbd
@@ -1800,6 +1807,7 @@ def shortcut_box(win, which, title):
     ev.connect("leave-notify-event", lambda *_: ctx.remove_class("hover"))
     ev.connect("button-press-event", lambda _w, e: (capture_shortcut(win, which, title, kbd), True)[1]
                if e.button == 1 else False)
+    P.keyable(ev, ctx, lambda: capture_shortcut(win, which, title, kbd))     # Enter or Space on it, too
     return ev, kbd
 
 
@@ -4390,6 +4398,7 @@ def vm_card(win):
             show_status()
             return
         lists.sig = sig
+        keep = P.remember_focus(win, lists)               # (it looks again every so often: the keyboard stays)
         for c in lists.get_children():
             lists.remove(c)
         added_ids = {x["id"] for x in s["added"]}
@@ -4436,6 +4445,7 @@ def vm_card(win):
                 line = machine_line(x, m, state, rm, handle)
                 line.set_margin_top(6)
                 line.set_margin_bottom(6)
+                line.set_margin_end(4)                    # (room for the focus ring: the list cuts off past it)
                 r.add(line)
                 r.handle = handle
                 r.drag_dest_set(Gtk.DestDefaults.MOTION | Gtk.DestDefaults.DROP, targets, Gdk.DragAction.MOVE)
@@ -4481,6 +4491,7 @@ def vm_card(win):
                                      button("Remove", lambda sv=sv: remove_server(sv))), False, False, 0)
         show_status()
         lists.show_all()
+        GLib.idle_add(lambda: (keep(), False)[1])
 
     def show_status():
         """When it last looked, what it looked in, and what couldn't be asked (with what to do about it)."""

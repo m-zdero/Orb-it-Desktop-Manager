@@ -1103,8 +1103,9 @@ def chips(store, key, what="app"):
     flow = Gtk.FlowBox()
     flow.set_selection_mode(Gtk.SelectionMode.NONE)
     flow.set_max_children_per_line(8)
-    flow.set_column_spacing(8)
-    flow.set_row_spacing(8)
+    flow.set_column_spacing(4)
+    flow.set_row_spacing(4)
+    flow.get_style_context().add_class("chipflow")      # (its buttons get the ordinary ring: chips' CSS)
 
     def fill():
         for c in flow.get_children():
@@ -1142,6 +1143,110 @@ def chips(store, key, what="app"):
         pop.add(pbox)
         add.set_popover(pop)
         flow.add(add)
+        for c in flow.get_children():          # each cell: room round it for the focus ring (a cell cuts off
+            c.set_can_focus(False)             # what's past its edge), and not a stop of its own
+            c.get_child().set_margin_top(3)
+            c.get_child().set_margin_bottom(3)
+            c.get_child().set_margin_start(3)
+            c.get_child().set_margin_end(3)
         flow.show_all()
     fill()
     return flow
+
+
+_ACT_KEYS = None
+
+
+def keyable(ev, ctx, act):
+    """A clickable area (an EventBox: a shortcut's key box) the keyboard reaches too: Tab stops on it, its
+    look (ctx, the label's style) shows the ring while it has the keyboard, and Enter or Space does what a
+    click does, once the key is let go (a shortcut being typed doesn't see that Enter)."""
+    global _ACT_KEYS
+    if _ACT_KEYS is None:
+        _ACT_KEYS = {Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_ISO_Enter, Gdk.KEY_space, Gdk.KEY_KP_Space}
+    ev.set_can_focus(True)
+    ev.add_events(Gdk.EventMask.KEY_PRESS_MASK | Gdk.EventMask.KEY_RELEASE_MASK | Gdk.EventMask.FOCUS_CHANGE_MASK)
+    # the ring follows the keyboard exactly (a focus-out that never comes, as when the window loses the
+    # keyboard, can't leave it lit): it's lit while this one is the window's focus
+    def lit(*_):
+        top = ev.get_toplevel()
+        (ctx.add_class if top is not None and top.get_focus() is ev else ctx.remove_class)("focus")
+        return False
+    ev.connect("focus-in-event", lit)
+    ev.connect("focus-out-event", lambda *_: (ctx.remove_class("focus"), False)[1])
+    ev.connect("realize", lambda *_: ev.get_toplevel().connect("set-focus",
+               lambda _w, new: ctx.remove_class("focus") if new is not ev else ctx.add_class("focus")))
+    down = {"key": None}
+
+    def press(_w, e):
+        if e.keyval in _ACT_KEYS:
+            down["key"] = e.keyval
+            return True
+        return False
+
+    def release(_w, e):
+        if down["key"] is not None and e.keyval == down["key"]:
+            down["key"] = None
+            act()
+            return True
+        return False
+    ev.connect("key-press-event", press)
+    ev.connect("key-release-event", release)
+    return ev
+
+
+def remember_focus(win, box):
+    """Before a part of a page is rebuilt (a list that refreshes by itself): which of its controls has the
+    keyboard. Returns restore(), to call once it's rebuilt: the same control again (the same words, in the same
+    machine's or step's row), else whatever is in its place."""
+    f = win.get_focus()
+    if f is None or not f.is_ancestor(box):
+        return lambda: None
+
+    def stops():
+        out = []
+
+        def walk(w):
+            if not w.get_visible():
+                return
+            if w.get_can_focus() and w.get_sensitive() and not isinstance(w, Gtk.ListBoxRow):
+                out.append(w)
+            if isinstance(w, Gtk.Container):
+                w.forall(walk)
+        walk(box)
+        return out
+
+    def words(w):
+        got = []
+
+        def walk(x):
+            if isinstance(x, Gtk.Label) and x.get_text():
+                got.append(x.get_text())
+            elif isinstance(x, Gtk.Container):
+                x.forall(walk)
+        walk(w)
+        return " ".join(got)
+
+    def owner(w):
+        p = w.get_parent()
+        while p is not None and p is not box:
+            for a in ("vm_id", "step_id", "ring_id", "app"):
+                v = getattr(p, a, None)
+                if v is not None:
+                    return (a, str(v))
+            p = p.get_parent()
+        return None
+
+    before = stops()
+    place = before.index(f) if f in before else 0
+    key = (type(f).__name__, words(f), owner(f))
+
+    def restore():
+        if win.get_focus() is not None and win.get_focus().get_mapped():
+            return                                       # (it kept it, or went somewhere meanwhile)
+        after = stops()
+        same = [w for w in after if (type(w).__name__, words(w), owner(w)) == key]
+        target = same[0] if same else (after[min(place, len(after) - 1)] if after else None)
+        if target is not None:
+            target.grab_focus()
+    return restore

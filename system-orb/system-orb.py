@@ -126,7 +126,6 @@ window {{ background-color: transparent; }}
 #vm-btn {{ font-size: 12px; padding: 3px 9px; border-radius: 9px; background-image: none; box-shadow: none; text-shadow: none;
            background-color: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.08); color: #e6eef3; }}
 #vm-btn:hover {{ background-color: rgba(255,255,255,0.12); }}
-#vm-btn:focus {{ box-shadow: 0 0 0 2px rgba(142,197,252,0.75); }}
 #vm-btn:disabled {{ color: rgba(230,238,243,0.35); }}
 #vm-btn.danger {{ background-color: rgba(255,90,90,0.18); border-color: rgba(255,90,90,0.55); }}
 #vm-prompt {{ background-color: rgba(255,194,71,0.08); border: 1px solid rgba(255,194,71,0.3); border-radius: 12px;
@@ -485,6 +484,7 @@ class Orb(Gtk.Window):
         orb_ev.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
         orb_ev.add(self.orb)
         orb_ev.connect("button-press-event", self._on_orb_click)
+        orb_ev.orb_keys_skip = True               # the orb itself: not a stop for the keyboard (Escape closes it)
         orb_ev.set_valign(Gtk.Align.CENTER)
         self.header_l.pack_start(orb_ev, False, False, 0)
         self.orb_holder = orb_ev
@@ -1211,7 +1211,8 @@ class Orb(Gtk.Window):
             line.pack_end(chev, False, False, 0)
             head.add(line)
             head.connect("button-press-event", lambda w, e, i=mid: (self._vm_expand(i), True)[1])
-            head.connect("enter-notify-event", lambda w, e: (w.get_style_context().add_class("hover"), False)[1])
+            head.connect("enter-notify-event", lambda w, e: (w.get_style_context().add_class("hover"), False)[1]
+                         if len(self.vm_order) > 1 else False)      # (one machine: nothing to pick)
             head.connect("leave-notify-event", lambda w, e: (w.get_style_context().remove_class("hover"), False)[1]
                          if e.detail != Gdk.NotifyType.INFERIOR else False)
             row.pack_start(head, False, False, 0)
@@ -1241,6 +1242,11 @@ class Orb(Gtk.Window):
         p["dot"].queue_draw()
         open_ = mid == self.vm_expanded
         p["chev"].set_from_pixbuf(glyph_pixbuf("chevron-down" if open_ else "chevron-right", 14, "#9aa4ae"))
+        many = len(self.vm_order) > 1                 # one machine: always open, so no arrow and nothing to click
+        p["chev"].set_visible(many)
+        p["head"].orb_keys_skip = not many            # (nor a stop for the keyboard)
+        if not many:
+            p["head"].get_style_context().remove_class("hover")
         ctx = row.get_style_context()
         (ctx.add_class if open_ else ctx.remove_class)("expanded")
         if open_ and self.vm_detail.get_parent() is not p["slot"]:
@@ -1339,21 +1345,32 @@ class Orb(Gtk.Window):
         self._vm_buttons(m, state)
 
     def _vm_buttons(self, m, state):
-        for c in self.vm_buttons.get_children():
-            self.vm_buttons.remove(c)
+        """The machine's buttons. Each look at the machine (every few seconds) leaves them as they are when
+        they'd come out the same, so the one you're on keeps the keyboard; when they change, the keyboard
+        stays at the same place in the row."""
+        self._vm_btn_m = m                            # the buttons act on the latest look at it
         busy = m["id"] in self.vm_pending
         acts = []
         if state in ("running", "paused", "off", "saved", "starting", "stopping", "pausing", "resuming"):
-            acts.append(("monitor-play", "Open", lambda: self._vm_open(m), True))
+            acts.append(("monitor-play", "Open", lambda: self._vm_open(self._vm_btn_m), True))
         if state == "running":
-            acts.append(("pause", "Pause", lambda: self._vm_act(m, "pause"), not busy))
+            acts.append(("pause", "Pause", lambda: self._vm_act(self._vm_btn_m, "pause"), not busy))
         if state == "paused":
-            acts.append(("play", "Resume", lambda: self._vm_act(m, "resume"), not busy))
+            acts.append(("play", "Resume", lambda: self._vm_act(self._vm_btn_m, "resume"), not busy))
         if state in ("running", "paused", "stopping"):
             armed = self.vm_armed and self.vm_armed[0] == m["id"] and time.monotonic() - self.vm_armed[1] < 4
-            acts.append(("power", "Shut down?" if armed else "Shut down", lambda: self._vm_stop(m), not busy))
+            acts.append(("power", "Shut down?" if armed else "Shut down", lambda: self._vm_stop(self._vm_btn_m),
+                         not busy))
         if state in ("off", "saved", "starting"):
-            acts.append(("play", "Start", lambda: self._vm_act(m, "start"), not busy))
+            acts.append(("play", "Start", lambda: self._vm_act(self._vm_btn_m, "start"), not busy))
+        same = (m["id"], [(g, t, ok) for g, t, _cb, ok in acts])
+        if same == getattr(self, "_vm_btn_same", None) and self.vm_buttons.get_children():
+            return
+        self._vm_btn_same = same
+        old = self.vm_buttons.get_children()
+        had = next((i for i, c in enumerate(old) if c.has_focus()), None)
+        for c in old:
+            self.vm_buttons.remove(c)
         for glyph, text, cb, ok in acts:
             b = Gtk.Button()
             b.set_name("vm-btn")
@@ -1368,6 +1385,9 @@ class Orb(Gtk.Window):
             b.connect("enter-notify-event", lambda w, e: (w.grab_focus() if w.get_sensitive() else None, False)[1])
             self.vm_buttons.pack_start(b, False, False, 0)
         self.vm_buttons.show_all()
+        new = [b for b in self.vm_buttons.get_children() if b.get_sensitive()]
+        if had is not None and new:
+            new[min(had, len(new) - 1)].grab_focus()
 
     def _vm_stop(self, m):
         """Shut down asks first: the button turns into "Shut down?" for a few seconds."""

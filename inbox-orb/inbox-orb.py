@@ -92,7 +92,6 @@ window {{ background-color: transparent; }}
         color: #e6eef3; font-size: 12px; padding: 4px 9px; }}
 #opt:hover {{ background-color: rgba(255,255,255,0.10); }}
 #opt:checked {{ background-color: rgba(79,179,255,0.30); border-color: rgba(79,179,255,0.8); }}
-button:focus {{ box-shadow: 0 0 0 2px rgba(142,197,252,0.75); }}
 #other {{ background-color: rgba(0,0,0,0.25); color: #e6eef3; border: 1px solid rgba(255,255,255,0.12);
           border-radius: 8px; font-size: 12px; padding: 4px 8px; min-height: 26px; }}
 #primary-blue {{ background-color: {BLUE}; color: #04182a; border: none; border-radius: 8px; font-weight: 600;
@@ -437,6 +436,7 @@ class Inbox(Gtk.Window):
         ev.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
         ev.add(child)
         ev.connect("button-press-event", lambda w, e: (self.toggle(), True)[1] if e.button == 1 else False)
+        ev.orb_keys_skip = True                   # the orb itself: not a stop for the keyboard (Escape closes it)
         return ev
 
     # ---------------- small saved state

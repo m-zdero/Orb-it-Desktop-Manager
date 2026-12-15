@@ -22,6 +22,10 @@ import time
 from gi.repository import Gio, GLib
 
 try:
+    import orb_keys
+except Exception:
+    orb_keys = None
+try:
     import orb_fade
 except Exception:                        # an older orbs/common: the orbs work as before
     orb_fade = None
@@ -66,6 +70,12 @@ class OrbLink:
                 self.fade = orb_fade.Fade(self.window, is_open, orb_fade.LINK_NAMES.get(name))
             except Exception:
                 self.fade = None
+        self.keys = None                 # the keyboard in the open panel (orb_keys): reach and use everything
+        if orb_keys is not None and self.window is not None and hasattr(self.window, "get_child"):
+            try:
+                self.keys = orb_keys.Keys(self.window, is_open)
+            except Exception:
+                self.keys = None
         self.hover = None                # open on hover (orb_fade.Hover): the orb's own way of opening
         opener = getattr(self.window, "toggle_all", None) or getattr(self.window, "toggle", None)
         if orb_fade is not None and hasattr(orb_fade, "Hover") and self.window is not None and opener is not None:
