@@ -325,6 +325,12 @@ def refresh(kinds):
 
 
 def main():
+    if "-h" in sys.argv or "--help" in sys.argv:          # (only says what it does: changes nothing)
+        print((__doc__ or "install_hooks.py: add the inbox's hooks to Claude Code and Codex").strip())
+        print("\n  install_hooks.py               add the hooks (claude, codex; or name the agents)"
+              "\n  install_hooks.py --statusline  also put the usage tap in front of Claude Code's status line"
+              "\n  install_hooks.py --remove      take them out again")
+        return 0
     remove = "--remove" in sys.argv
     if "--refresh" in sys.argv:
         refresh([a for a in sys.argv[1:] if not a.startswith("--")] or ["gemini", "opencode"])
