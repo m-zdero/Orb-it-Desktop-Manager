@@ -18,3 +18,4 @@ The Doctor page fits smaller screens: each orb's checks wrap onto a second line 
 Orb-it fits a smaller or tiled window: cards stay in one column until two really fit, page buttons go under the title, drop-down lists shorten, and anything still too wide scrolls sideways instead of being cut off.
 Mission Control on Hyprland: the bar no longer closes by itself as it opens, and its log says why it opened or closed each time.
 Mission Control's shortcut opens or closes it once per press: it no longer flickers open and shut. The Doctor no longer counts a bar you turned off as a problem.
+Mission Control: no text cursor in the empty bar until you start typing; a new install gives the bar the orbs' style, dark or light as they are.

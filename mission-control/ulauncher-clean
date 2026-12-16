@@ -113,7 +113,15 @@ def copy_to_clipboard(text: str):
     if shutil.which("wl-copy"):
         subprocess.Popen(["wl-copy", "--", text], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
+CARET = {"provider": None}
+
 def sync_empty_class(entry):
+    """The empty bar: its words show, and no text cursor blinks in it until you start typing."""
+    if CARET["provider"] is None:
+        CARET["provider"] = Gtk.CssProvider()
+        CARET["provider"].load_from_data(b".empty-bar { caret-color: transparent; }")
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), CARET["provider"],
+                                                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 6)
     ctx = entry.get_style_context()
     if entry.get_text():
         ctx.remove_class("empty-bar")

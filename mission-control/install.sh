@@ -30,6 +30,22 @@ done
 chmod +x "$HERE/mission-control" "$HERE/ulauncher-clean" "$HERE/backup-launcher"
 echo "Commands in $BIN: mission-control, ulauncher-clean, backup-launcher"
 
+# the orbs' style on the launcher, light or dark as the orbs are (only while it still has Ulauncher's own
+# default: a theme you picked yourself stays)
+python3 - "$(dirname "$HERE")" <<'PY' || true
+import json, os, sys
+C = sys.argv[1]
+sys.path[:0] = [os.path.join(C, "orb-it"), os.path.join(C, "orbs", "common")]
+cfg = os.path.expanduser("~/.config/ulauncher/settings.json")
+try:
+    theme = json.load(open(cfg)).get("theme-name")
+except (OSError, ValueError):
+    theme = None
+if theme in (None, "", "light", "dark"):
+    import mission_core as K
+    ok, said = K.use_orbit_theme()
+    print("Theme: " + ("the orbs' style" if ok else said))
+PY
 pkill -u "$(id -u)" -f 'ulauncher\.main' 2>/dev/null || true
 if [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
     setsid -f "$BIN/ulauncher-clean" --hide-window >/dev/null 2>&1 && echo "Mission Control is running"
