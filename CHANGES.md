@@ -8,3 +8,9 @@ Launchpad's dock is Orb-it's own split dock: your apps either side of the app gr
 Lines becomes the icon theme for GTK apps, and Qt apps that use qt6ct.
 Mission Control's words open Hyprland's tools: the screenshot, clipboard history, sound, network, Bluetooth and display settings.
 Packages are offered with pacman, paru or yay (or dnf).
+Mission Control no longer flashes through the deity icons as it opens: a new deity comes once each time you open or close it.
+Orb-it has no bar of its own any more: the orbs hold everything a bar would.
+The Time orb keeps the tray's list of apps itself when no bar does, so tray icons show with no bar running.
+The Time orb's Bluetooth button only shows when the computer has Bluetooth.
+Orb-it's Hyprland tab is now one Hyprland card on the Universe-all page: your config, other bars and title bars.
+The dock that hides until the pointer reaches it no longer slips away under the pointer: it asks Hyprland where the pointer is before hiding.

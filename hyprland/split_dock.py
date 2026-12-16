@@ -346,8 +346,9 @@ class Dock(Gtk.Window):
         self.outer = Gtk.EventBox()                       # (the pointer anywhere on it: it stays shown)
         self.outer.set_visible_window(False)
         self.outer.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
-        self.outer.connect("enter-notify-event", lambda *a: self.pointer(True))
-        self.outer.connect("leave-notify-event", lambda w, e: self.pointer(False)
+        self.hovering = False
+        self.outer.connect("enter-notify-event", lambda *a: (setattr(self, "hovering", True), self.pointer(True)))
+        self.outer.connect("leave-notify-event", lambda w, e: (setattr(self, "hovering", False), self.pointer(False))
                            if e.detail != Gdk.NotifyType.INFERIOR else False)
         self.box = Gtk.Box(orientation=orient, spacing=10)
         self.left = Gtk.Box(orientation=orient, spacing=GAP)
@@ -396,6 +397,7 @@ class Dock(Gtk.Window):
             setattr(self, "_mon_" + os.path.basename(path), mon)
         theme = Gtk.IconTheme.get_default()               # Lines turned on (or off): the icons again
         theme.connect("changed", lambda *a: self.later_rebuild())
+        self.away = 0
         if autohide:
             GLib.timeout_add(1500, lambda: (self.pointer(False), False)[1])
 
@@ -538,6 +540,8 @@ class Dock(Gtk.Window):
         self.items = keep
         self.update_state()
         self.box.show_all()
+        if not self.shown:                                  # (hiding: it stays a strip until the pointer comes)
+            self.box.hide()
         self.resize(1, 1)
         self.queue_draw()
 
@@ -634,19 +638,59 @@ class Dock(Gtk.Window):
         GtkLayerShell.set_exclusive_zone(self, 0 if self.autohide else self.thickness() + MARGIN)
 
     def pointer(self, inside):
+        """The pointer came onto the dock (show it) or left it (it hides once the pointer has really been away
+        for a moment). Hyprland's crossing events can't be trusted alone here: the dock growing under the pointer,
+        or a name popping up over an icon, makes GTK see the pointer leave while it's still on the dock. So
+        while the dock shows, where the pointer is comes from Hyprland itself (when it can say)."""
         if not self.autohide:
             return
         if inside:
-            if self.hide_id:
-                GLib.source_remove(self.hide_id)
-                self.hide_id = 0
+            self.away = 0
             if not self.shown:
                 self.shown = True
                 self.outer.get_child().show()
                 self.resize(1, 1)
                 self.queue_draw()
-        elif not self.menu_open and not self.hide_id:
-            self.hide_id = GLib.timeout_add(600, self._hide)
+            self._watch()
+        elif not self.menu_open:
+            self._watch()
+
+    def _watch(self):
+        if not self.hide_id:
+            self.away = 0
+            self.hide_id = GLib.timeout_add(200, self._check)
+
+    def _here(self):
+        """True: the pointer is on the dock (or near it); False: it's away; None: Hyprland can't say."""
+        h = DT.hypr()
+        if h is None:
+            return None
+        pos = h.json("cursorpos") or {}
+        rect = None
+        for mon in (h.json("layers") or {}).values():
+            for level in (mon.get("levels") or {}).values():
+                for lay in level:
+                    if lay.get("pid") == os.getpid() and lay.get("namespace") == "orbit-dock":
+                        rect = (lay.get("x", 0), lay.get("y", 0), lay.get("w", 0), lay.get("h", 0))
+        if rect is None or "x" not in pos:
+            return None
+        x, y, w, hh = rect
+        m = 6                                               # (a little room around it)
+        return x - m <= pos["x"] <= x + w + m and y - m <= pos["y"] <= y + hh + m
+
+    def _check(self):
+        if self.menu_open or not self.shown:
+            self.hide_id = 0
+            return False
+        here = self._here()
+        if here is None:
+            here = bool(getattr(self, "hovering", False))   # (no word from Hyprland: GTK's own idea)
+        self.away = 0 if here else self.away + 200
+        if self.away >= 600:
+            self.hide_id = 0
+            self._hide()
+            return False
+        return True
 
     def menu_closed(self):
         self.menu_open = False

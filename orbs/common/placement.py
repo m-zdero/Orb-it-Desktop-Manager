@@ -664,7 +664,7 @@ def _outputs(geos=None):
 
 def orb_zone():
     """The orbs' layer-shell exclusive zone. -1 (the whole screen, bars or not): the orbs take the place of a bar.
-    0 when you kept a bar of your own (Orb-it's Hyprland page): the orbs sit below it."""
+    0 when you kept a bar of your own (Orb-it: Universe-all → Hyprland): the orbs sit below it."""
     if _hypr() is None:
         return -1
     try:

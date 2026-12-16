@@ -45,7 +45,7 @@ An update replaces only files you haven't changed. If you changed a file that th
 
 Open Orb-it's Doctor, or run `orbs doctor` in a terminal. `orbs status` shows what's running, whether Orb-it's file is in your Hyprland config, and the shortcuts. Each folder has its own README with the details.
 
-To take Orb-it out of your Hyprland config again: Orb-it → Hyprland → **Take Orb-it out** (its line comes back out of your config, and its file is set aside).
+To take Orb-it out of your Hyprland config again: Orb-it → Universe-all → Hyprland → **Take Orb-it out** (its line comes back out of your config, and its file is set aside).
 
 ## Licence
 

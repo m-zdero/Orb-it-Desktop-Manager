@@ -20,7 +20,7 @@ dot icons (1–9), each workspace in its own colour.
 
 ## Install
 `bash install.sh` checks for missing packages and offers to install them, then starts the orb. Orb-it's Hyprland
-file starts it at login and binds **Meta+F10** (Orb-it → Hyprland; change the keys on Orb-it's Workspace page).
+file starts it at login and binds **Meta+F10** (Orb-it → Universe-all → Hyprland; change the keys on Orb-it's Workspace page).
 
 ## Colours
 1 blue · 2 green · 3 amber · 4 red · 5 violet · 6 teal · 7 orange · 8 lime · 9 pink

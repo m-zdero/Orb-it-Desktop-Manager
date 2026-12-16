@@ -272,7 +272,7 @@ def shortcuts_report():
     hs = hypr()
     st = hs.status()
     print(f"Hyprland ({st['kind']} config): Orb-it's file {st['file']} is "
-          + ("loaded by your config" if st["included"] else "not in your config yet (Orb-it → Hyprland → Add Orb-it)"))
+          + ("loaded by your config" if st["included"] else "not in your config yet (Orb-it → Universe-all → Hyprland → Add Orb-it)"))
     for name, label, _s, _d in hs.BINDS:
         keys = hs.keys_for(name)
         clash = hs.conflicts(keys)
@@ -295,7 +295,7 @@ def set_shortcut(which, text, override=False):
         return False, f"{text} is already the shortcut for {clash[0].split(' → ', 1)[-1]}"
     _save_shortcut(which, text)
     hs.write()
-    note = "" if hs.included() else " (add Orb-it to your Hyprland config on Orb-it's Hyprland page)"
+    note = "" if hs.included() else " (add Orb-it to your Hyprland config in Orb-it (Universe-all → Hyprland))"
     if clash:
         note += "; your own bind on it stays in your config: take it out there"
     return True, f"{label}: {text}{note}"

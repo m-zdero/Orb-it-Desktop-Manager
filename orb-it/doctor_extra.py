@@ -193,7 +193,7 @@ def check_bars_hyprland(rep):
                          lambda key=b["key"]: HS.set_hidden(key, True)))
         else:
             rep.add(None, W + b["label"], "on screen where the orbs are: turn it off in its own settings, or keep "
-                    "it with the orbs below it (Orb-it, Hyprland page)")
+                    "it with the orbs below it (Orb-it, Universe-all → Hyprland)")
 
 
 def check_launchpad(rep):

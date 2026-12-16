@@ -610,7 +610,6 @@ class Window(Gtk.ApplicationWindow):
                  ("workspace", pages.workspace), ("time", pages.time_), ("focus", pages.focus),
                  ("doctor", pages.doctor)]
         import hyprland_page
-        built.insert(4, ("hyprland", hyprland_page.hyprland))
         GLib.timeout_add(1500, hyprland_page.offer_other_bars, self)       # (another bar on screen: asks once)
         for key, build in built:
             page = build(self)
@@ -739,7 +738,6 @@ class Window(Gtk.ApplicationWindow):
         nav.pack_start(item("trajectory", "Trajectory", "trajectory"), False, False, 0)
         nav.pack_start(item("launchpad", "Launchpad", "launchpad"), False, False, 0)
         nav.pack_start(item("mission", "Mission Control", "mission"), False, False, 0)
-        nav.pack_start(item("hyprland", "Hyprland", "hyprland"), False, False, 0)
         for key in ("inbox", "system", "workspace", "time", "focus"):
             nav.pack_start(item(key, key.capitalize(), key), False, False, 0)
         nav.pack_end(item("doctor", "Doctor", "doctor"), False, False, 0)

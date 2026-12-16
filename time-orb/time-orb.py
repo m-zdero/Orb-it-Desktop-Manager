@@ -267,6 +267,74 @@ def _sni_props(v):
     return props
 
 
+WATCHER_XML = """<node><interface name="org.kde.StatusNotifierWatcher">
+<method name="RegisterStatusNotifierItem"><arg type="s" direction="in"/></method>
+<method name="RegisterStatusNotifierHost"><arg type="s" direction="in"/></method>
+<property name="RegisteredStatusNotifierItems" type="as" access="read"/>
+<property name="IsStatusNotifierHostRegistered" type="b" access="read"/>
+<property name="ProtocolVersion" type="i" access="read"/>
+<signal name="StatusNotifierItemRegistered"><arg type="s"/></signal>
+<signal name="StatusNotifierItemUnregistered"><arg type="s"/></signal>
+<signal name="StatusNotifierHostRegistered"/>
+<signal name="StatusNotifierHostUnregistered"/>
+</interface></node>"""
+
+
+class TrayWatcher:
+    """The tray's watcher (the list of apps with a tray icon), for when no bar runs one: the orbs take the place
+    of a bar, so the Time orb keeps it. It only takes the name while nothing else has it (a bar you kept, or your
+    shell), and steps aside for nothing: apps register with whichever watcher is there. The name is the tray
+    standard's own (org.kde.StatusNotifierWatcher, kept by every tray on Linux)."""
+    NAME, PATH = "org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher"
+
+    def __init__(self, bus):
+        self.bus, self.items, self.hosts = bus, [], set()
+        try:
+            info = Gio.DBusNodeInfo.new_for_xml(WATCHER_XML).interfaces[0]
+            self.reg = bus.register_object(self.PATH, info, self._call, self._get, None)
+        except GLib.Error:
+            return                                    # (another part of this program has it)
+        bus.signal_subscribe("org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged",
+                             "/org/freedesktop/DBus", None, Gio.DBusSignalFlags.NONE, self._owner, None)
+        Gio.bus_own_name_on_connection(bus, self.NAME, Gio.BusNameOwnerFlags.NONE, None, None)
+
+    def _emit(self, signal, params=None):
+        try:
+            self.bus.emit_signal(None, self.PATH, self.NAME, signal, params)
+        except GLib.Error:
+            pass
+
+    def _call(self, conn, sender, path, iface, method, params, invocation):
+        arg = params.unpack()[0] if params.n_children() else ""
+        if method == "RegisterStatusNotifierItem":
+            svc = sender + arg if arg.startswith("/") else (arg if "/" in arg else arg + "/StatusNotifierItem")
+            if svc not in self.items:
+                self.items.append(svc)
+                self._emit("StatusNotifierItemRegistered", GLib.Variant("(s)", (svc,)))
+        elif method == "RegisterStatusNotifierHost":
+            self.hosts.add(arg if arg and not arg.startswith("/") else sender)
+            self._emit("StatusNotifierHostRegistered")
+        invocation.return_value(None)
+
+    def _get(self, conn, sender, path, iface, prop):
+        if prop == "RegisteredStatusNotifierItems":
+            return GLib.Variant("as", list(self.items))
+        if prop == "IsStatusNotifierHostRegistered":
+            return GLib.Variant("b", True)            # (this orb is a host)
+        return GLib.Variant("i", 0)
+
+    def _owner(self, conn, sender, path, iface, sig, params, u):
+        name, _old, new = params.unpack()
+        if new:
+            return
+        for svc in [x for x in self.items if x.split("/", 1)[0] == name]:
+            self.items.remove(svc)
+            self._emit("StatusNotifierItemUnregistered", GLib.Variant("(s)", (svc,)))
+        if name in self.hosts:
+            self.hosts.discard(name)
+            self._emit("StatusNotifierHostUnregistered")
+
+
 class SNIWatcher:
     """Tracks tray items without blocking the UI (all D-Bus calls are async)."""
     def __init__(self, on_change):
@@ -274,6 +342,7 @@ class SNIWatcher:
         self._notify_id = 0
         self._stale = set()                       # items with a re-read already scheduled
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        self.own_watcher = TrayWatcher(self.bus)    # (with no bar, the tray's list is kept here)
         # Be a tray host ourselves. Many apps (Electron ones like WinBoat included) only show
         # a tray icon while some host is registered; if the bar's tray restarts, or there's no bar
         # with a tray, they would otherwise drop their icons and never come back.

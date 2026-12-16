@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Hyprland, at login: the bars you turned off for the orbs (Waybar, Noctalia's…; Orb-it's Hyprland page) are hidden
+# Hyprland, at login: the bars you turned off for the orbs (Waybar, Noctalia's…; Orb-it, Universe-all → Hyprland) are hidden
 # again, for this session only: their own settings aren't touched. A shell that starts slowly shows its bar after
 # this runs, so it's hidden again as it comes, for half a minute.
 C="${CUSTOMIZATIONS:-/customizations}"

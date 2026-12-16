@@ -44,7 +44,7 @@ fi
 if [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
     echo "This is Orb-it's Hyprland edition, and this isn't a Hyprland session (${XDG_CURRENT_DESKTOP:-unknown})."
     echo "Install it from a Hyprland session, so it can add itself to your Hyprland config."
-    ask "Install the files anyway (Orb-it → Hyprland → Add Orb-it finishes it later)?" n || exit 1
+    ask "Install the files anyway (Orb-it → Universe-all → Hyprland → Add Orb-it finishes it later)?" n || exit 1
 fi
 command -v pacman >/dev/null 2>&1 || command -v dnf >/dev/null 2>&1 || \
     echo "No pacman or dnf here: each part lists the packages it needs, for you to install by hand."
@@ -115,6 +115,6 @@ fi
 echo
 echo "Open Orb-it from your app launcher (\"Orb-it\") to place the orbs, pick their shortcuts and more."
 echo "Shortcuts: Meta+F8 inbox, Meta+F9 system, Meta+F10 workspace, Meta+F11 time, Meta+F12 focus."
-echo "Orb-it's page \"Hyprland\": your config, other bars, title bars. Launchpad: the dock."
+echo "Orb-it, Universe-all → Hyprland: your config, other bars, title bars. Launchpad: the dock."
 echo "Anything looks wrong? Orb-it's Doctor, or: orbs doctor"
 echo "Updates: Orb-it checks once a day and asks first (Universe-all → Updates: or automatic). Or: orbs update"

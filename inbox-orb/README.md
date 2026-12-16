@@ -136,7 +136,7 @@ Notifications go away by themselves when they no longer apply:
     /customizations/inbox-orb/install.sh
 
 It checks for missing packages, starts the inbox now, offers to add the agent hooks, and adds the inbox
-to `backup-all`. Orb-it's Hyprland file starts it at login and binds Meta+F8 (Orb-it → Hyprland).
+to `backup-all`. Orb-it's Hyprland file starts it at login and binds Meta+F8 (Orb-it → Universe-all → Hyprland).
 
 ## Files
 - `inbox-orb.py`: the widget

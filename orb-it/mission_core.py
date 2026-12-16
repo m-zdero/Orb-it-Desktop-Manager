@@ -260,7 +260,7 @@ def set_shortcut(keys):
     clash = hs.conflicts(keys) if keys else []
     hs.save_keys("mission", keys)
     if not hs.included():
-        return True, "Shortcut saved: it works once Orb-it is in your Hyprland config (Hyprland page)"
+        return True, "Shortcut saved: it works once Orb-it is in your Hyprland config (Universe-all → Hyprland)"
     return True, "Shortcut saved: it works now" + (f" (also on {clash[0]} in your config)" if clash else "")
 
 

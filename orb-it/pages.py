@@ -2999,6 +2999,8 @@ def universe(win):
     win.status.listeners.append(show)
     refresh_history()
     win._updates_card = updates_card(win)               # (orb-it --page updates scrolls to it)
+    import hyprland_page                       # Orb-it's file in your Hyprland config, other bars, title bars
+    right.pack_start(hyprland_page.hyprland_card(win), False, False, 0)
     right.pack_start(win._updates_card, False, False, 0)
     return pg
 

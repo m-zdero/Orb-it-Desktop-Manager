@@ -1,4 +1,5 @@
-"""Orb-it on Hyprland: the Hyprland page (its config, bars, title bars) and Launchpad's dock cards."""
+"""Orb-it on Hyprland: Universe-all's Hyprland card (its config, other bars, title bars) and Launchpad's dock
+cards."""
 import os
 import subprocess
 import sys
@@ -38,31 +39,12 @@ class HyprStore(P.Store):
         P.in_background(lambda: self.then(key, value), lambda r: P.APPLY._say(r if isinstance(r, str) else "Saved"))
 
 
-def pretty(keys):
-    """'Meta+F8' as Hyprland users write it: 'Super + F8' ('Super' alone for the key by itself)."""
-    k = DT.key_to_hypr(keys)
-    if not k:
-        return "none"
-    if k == "SUPER + SUPER_L":
-        return "Super"
-    return " + ".join(p.capitalize() if p.isupper() and len(p) > 1 and not p[1:].isdigit() else p
-                      for p in k.split(" + "))
-
-
 def active():
     return DT.is_hyprland()
 
 
 def _apply_setup(key, value):
     HS.write()
-    if key == "bar":
-        own = os.path.join(HOME, ".config", "orbs", "waybar", "config.jsonc")
-        if value:
-            subprocess.Popen([os.path.join(HY, "start-bar.sh")], start_new_session=True,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return "Saved · Orb-it's bar started"
-        subprocess.run(["pkill", "-u", str(os.getuid()), "-f", "waybar -c " + own])
-        return "Saved · Orb-it's bar is off"
     if key == "dock":
         subprocess.run([sys.executable, os.path.join(HY, "dock.py"), "restart" if value else "stop"],
                        capture_output=True, timeout=15)
@@ -70,16 +52,12 @@ def _apply_setup(key, value):
     return "Saved · Hyprland re-read its config" if HS.included() else "Saved"
 
 
-def hyprland(win):
-    import pages as PG
-    pg = PG.page_box()
-    pg.pack_start(PG.header("hyprland", "Hyprland", "Orb-it's place in your Hyprland setup."), False, False, 0)
-    grid, (left, right) = PG.columns(0, 0)
-    pg.pack_start(grid, False, False, 0)
+def hyprland_card(win):
+    """Universe-all's Hyprland card: Orb-it's file in your Hyprland config, the other bars, and title bars."""
     store = HyprStore(HS.HYPR_SETTINGS, HS.DEFAULT_SETTINGS, _apply_setup)
+    cc = card("Hyprland")
 
-    # ---------------- the config
-    cc = card("Your config")
+    # ---------------- your config
     what = label("", "sub", wrap=True)
     cc.pack_start(what, False, False, 0)
     btns = Gtk.Box(spacing=10)
@@ -119,48 +97,10 @@ def hyprland(win):
         win.say("Working…")
         P.in_background(fn, lambda r: (win.say(str(r) if not isinstance(r, Exception) else P.friendly(r), 6), show()))
     show()
-    left.pack_start(cc, False, False, 0)
 
-    # ---------------- shortcuts
-    sc = card("Shortcuts")
-    sc.pack_start(label("Set on each orb's page and Mission Control's; here's what Hyprland has for them.", "sub",
-                        wrap=True), False, False, 0)
-    rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-    sc.pack_start(rows, False, False, 0)
-
-    def fill_rows():
-        for r in rows.get_children():
-            rows.remove(r)
-        for name, lab, _script, _d in HS.BINDS:
-            keys = HS.keys_for(name)
-            clash = HS.conflicts(keys)
-            rows.pack_start(row(lab, ("Also on: " + "; ".join(clash)) if clash else None,
-                                label(pretty(keys), "sub")), False, False, 0)
-        rows.show_all()
-    sc.connect("map", lambda *_: fill_rows())
-    right.pack_start(sc, False, False, 0)
-
-    # ---------------- status bar
-    bc = card("Bars")
-    have_bar = bool(P.which("waybar"))
-    bc.pack_start(label("The orbs take the place of a bar.", "sub", wrap=True), False, False, 0)
-    bc.pack_start(row("Orb-it's bar (optional)", "Waybar pills between the orbs: workspaces, the window's name, "
-                      "sound, network and the clock" if have_bar else
-                      "Waybar isn't installed (sudo pacman -S waybar, or sudo dnf install waybar)",
-                      P.switch(store, "bar")), False, False, 0)
-    bb = Gtk.Box(spacing=10)
-    bb.pack_start(button("Restart it", lambda: act(lambda: (subprocess.run(["pkill", "-u", str(os.getuid()), "-x", "waybar"]),
-                                                            subprocess.Popen([os.path.join(HY, "start-bar.sh")],
-                                                                             start_new_session=True),
-                                                            "Status bar restarted")[-1])), False, False, 0)
-    bb.pack_start(button("Edit its layout", lambda: subprocess.Popen(
-        ["xdg-open", os.path.join(HOME, ".config", "orbs", "waybar", "config.jsonc")], start_new_session=True)),
-        False, False, 0)
-    bc.pack_start(bb, False, False, 0)
-
-    # other bars: found on screen, or on Orb-it's list of those it hides while its own bar is on
+    # ---------------- other bars (found on screen, or on Orb-it's list of those it hides)
     others = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-    bc.pack_start(others, False, False, 0)
+    cc.pack_start(others, False, False, 0)
 
     def fill_others(*_):
         def ask():
@@ -178,6 +118,8 @@ def hyprland(win):
             if not rows:
                 return
             others.pack_start(label("OTHER BARS", "h"), False, False, 0)
+            others.pack_start(label("The orbs take the place of a bar: they hold everything a bar would.", "sub",
+                                    wrap=True), False, False, 0)
             for key, lab, can in rows:
                 if not can:
                     others.pack_start(row(lab, "On screen. Orb-it can't turn this one off: the orbs sit below it "
@@ -201,21 +143,19 @@ def hyprland(win):
                                                     "own settings aren't changed)", sw), False, False, 0)
             others.show_all()
         P.in_background(ask, got)
-    bc.connect("map", fill_others)
-    left.pack_start(bc, False, False, 0)
+    cc.connect("map", fill_others)
 
     # ---------------- title bars
-    tc = card("Title bars")
-    tc.pack_start(row("Title bars on windows", "Hyprland's hyprbars plugin: a bar with the window's name and close "
-                      "and float buttons, in Orb-it's colours", P.switch(store, "titlebars")), False, False, 0)
+    cc.pack_start(label("TITLE BARS", "h"), False, False, 0)
+    cc.pack_start(row("Title bars on windows", "Hyprland's hyprbars plugin: the window's name and close and float "
+                      "buttons, in Orb-it's colours. Install builds it for your Hyprland once (it needs "
+                      "hyprland-devel, cmake and meson, and takes a few minutes).", P.switch(store, "titlebars")),
+                  False, False, 0)
     tb = Gtk.Box(spacing=10)
     tb.pack_start(button("Install hyprbars", lambda: P.in_terminal(f"'{HY}/titlebars.sh' install",
                                                                    title="Install hyprbars")), False, False, 0)
-    tc.pack_start(tb, False, False, 0)
-    tc.pack_start(label("Installing builds the plugin for your Hyprland once (it needs hyprland-devel, cmake and "
-                        "meson, and takes a few minutes).", "sub", wrap=True), False, False, 0)
-    right.pack_start(tc, False, False, 0)
-    return pg
+    cc.pack_start(tb, False, False, 0)
+    return cc
 
 
 def dock_cards(win, dleft, dright):
@@ -328,7 +268,7 @@ def offer_other_bars(win):
         def yes():
             win.say("Turning " + b["label"] + " off…")
             P.in_background(lambda: HS.set_hidden(b["key"], True),
-                            lambda r: win.say(b["label"] + " is off: the orbs take its place (Hyprland page to undo)", 6))
+                            lambda r: win.say(b["label"] + " is off: the orbs take its place (Universe-all → Hyprland to undo)", 6))
         win.offer(b["label"] + " is on screen. The orbs take the place of a bar: turn it off?", "Turn it off", yes,
                   secs=15)
     P.in_background(ask, got)

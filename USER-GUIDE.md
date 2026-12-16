@@ -18,8 +18,7 @@ Orb-it is the settings app for the orbs: five small round helpers that sit at th
 | Launchpad | The split dock at a screen edge, and the Lines icons | Launchpad page |
 | Mission Control | The launcher bar that opens as an orb | Mission Control page |
 | Trajectory | Where every orb, the dock and the launcher sit | Trajectory page |
-| Hyprland | Orb-it's file in your Hyprland config, other bars, title bars | Hyprland page |
-| Universe-all | The style, sizes and behaviour shared by everything | Universe-all page |
+| Universe-all | The style, sizes and behaviour shared by everything, and your Hyprland setup | Universe-all page |
 | Doctor | Checks everything and fixes what it can | Doctor page |
 
 ### Finding your way around Orb-it
@@ -249,14 +248,13 @@ The Updates card shows the version of Orb-it you have and whether it's up to dat
 - **When there's a new version:** Ask first (the default) or Update by itself. Orb-it checks once a day.
 - **Check now** asks GitHub straight away. **Update** appears when a new version is out, with what's new above it.
 
-## Hyprland
+### Hyprland
 
-The Hyprland page looks after Orb-it's part of your Hyprland config.
+The Hyprland card looks after Orb-it's part of your Hyprland setup.
 
 - **Your config:** Orb-it keeps one file of its own (`~/.config/hypr/orbit.lua`, or `orbit.conf` for a `hyprland.conf` setup) with the orbs' and Mission Control's shortcuts and what starts at login. **Add Orb-it** adds the one line that loads it to your config (a copy of your config is kept beside it first); **Write it again** rewrites the file from Orb-it's settings; **Take Orb-it out** removes the line and sets the file aside. Your own lines always go in your own config.
-- **Shortcuts:** what Hyprland has for each orb and Mission Control, and anything else in your config on the same keys.
-- **Bars:** the orbs take the place of a bar. Other bars on screen (Waybar, Noctalia's…) each get a switch: off, Orb-it hides it at each login and the orbs take its place; on, the orbs sit below it. Orb-it's own small Waybar is there too, off unless you want it.
-- **Title bars:** Hyprland's hyprbars plugin, with a close button, in the orbs' colours. **Install hyprbars** builds it for your Hyprland once.
+- **Other bars:** the orbs take the place of a bar, and Orb-it has none of its own. Other bars on screen (Waybar, Noctalia's…) each get a switch: off, Orb-it hides it at each login and the orbs take its place; on, the orbs sit below it.
+- **Title bars on windows:** Hyprland's hyprbars plugin, with a close button, in the orbs' colours. **Install hyprbars** builds it for your Hyprland once.
 
 ## Doctor
 
@@ -360,8 +358,8 @@ Start with Doctor: it finds most problems and fixes many of them. For anything e
 | An orb froze | The watchdog restarts it; the log of where it was stuck is in `~/.local/state/orbs/` |
 | The launcher doesn't open | Doctor → Mission Control: is it running, and does it have a shortcut? Then Restart at the top of the Mission Control page |
 | The launcher opens as an ordinary window, not at its spot | gtk-layer-shell is missing (Doctor says so); `sudo pacman -S gtk-layer-shell`, then Restart |
-| A shortcut does nothing | Orb-it → Hyprland: is Orb-it's file in your config? **Add Orb-it**, or **Write it again**; the Shortcuts card shows anything else on those keys |
-| Another bar is back over the orbs | Orb-it → Hyprland → Bars: turn it off there (it's hidden again at each login) |
+| A shortcut does nothing | Orb-it → Universe-all → Hyprland: is Orb-it's file in your config? **Add Orb-it**, or **Write it again**; `orbs shortcuts` shows anything else on those keys |
+| Another bar is back over the orbs | Orb-it → Universe-all → Hyprland: turn it off there (it's hidden again at each login) |
 | The dock isn't there | Launchpad → Dock: is it on, and on the Trajectory map? Run doctor starts it |
 | An app ignores the style | Keep apps in sync must be on, and the app's switch on under Apps that follow the style; press Look now for a new app |
 | An app shows its old icon | Launchpad → Upkeep → Redraw now |

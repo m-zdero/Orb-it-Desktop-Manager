@@ -65,7 +65,7 @@ and run its restore.sh, in this order:
   5. focus-orb-backup-*.tar.gz       -> restore.sh
   6. inbox-orb-backup-*.tar.gz       -> restore.sh
   7. orbs-backup-*.tar.gz            -> restore.sh
-Then Orb-it → Hyprland → Add Orb-it (or: python3 /customizations/orbs/common/hypr_setup.py include).
+Then Orb-it → Universe-all → Hyprland → Add Orb-it (or: python3 /customizations/orbs/common/hypr_setup.py include).
 Lines icons: tar -xzf lines-icons-*.tar.gz -C /   then run /customizations/lines-icons/install.sh
 Each restore checks for missing packages and offers to install them.
 TXT

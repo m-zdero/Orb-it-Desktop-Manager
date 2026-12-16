@@ -14,7 +14,6 @@ ask() { local a; if [ "$YES" = 1 ] || [ ! -t 0 ]; then [ "${2:-y}" = y ]; return
 check_deps \
     'required|cmd:hyprctl|hyprland|Hyprland itself' \
     'required|py:import gi; gi.require_version("GtkLayerShell", "0.1")|gtk-layer-shell|gtk-layer-shell (the orbs sit on the screen edges with it)' \
-    'optional|cmd:waybar|waybar|Waybar, the status bar (and the tray the Time orb shows)' \
     'optional|cmd:nwg-drawer|nwg-drawer|nwg-drawer, the app grid in the middle of the dock (without it: Mission Control)' \
     'optional|cmd:brightnessctl|brightnessctl|brightnessctl, for the Time orb'"'"'s brightness slider' \
     'optional|cmd:grim|grim|grim, for Mission Control'"'"'s "screenshot"' \
@@ -76,7 +75,6 @@ import sys; sys.path.insert(0, '$C/orbs/common'); import hypr_setup as HS; HS.sa
         pkill -f 'ulauncher\.main' 2>/dev/null || true
         setsid -f "$C/mission-control/ulauncher-clean" --hide-window >/dev/null 2>&1 </dev/null || true
     fi
-    hs "import sys; sys.exit(0 if HS.settings().get(\"bar\") else 1)" && "$HERE/start-bar.sh" || true   # (only if you turned it on)
     [ -f "$HERE/dock.py" ] && python3 "$HERE/dock.py" start || true
 fi
-echo "Orb-it's Hyprland page has your config, other bars and the title bars; Launchpad has the dock."
+echo "Orb-it's Universe-all page has a Hyprland card (your config, other bars, title bars); Launchpad has the dock."

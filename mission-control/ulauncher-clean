@@ -120,31 +120,46 @@ def sync_empty_class(entry):
     else:
         ctx.add_class("empty-bar")
 
-BAR = {"deity": None, "opened": 0.0}                           # the knowledge deity shown this time
+BAR = {"deity": None, "open": False, "fresh": False, "changed": 0.0}   # the knowledge deity shown this time
+DEITY_GAP_S = 3.0                                              # never two deities closer together than this
 
 def new_deity(why="open"):
-    """Each time the bar opens: another knowledge deity (when the bar shows one). Once per opening: the window can be
-    mapped again and again while it opens (Hyprland does, as it settles its focus), which is not a new opening; and
-    a close that comes straight after opening (focus going back and forth) does not count either."""
+    """Another knowledge deity, once per opening of the bar: picked as it closes (so the orb that stays shows the
+    next one), or as it opens if none was picked then. Only what you do counts (the shortcut, a click, closing):
+    the compositor mapping or focusing the window again and again is not an opening, and however often anything
+    asks, the deity changes at most once every DEITY_GAP_S seconds."""
     import time
     now = time.monotonic()
     if why == "open":
-        if BAR["deity"] is not None and now - BAR["opened"] < 1.5:
+        if BAR["open"]:
+            return False                                       # (already open)
+        BAR["open"] = True
+        if BAR["fresh"] and BAR["deity"] is not None:
+            BAR["fresh"] = False                               # (the one picked as it last closed)
             return False
-        BAR["opened"] = now
-    elif why == "close" and now - BAR["opened"] < 0.6:
+    else:
+        if not BAR["open"]:
+            return False                                       # (already closed)
+        BAR["open"] = False
+    if BAR["deity"] is not None and now - BAR["changed"] < DEITY_GAP_S:
+        _deity_log("kept", why)
         return False
-    try:
-        if ZPLACE is not None:
-            ZPLACE._log("deity", why)                      # (only the word and when: what is typed is never logged)
-    except Exception:
-        pass
+    BAR["changed"] = now
+    BAR["fresh"] = why == "close"
+    _deity_log("new", why)
     if ZCFG is not None:
         try:
             BAR["deity"] = ZCFG.next_deity()                   # all of them in a random order, then again
         except Exception:
             BAR["deity"] = ZCFG.random_deity(BAR["deity"])
     return False
+
+def _deity_log(what, why):
+    try:
+        if ZPLACE is not None:
+            ZPLACE._log("deity", what, why)                    # (only the words and when: nothing typed is logged)
+    except Exception:
+        pass
 
 STYLE = {"provider": None, "css": None}
 GROW = {"id": 0}
@@ -593,7 +608,6 @@ def patch_window():
             entry.connect("changed", sync_empty_class)
             entry.connect_after("draw", draw_placeholder)
         self.connect("focus-out-event", lambda w, e: (w.hide(), False)[1])
-        self.connect("map", lambda *_: new_deity("open"))
         self.connect("show", grow)                             # (set before the first frame is drawn)
         self.window_body.connect_after("draw", lambda b, cr: paint_icon(b, cr, self))
         self.connect_after("draw", lambda w, cr: draw_mini(w, cr))
@@ -633,7 +647,6 @@ def patch_window():
         hover_cancel("close")
         P = PLACE["p"]
         P.keyboard(False)
-        new_deity("close")
         win.window_body.queue_draw()
         mini_run(win, 0.0, MINI_SHRINK_S, lambda: (P.input_rect(P.mini), fade_update(win)))   # (as big as the other orbs)
 
@@ -667,6 +680,8 @@ def patch_window():
         return False
 
     def placed_show_window(self):
+        if not CLOSING["on"]:
+            new_deity("open")                                  # (the shortcut or a click: an opening)
         P = PLACE["p"]
         if P is None or not P.on:
             return orig_show_window(self)
@@ -706,6 +721,7 @@ def patch_window():
             return                                             # (the orb that stays: already closed)
         if CLOSING["on"]:
             return                                             # (already closing)
+        new_deity("close")
         if body is None or not self.get_visible() or (cfg is not None and not cfg.get("bar_orb", True)):
             return orig_hide(self)
 

@@ -4,7 +4,7 @@
   ~/.config/hypr/orbit.conf   (when your config is still hyprland.conf)
 
 It holds the orbs' shortcuts, Mission Control's shortcut, and what starts at login (the orbs, Mission Control,
-and if you chose them, the status bar and the dock). Orb-it rewrites the whole file when a setting changes, so
+and the dock). Orb-it rewrites the whole file when a setting changes, so
 your own lines go in your own config, never in this one.
 
 Your config gets one line that loads it (require("orbit") or source = …orbit.conf). Before that line is added
@@ -41,7 +41,7 @@ BINDS = [
     ("close", "Close all orbs", "inbox-orb/close-all-orbs.sh", "Meta+Del"),
     ("mission", "Mission Control", "hyprland/toggle-mission-control.sh", "Meta"),
 ]
-DEFAULT_SETTINGS = {"bar": False, "dock": True, "titlebars": False, "hide_bars": [], "orbs_below_bar": False}
+DEFAULT_SETTINGS = {"dock": True, "titlebars": False, "hide_bars": [], "orbs_below_bar": False}
 # bar: Orb-it's own Waybar pills (off: the orbs take the place of a bar). hide_bars: other bars Orb-it hides at each
 # login. orbs_below_bar: a bar of yours is kept, and the orbs sit below it instead of over it.
 
@@ -118,8 +118,6 @@ def _startup(st):
     cmds = [f"{_sh_quote(os.path.join(C, 'orbs', 'orbs'))} start",
             _sh_quote(os.path.join(C, "mission-control", "ulauncher-clean"))]
     cmds.append(_sh_quote(os.path.join(C, "hyprland", "hide-bars.sh")))   # (the bars you turned off, again)
-    if st.get("bar"):
-        cmds.append(_sh_quote(os.path.join(C, "hyprland", "start-bar.sh")))
     if st.get("dock"):
         cmds.append(_sh_quote(os.path.join(C, "hyprland", "start-dock.sh")))
     if st.get("titlebars"):
@@ -297,13 +295,13 @@ def status():
 
 
 def _own_pid(pid):
-    """A process of Orb-it's own (its Waybar, the dock, an orb)."""
+    """A process of Orb-it's own (the dock, an orb)."""
     try:
         with open(f"/proc/{int(pid)}/cmdline", "rb") as f:
             cmd = f.read().replace(b"\0", b" ").decode(errors="replace")
     except (OSError, ValueError, TypeError):
         return False
-    return "/orbs/waybar/" in cmd or C in cmd or "nwg-dock-hyprland" in cmd
+    return C in cmd or "nwg-dock-hyprland" in cmd
 
 
 def _layers():
@@ -352,7 +350,7 @@ def _bar_layers():
     found = []
     for ns, x, y, w, hh, pid in _layers():
         if ns in ("dock", "orbs-keep-clear", "mission-control", "nwg-dock", "orbit-dock") or (pid and _own_pid(pid)):
-            continue                                      # (the orbs, Orb-it's bar and its dock)
+            continue                                      # (the orbs, Mission Control and the dock)
         if not 0 < hh <= 120:
             continue                                      # (a wallpaper or a full-screen layer isn't a bar)
         for m in mons:
@@ -479,7 +477,7 @@ def hide_chosen():
 
 
 def show_chosen():
-    """When Orb-it's bar is turned off: the bars it was hiding come back."""
+    """When Orb-it is taken out: the bars it was hiding come back."""
     for k in hidden_bars():
         show_bar(k)
 
