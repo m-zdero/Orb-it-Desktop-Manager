@@ -259,11 +259,9 @@ class Place:
         if not self.on:
             return
         LS = self.LS
-        try:
-            LS.set_keyboard_mode(self.win, LS.KeyboardMode.NONE)
-            if open_:
-                LS.set_keyboard_mode(self.win, LS.KeyboardMode.EXCLUSIVE)
-        except Exception:
+        try:                                    # (straight to the new mode: going through "none" on the way
+            LS.set_keyboard_mode(self.win, LS.KeyboardMode.EXCLUSIVE if open_ else LS.KeyboardMode.NONE)
+        except Exception:                       # would take the keyboard away, and that reads as clicking away)
             pass
 
     def input_rect(self, rect):

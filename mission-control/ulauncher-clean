@@ -154,6 +154,30 @@ def new_deity(why="open"):
             BAR["deity"] = ZCFG.random_deity(BAR["deity"])
     return False
 
+def _bar_log(*what):
+    """Why the bar opened or closed (only that, and when: nothing typed is logged)."""
+    try:
+        if ZPLACE is not None:
+            caller = traceback.extract_stack(limit=3)[0].name
+            ZPLACE._log("bar", *what, "from", caller)
+    except Exception:
+        pass
+
+OPENED = {"t": 0.0}
+FOCUS_SETTLE_S = 0.8                    # (Hyprland moves the keyboard about as the bar opens: not a close)
+
+def focus_lost(win):
+    """The keyboard went elsewhere: you clicked away, so it closes. Just after opening it is only the
+    compositor settling the keyboard on the bar, which is not you leaving it."""
+    import time
+    since = time.monotonic() - OPENED["t"]
+    if since < FOCUS_SETTLE_S:
+        _bar_log("focus-out ignored", "%.2fs after opening" % since)
+        return False
+    _bar_log("close", "focus-out")
+    win.hide()
+    return False
+
 def _deity_log(what, why):
     try:
         if ZPLACE is not None:
@@ -607,7 +631,7 @@ def patch_window():
             sync_empty_class(entry)
             entry.connect("changed", sync_empty_class)
             entry.connect_after("draw", draw_placeholder)
-        self.connect("focus-out-event", lambda w, e: (w.hide(), False)[1])
+        self.connect("focus-out-event", lambda w, e: focus_lost(w))
         self.connect("show", grow)                             # (set before the first frame is drawn)
         self.window_body.connect_after("draw", lambda b, cr: paint_icon(b, cr, self))
         self.connect_after("draw", lambda w, cr: draw_mini(w, cr))
@@ -680,6 +704,9 @@ def patch_window():
         return False
 
     def placed_show_window(self):
+        import time
+        OPENED["t"] = time.monotonic()
+        _bar_log("open", "hover" if HOVER["by"] else "shortcut or click")
         if not CLOSING["on"]:
             new_deity("open")                                  # (the shortcut or a click: an opening)
         P = PLACE["p"]
@@ -721,6 +748,7 @@ def patch_window():
             return                                             # (the orb that stays: already closed)
         if CLOSING["on"]:
             return                                             # (already closing)
+        _bar_log("close")
         new_deity("close")
         if body is None or not self.get_visible() or (cfg is not None and not cfg.get("bar_orb", True)):
             return orig_hide(self)
