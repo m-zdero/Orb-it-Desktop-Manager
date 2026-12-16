@@ -116,12 +116,13 @@ def _sh_quote(s):
 def _startup(st):
     """Commands to run once when Hyprland starts."""
     cmds = [f"{_sh_quote(os.path.join(C, 'orbs', 'orbs'))} start",
-            _sh_quote(os.path.join(C, "mission-control", "ulauncher-clean"))]
+            _sh_quote(os.path.join(C, "mission-control", "ulauncher-clean")) + " --hide-window"]
     cmds.append(_sh_quote(os.path.join(C, "hyprland", "hide-bars.sh")))   # (the bars you turned off, again)
     if st.get("dock"):
         cmds.append(_sh_quote(os.path.join(C, "hyprland", "start-dock.sh")))
     if st.get("titlebars"):
         cmds.append(_sh_quote(os.path.join(C, "hyprland", "titlebars.sh")) + " load")
+    cmds.append(_sh_quote(os.path.join(C, "hyprland", "restore-orb-it.sh")))   # (open again if it was open)
     return cmds
 
 

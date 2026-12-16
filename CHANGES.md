@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-15 21:59
+fixed launch on boot.
+
 ## 2026-12-15
 The first Hyprland edition: Orb-it made for Hyprland only.
 The orbs take the place of a bar. Bars your setup already has (Waybar, Noctalia's…) can be turned off as you install.

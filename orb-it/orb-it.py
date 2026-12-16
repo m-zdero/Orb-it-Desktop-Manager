@@ -1660,6 +1660,21 @@ class Window(Gtk.ApplicationWindow):
             w = w.get_parent()
 
 
+OPEN_STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "orbs",
+                          "orb-it-open")
+
+
+def remember_open(is_open):
+    """Whether Orb-it is open, for the next login (hyprland/restore-orb-it.sh opens it again if it was). Ending the
+    session doesn't close it this way, so it stays "open" then."""
+    try:
+        os.makedirs(os.path.dirname(OPEN_STATE), exist_ok=True)
+        with open(OPEN_STATE, "w") as f:
+            f.write("1\n" if is_open else "0\n")
+    except OSError:
+        pass
+
+
 class App(Gtk.Application):
     def __init__(self):
         super().__init__(application_id="org.customizations.OrbIt")
@@ -1686,6 +1701,8 @@ class App(Gtk.Application):
     def do_activate(self):
         if not self.win:
             self.win = Window(self)
+            self.win.connect("delete-event", lambda *_: (remember_open(False), False)[1])   # closed by you
+            remember_open(True)
         self.win.present()
         GLib.idle_add(self.win.start_focus)
 
