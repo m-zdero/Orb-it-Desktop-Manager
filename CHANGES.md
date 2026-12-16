@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-15 22:09
+troublshooting autostart on login
+
 ## 2026-12-15 22:02
 fixed resolution issues.
 
