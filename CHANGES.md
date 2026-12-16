@@ -23,3 +23,4 @@ Launchpad's dock takes clicks: its apps and the app grid button open again, and 
 Updates restart the dock when its files change (before, the dock kept running the old version until the next login).
 Updates from the terminal reopen Orb-it when it's open, so its pages and the Doctor show the new version straight away.
 On Hyprland an open orb (and Mission Control's bar) closes when you click off it, as it does on KDE, unless Popup persistence is on.
+The Focus orb no longer opens with an empty plan column when nothing more is planned today: a line under Follow my calendar says so instead.

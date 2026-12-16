@@ -343,6 +343,12 @@ class Pomodoro(Gtk.Window):
         self.sw_cal = self._switch_row(ctrl, "Follow my calendar",
                                        f"Plans {self.settings['work_start']}–{self.settings['work_end']} around your events",
                                        "calendar")
+        self.plan_hint = label("", "plan-note")             # (nothing planned: said here, with no empty column)
+        self.plan_hint.set_line_wrap(True)
+        self.plan_hint.set_max_width_chars(40)
+        self.plan_hint.set_no_show_all(True)
+        ctrl.pack_start(self.plan_hint, False, False, 0)
+        self._plan_has = True                               # today's plan has rows to show
         ctrl.pack_start(sep(), False, False, 0)
         self.today_lbl = label("", "small")
         self.today_lbl.set_margin_bottom(4)
@@ -553,7 +559,7 @@ class Pomodoro(Gtk.Window):
         self.header.set_size_request(-1, HEADER_H if self.open else ORB)
         for w in (self.body, self.body_sep, self.titles):
             w.set_visible(self.open)
-        self.plan_col.set_visible(self.open and self.settings["calendar"])
+        self._show_plan_col()
         if self.open:
             self._choose_shape()
         if self.open and self.link:
@@ -737,7 +743,7 @@ class Pomodoro(Gtk.Window):
         if key == "calendar":
             if value:
                 self._load_calendar()
-            self.plan_col.set_visible(self.open and bool(value))
+            self._show_plan_col()
             self._plan_sig = None
             self.refresh()
             self._peers_changed()                 # the panel changed size: tall or wide again
@@ -1080,8 +1086,29 @@ class Pomodoro(Gtk.Window):
         if self.settings["calendar"]:
             self._refresh_plan(now)
 
+    def _show_plan_col(self):
+        """Today's plan has its column only while there's something in it; True if that changed."""
+        want = bool(self.open and self.settings["calendar"] and self._plan_has)
+        hint = bool(self.open and self.settings["calendar"] and not self._plan_has and self.plan_hint.get_text())
+        self.plan_hint.set_visible(hint)
+        if self.plan_col.get_visible() == want:
+            return False
+        self.plan_col.set_visible(want)
+        return True
+
     def _refresh_plan(self, now):
         plan = self._plan(now)
+        has = bool(plan)
+        if not has:                                       # nothing to list: a line under "Follow my calendar"
+            self.plan_hint.set_text(("No calendar found: the plan uses your work hours. " if self.cal_found is False
+                                     else "") + "Nothing more planned today (work hours "
+                                    f"{self.settings['work_start']}–{self.settings['work_end']}).")
+        if has != self._plan_has:
+            self._plan_has = has
+            if self._show_plan_col() and self.open:
+                GLib.idle_add(lambda: (self._choose_shape(), self.resize(1, 1), False)[2] if self.open else False)
+        else:
+            self._show_plan_col()
         upcoming_focus = sum(1 for i in plan if i["kind"] == PL.FOCUS and i.get("label") != "now")
         self.plan_count.set_text(f"{upcoming_focus} focus session{'s' if upcoming_focus != 1 else ''} to go"
                                  if upcoming_focus else "")
