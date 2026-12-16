@@ -247,6 +247,14 @@ def _bt_on():
         return False
 
 
+def _has_bluetooth():
+    """The computer has a Bluetooth adapter (one the kernel knows, blocked or not)."""
+    try:
+        return any(n.startswith("hci") for n in os.listdir("/sys/class/bluetooth"))
+    except OSError:
+        return False
+
+
 def _toggle_bt():
     subprocess.run(["bluetoothctl", "power", "off" if _bt_on() else "on"],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
@@ -409,6 +417,8 @@ def build_controls_box():
     disp_btn = make_qbtn(_cycle_display, lambda ev: popup_display_menu(ev, _open_kcm))
     disp_btn.set_image(_svg_icon(["video-display", "computer"], "#e6eef3", 16))
     bt_btn = make_qbtn(_toggle_bt, lambda ev: popup_bluetooth_menu(ev, _toggle_bt, refresh, _open_kcm))
+    bt_btn.set_no_show_all(True)                  # (shown only while the computer has Bluetooth: see refresh)
+    bt_btn.set_visible(_has_bluetooth())
     wifi_btn = make_qbtn(_toggle_wifi, lambda ev: popup_wifi_menu(ev, _toggle_wifi, refresh, _open_kcm))
     # airplane mode: all radios off / back on. Right-click opens the network settings.
     plane_btn = make_qbtn(lambda: _toggle_airplane(lambda: (refresh(), GLib.timeout_add(1500, lambda: (refresh(), False)[1]))),
@@ -472,7 +482,12 @@ def build_controls_box():
         else:
             run_async(["pactl", "get-sink-volume", "@DEFAULT_SINK@"], lambda o: on_vol(_pactl_to_wpctl(o)))
         run_async([QDBUS, PM, BRI_PATH, "brightness"] if QDBUS else [], on_bri)
-        run_async(["bluetoothctl", "show"], on_bt)
+        has_bt = _has_bluetooth()                 # (a USB adapter can come and go)
+        set_if_changed("has_bt", has_bt, bt_btn.set_visible)
+        if has_bt and shutil.which("bluetoothctl"):
+            run_async(["bluetoothctl", "show"], on_bt)
+        else:
+            state["refresh_pending"] -= 1
         run_async(["nmcli", "radio", "wifi"], on_wifi)
         plane = _airplane_on()
 

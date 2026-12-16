@@ -1,5 +1,8 @@
 # What's new in Orb-it
 
+## 2026-12-15 20:53
+hides system buttons when functionality is not available (ie. bluetooth).
+
 ## 2026-12-15 00:30
 fixed notification indicator when pulsing is off.
 
