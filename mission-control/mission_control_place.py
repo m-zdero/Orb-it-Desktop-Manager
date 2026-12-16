@@ -265,6 +265,16 @@ class Place:
         except Exception:
             pass
 
+    def hold_keyboard(self):
+        """Take the keyboard back and keep it while the bar is open (Hyprland moved it away as the bar opened)."""
+        if not self.on:
+            return
+        try:
+            import orb_keyboard
+            orb_keyboard.hold(self.win, self.LS)
+        except Exception:
+            pass
+
     def input_rect(self, rect):
         """Hold the pointer to rect (x, y, size: the small orb), or None: to the bar again."""
         self.fixed_input = rect

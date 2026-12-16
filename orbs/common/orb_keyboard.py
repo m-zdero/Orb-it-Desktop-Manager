@@ -30,6 +30,16 @@ def take(win, LS):
     GLib.timeout_add(SETTLE_MS, soften)
 
 
+def hold(win, LS):
+    """win takes the keyboard and keeps it until it lets go (no softening after). For Mission Control's bar
+    when Hyprland moved the keyboard off it as it softened: typing has to reach the bar."""
+    win._orb_kb_gen = getattr(win, "_orb_kb_gen", 0) + 1
+    try:
+        LS.set_keyboard_mode(win, LS.KeyboardMode.EXCLUSIVE)
+    except Exception:
+        pass
+
+
 def release(win, LS):
     """win lets go of the keyboard."""
     win._orb_kb_gen = getattr(win, "_orb_kb_gen", 0) + 1

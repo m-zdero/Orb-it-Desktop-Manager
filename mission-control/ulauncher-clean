@@ -174,13 +174,27 @@ def _bar_log(*what):
 OPENED = {"t": 0.0}
 FOCUS_SETTLE_S = 0.8                    # (Hyprland moves the keyboard about as the bar opens: not a close)
 
+def settling():
+    import time
+    return time.monotonic() - OPENED["t"] < FOCUS_SETTLE_S
+
 def focus_lost(win):
     """The keyboard went elsewhere: you clicked away, so it closes. Just after opening it is only the
-    compositor settling the keyboard on the bar, which is not you leaving it."""
+    compositor settling the keyboard on the bar, which is not you leaving it: the bar takes the keyboard
+    back then, and keeps it until it closes (the shortcut or Escape close it)."""
     import time
     since = time.monotonic() - OPENED["t"]
     if since < FOCUS_SETTLE_S:
         _bar_log("focus-out ignored", "%.2fs after opening" % since)
+        P = PLACE["p"]
+        if P is not None and P.on and win.get_visible():
+            _bar_log("keyboard held")
+            P.hold_keyboard()
+            try:
+                win.present()
+                win.input.grab_focus()
+            except Exception:
+                pass
         return False
     _bar_log("close", "focus-out")
     win.hide()
@@ -778,6 +792,15 @@ def patch_window():
                 P.keyboard(False)
         shrink(self, gone)
 
+    for _name in ("check_focus_and_hide", "on_focus_out_event", "on_focus_out"):
+        _orig = getattr(W, _name, None)            # (Ulauncher closes on focus-out by itself too: not while settling)
+        if callable(_orig):
+            def _guarded(self, *a, _orig=_orig, _name=_name, **k):
+                if settling():
+                    _bar_log("focus check ignored", _name)
+                    return False
+                return _orig(self, *a, **k)
+            setattr(W, _name, _guarded)
     W.hide = animated_hide
     W.show_window = placed_show_window
     W.toggle_window = placed_toggle_window

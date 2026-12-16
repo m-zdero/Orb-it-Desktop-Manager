@@ -432,9 +432,12 @@ def _apply(restart, by="you"):
                 time.sleep(1)
                 subprocess.Popen(["setsid", "-f", start], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 restarted.append("Orb-it")
-        if "mission-control" in tops and shutil.which("pkill"):
+        mc_shared = {"orbs/common/orb_keyboard.py", "orbs/common/placement.py"}   # (Mission Control uses these too)
+        if ("mission-control" in tops or mc_shared & set(code)) and shutil.which("pkill"):
             subprocess.run(["pkill", "-u", str(os.getuid()), "-f", r"ulauncher\.main"], capture_output=True)
             clean = os.path.join(HOME, ".local", "bin", "ulauncher-clean")
+            if not os.path.exists(clean):
+                clean = os.path.join(C, "mission-control", "ulauncher-clean")   # (Hyprland starts this one)
             if os.path.exists(clean):
                 subprocess.Popen(["setsid", "-f", clean, "--hide-window"], stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL)

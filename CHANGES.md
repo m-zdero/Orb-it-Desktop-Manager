@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-15 22:34
+fixed issue with mission control focus
+
 ## 2026-12-15 22:19
 fixed inbox notifications not clearing properly
 
