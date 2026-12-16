@@ -137,7 +137,8 @@ class Item(Gtk.EventBox):
         self.wins = []                  # its windows, most recently used first
         self.active = False
         self.set_visible_window(False)
-        self.set_can_focus(True)
+        self.set_above_child(True)              # (over its picture: else the picture's own window takes the
+        self.set_can_focus(True)                #  pointer and the click never reaches the app)
         self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.ENTER_NOTIFY_MASK |
                         Gdk.EventMask.LEAVE_NOTIFY_MASK)
         self.da = Gtk.DrawingArea()
@@ -360,6 +361,7 @@ class Dock(Gtk.Window):
             b.set_margin_bottom(PAD // 2)
         self.grid = Gtk.EventBox()
         self.grid.set_visible_window(False)
+        self.grid.set_above_child(True)                   # (over its picture, so clicks reach it)
         self.grid.set_can_focus(True)
         gd = Gtk.DrawingArea()
         gd.set_size_request(size + 12, size + 12)
