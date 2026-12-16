@@ -416,6 +416,22 @@ def _apply(restart):
                 r = subprocess.run([sys.executable, dock, "restart"], capture_output=True, timeout=30)
                 if r.returncode == 0:
                     restarted.append("the dock")
+        if tops & {"orb-it", "orbs"}:                   # Orb-it open (and this isn't Orb-it updating itself):
+            try:                                        # reopened, so what it shows comes from the new version
+                pids = [int(p) for p in subprocess.run(["pgrep", "-u", str(os.getuid()), "-f", r"orb-it/orb-it\.py"],
+                                                       capture_output=True, text=True).stdout.split()]
+            except (OSError, ValueError):
+                pids = []
+            start = os.path.join(C, "orb-it", "start-orb-it.sh")
+            if pids and os.getpid() not in pids and os.path.exists(start):
+                for p in pids:
+                    try:
+                        os.kill(p, 15)
+                    except OSError:
+                        pass
+                time.sleep(1)
+                subprocess.Popen(["setsid", "-f", start], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                restarted.append("Orb-it")
         if "mission-control" in tops and shutil.which("pkill"):
             subprocess.run(["pkill", "-u", str(os.getuid()), "-f", r"ulauncher\.main"], capture_output=True)
             clean = os.path.join(HOME, ".local", "bin", "ulauncher-clean")
