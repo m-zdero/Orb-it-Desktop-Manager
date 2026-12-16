@@ -17,6 +17,7 @@ gi.require_version("GtkLayerShell", "0.1")
 from gi.repository import Gtk, Gdk, GdkPixbuf, Gio, GLib, GtkLayerShell, Pango
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(1, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "orbs", "common"))
+import orb_keyboard  # noqa: E402  (orbs/common: the keyboard for an open orb)
 try:                                     # shared with the other orbs: orb_link, layout, theme
     import theme as TH  # noqa: E402
     import orb_watchdog  # noqa: E402  (restarts the orb if it ever freezes)
@@ -920,7 +921,7 @@ class WorkspaceOrb(Gtk.Window):
             if self.link:
                 self.link.opening()               # the orb losing focus to us stays open
             if not (self.link and self.link.opened_by_hover()):   # opened by the mouse: no keyboard
-                GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)
+                orb_keyboard.take(self, GtkLayerShell)   # (a click elsewhere can still take it)
                 self.present()
         else:
             ctx.remove_class("open")
@@ -1059,8 +1060,7 @@ class WorkspaceOrb(Gtk.Window):
             self.head_sub.set_text(f"{len(self.desks)} desktops")
 
     def _grab_focus(self):
-        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.NONE)
-        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)
+        orb_keyboard.take(self, GtkLayerShell)
         self.present()
 
     def _on_active(self, w, _):

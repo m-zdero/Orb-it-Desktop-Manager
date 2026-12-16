@@ -27,6 +27,7 @@ except (ValueError, ImportError, AttributeError):
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(1, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "orbs", "common"))
+import orb_keyboard  # noqa: E402  (orbs/common: the keyboard for an open orb)
 try:                                     # shared with the other orbs: orb_link, layout, theme
     import theme as TH  # noqa: E402
     import orb_watchdog  # noqa: E402  (restarts the orb if it ever freezes)
@@ -558,8 +559,7 @@ class Pomodoro(Gtk.Window):
         if self.open and self.link:
             self.link.opening()                   # the orb losing focus to us stays open
         keys = self.open and not (self.link and self.link.opened_by_hover())   # opened by the mouse: no keyboard
-        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE if keys
-                                        else GtkLayerShell.KeyboardMode.NONE)
+        orb_keyboard.keys(self, GtkLayerShell, keys)     # (a click elsewhere can still take it: see orb_keyboard)
         if keys:
             self.present()
             self.set_focus(None)                  # nothing focused: Enter is Start / Pause until you point at a button
@@ -642,8 +642,7 @@ class Pomodoro(Gtk.Window):
                 self.set_open(False)
 
     def _grab_focus(self):
-        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.NONE)
-        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)
+        orb_keyboard.take(self, GtkLayerShell)
         self.present()
 
     def _on_size(self, w, alloc):

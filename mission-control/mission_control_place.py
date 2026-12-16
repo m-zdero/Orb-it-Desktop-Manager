@@ -259,9 +259,10 @@ class Place:
         if not self.on:
             return
         LS = self.LS
-        try:                                    # (straight to the new mode: going through "none" on the way
-            LS.set_keyboard_mode(self.win, LS.KeyboardMode.EXCLUSIVE if open_ else LS.KeyboardMode.NONE)
-        except Exception:                       # would take the keyboard away, and that reads as clicking away)
+        try:                                    # (orbs/common/orb_keyboard: it takes the keyboard, and a click
+            import orb_keyboard                 #  elsewhere can still take it away, which closes the bar)
+            orb_keyboard.keys(self.win, LS, open_)
+        except Exception:
             pass
 
     def input_rect(self, rect):

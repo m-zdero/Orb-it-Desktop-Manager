@@ -28,6 +28,7 @@ except ImportError:
 gi.require_version('Gtk', '3.0')
 gi.require_version('GtkLayerShell', '0.1')
 from gi.repository import Gtk, Gdk, GdkPixbuf, Gio, GLib, GtkLayerShell
+import orb_keyboard  # noqa: E402  (orbs/common: the keyboard for an open orb)
 
 CSS = b"""
 window { background-color: transparent; }
@@ -1217,7 +1218,7 @@ class CornerPill(Gtk.Window):
         if active and self.link and not self.is_active():
             self.link.opening()                   # the orb losing focus to us stays open
         keys = active and not (self.link and self.link.opened_by_hover())   # opened by the mouse: no keyboard
-        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE if keys else GtkLayerShell.KeyboardMode.NONE)
+        orb_keyboard.keys(self, GtkLayerShell, keys)     # (a click elsewhere can still take it: see orb_keyboard)
         if keys:
             self.present()
         if self.link:
@@ -1235,8 +1236,7 @@ class CornerPill(Gtk.Window):
             self.on_focus_out(w, None)
 
     def _grab_focus(self):
-        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.NONE)
-        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)
+        orb_keyboard.take(self, GtkLayerShell)
         self.present()
 
     def on_focus_out(self, w, ev):
