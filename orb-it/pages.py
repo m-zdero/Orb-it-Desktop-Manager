@@ -229,7 +229,8 @@ COLUMN_MIN = 400          # a card column is never narrower than this: below two
 
 
 class Masonry(Gtk.Container):
-    """Cards in as many columns as fit (each at least COLUMN_MIN wide), each card going to the column that's
+    """Cards in as many columns as fit (each at least COLUMN_MIN wide, and as wide as the widest card needs), each
+    card going to the column that's
     shortest so far: no gaps under short columns. Worked out again whenever the width changes or any card
     grows, shrinks, shows or hides (an AI card hidden, a list that gets longer), so the cards always fill the
     space. It asks for only one column's width, so the window can still be made narrow."""
@@ -282,8 +283,11 @@ class Masonry(Gtk.Container):
     def _layout(self, width):
         """[(widget, x, y, w, h)] and the total height, for this width."""
         sp = self.SPACING
-        n = max(1, min(self.MAX_COLUMNS, int((width + sp) // (COLUMN_MIN + sp))))
         shown = self._shown()
+        # each column as wide as the widest card needs (never less than COLUMN_MIN): a card is never squeezed
+        # below what it needs, which would push it past the window's edge
+        need = max([COLUMN_MIN] + [w.get_preferred_width()[0] for w in shown])
+        n = max(1, min(self.MAX_COLUMNS, int((width + sp) // (need + sp))))
         n = max(1, min(n, len(shown) or 1))
         colw = max(1, int((width - sp * (n - 1)) / n))
         heights = [0] * n
@@ -336,18 +340,38 @@ def columns(*cols):
 
 
 def header(icon, title, blurb, buttons=()):
+    """The page's icon, title and blurb, with its buttons on the right; in a narrow window the buttons go
+    under the title instead of holding the window wide."""
     h = Gtk.Box(spacing=16)
-    h.pack_start(P.orb_icon(icon, 48), False, False, 0)
+    fb = Gtk.FlowBox()
+    fb.set_selection_mode(Gtk.SelectionMode.NONE)
+    fb.set_min_children_per_line(1)
+    fb.set_max_children_per_line(2)
+    fb.set_column_spacing(16)
+    fb.set_row_spacing(10)
+    fb.set_can_focus(False)
+    fb.set_hexpand(True)
+    a = Gtk.Box(spacing=16)
+    a.set_hexpand(True)
+    a.pack_start(P.orb_icon(icon, 48), False, False, 0)
     t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
     t.set_valign(Gtk.Align.CENTER)
     t.pack_start(label(title, "title"), False, False, 0)
     t.pack_start(label(blurb, "blurb", wrap=True), False, False, 0)
-    h.pack_start(t, True, True, 0)
+    a.pack_start(t, True, True, 0)
+    fb.add(a)
     bb = Gtk.Box(spacing=10)
     bb.set_margin_end(44)                     # clear of the close ×
+    bb.set_halign(Gtk.Align.END)
+    bb.set_valign(Gtk.Align.CENTER)
     for b in buttons:
         bb.pack_start(b, False, False, 0)
-    h.pack_end(bb, False, False, 0)
+    if buttons:
+        fb.add(bb)
+    for ch in fb.get_children():              # (the flow's own cells aren't things to tab to)
+        ch.set_can_focus(False)
+    a.get_parent().set_hexpand(True)
+    h.pack_start(fb, True, True, 0)
     h._page_header = True                     # (Orb-it keeps it at the top while the page scrolls)
     return h
 
@@ -5411,11 +5435,15 @@ def doctor(win):
     sm.pack_start(big, False, False, 0)
     st = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
     head = label("Checking…", "big")
-    when = label("", "sub")
+    when = label("", "sub", wrap=True)
     st.pack_start(head, False, False, 0)
     st.pack_start(when, False, False, 0)
     sm.pack_start(st, True, True, 0)
     count = label("", xalign=1.0)
+    count.set_line_wrap(True)                          # ("21 of 34 checks passed" on two lines when narrow)
+    count.set_max_width_chars(24)
+    count.set_width_chars(10)
+    count.set_justify(Gtk.Justification.RIGHT)
     sm.pack_end(count, False, False, 0)
     pg.pack_start(sm, False, False, 0)
 
@@ -5433,8 +5461,9 @@ def doctor(win):
         icon = P.orb_icon(key, 28)
         icon.set_margin_end(4)
         orbs_grid.attach(icon, 0, i, 1, 1)
-        nm = label(EXTRA_LINES.get(key, key.capitalize()), "rowlabel")
-        nm.set_width_chars(15)
+        nm = label(EXTRA_LINES.get(key, key.capitalize()), "rowlabel", wrap=True)
+        nm.set_width_chars(10)
+        nm.set_max_width_chars(15)
         orbs_grid.attach(nm, 1, i, 1, 1)
         flow = Gtk.FlowBox()
         flow.set_selection_mode(Gtk.SelectionMode.NONE)
@@ -5469,15 +5498,15 @@ def doctor(win):
     right.pack_start(lf, False, False, 0)
 
     def pill(ok, text, fit=False):
-        """fit: one width for every pill on the orb lines (24 characters; longer text wraps)."""
+        """fit: one width for every pill on the orb lines (about 20 characters; longer text wraps)."""
         b = Gtk.Box(spacing=6)
         b.get_style_context().add_class("pill")
         b.pack_start(P.Picture(P.icon_svg({True: "check", None: "warn", False: "cross"}[ok], width=2.6), 14),
                      False, False, 0)
         t = label(text)
         t.set_line_wrap(True)                          # a long finding wraps, rather than holding the window wide
-        t.set_max_width_chars(24 if fit else 48)
-        t.set_width_chars(24 if fit else min(len(text), 18))
+        t.set_max_width_chars(22 if fit else 48)
+        t.set_width_chars(20 if fit else min(len(text), 18))
         t.set_xalign(0.0)
         b.pack_start(t, False, False, 0)
         return b

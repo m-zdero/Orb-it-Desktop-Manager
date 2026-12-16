@@ -461,6 +461,20 @@ def strip_dim(note):
     return re.sub(r"\x1b\[[0-9;]*m", "", note or "").strip()
 
 
+def narrow_combos(widget):
+    """Drop-down lists show their choice cut short (…) rather than holding a page wide with their longest
+    choice; the list that opens still shows every choice in full."""
+    from gi.repository import Pango
+    if isinstance(widget, Gtk.ComboBoxText):
+        for cell in widget.get_cells():
+            if isinstance(cell, Gtk.CellRendererText):
+                cell.set_property("ellipsize", Pango.EllipsizeMode.END)
+                cell.set_property("width-chars", 16)
+    if isinstance(widget, Gtk.Container):
+        for ch in widget.get_children():
+            narrow_combos(ch)
+
+
 def line_up(widget):
     """In each card, give its number boxes one width and its units one width, so the boxes share
     a left edge (as in the mockup)."""
@@ -501,7 +515,7 @@ class Window(Gtk.ApplicationWindow):
         super().__init__(application=app, title="Orb-it")
         self.set_decorated(False)
         self.set_default_size(1200, 880)
-        self.set_size_request(520, 420)       # narrow: icons-only sidebar and one column of cards
+        self.set_size_request(420, 360)       # narrow: icons-only sidebar and one column of cards
         screen = self.get_screen()
         visual = screen.get_rgba_visual()
         if visual:
@@ -614,8 +628,11 @@ class Window(Gtk.ApplicationWindow):
         for key, build in built:
             page = build(self)
             line_up(page)
+            narrow_combos(page)
             sw = Gtk.ScrolledWindow()
-            sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            # (sideways too, only as a last resort: a window tiled narrower than a page can go still shows
+            # all of it, scrolled, rather than cut off at the edge)
+            sw.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
             sw.add(page)
             kids = page.get_children()
             head = kids[0] if kids and getattr(kids[0], "_page_header", False) else None

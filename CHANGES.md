@@ -15,3 +15,4 @@ The Time orb's Bluetooth button only shows when the computer has Bluetooth.
 Orb-it's Hyprland tab is now one Hyprland card on the Universe-all page: your config, other bars and title bars.
 The dock that hides until the pointer reaches it no longer slips away under the pointer: it asks Hyprland where the pointer is before hiding.
 The Doctor page fits smaller screens: each orb's checks wrap onto a second line instead of running off the side.
+Orb-it fits a smaller or tiled window: cards stay in one column until two really fit, page buttons go under the title, drop-down lists shorten, and anything still too wide scrolls sideways instead of being cut off.
