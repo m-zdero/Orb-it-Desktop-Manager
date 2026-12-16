@@ -5422,8 +5422,9 @@ def doctor(win):
     orbs_card = card("Orbs")
     orb_lines = {}
     EXTRA_LINES = {"launchpad": "Launchpad", "mission": "Mission Control"}   # (their running, login, shortcut)
-    # one grid, so each kind of check has its own column on every line: running, starts at login, shortcut,
-    # stalls (then anything else: memory, froze…)
+    # one grid: an orb's icon and name, then its checks (running, starts at login, shortcut, stalls, then anything
+    # else) in a flow of pills of one width, so they line up in columns where there's room and wrap where there
+    # isn't (a small screen never holds the window wider than it)
     orbs_grid = Gtk.Grid()
     orbs_grid.set_column_spacing(8)
     orbs_grid.set_row_spacing(10)
@@ -5435,7 +5436,18 @@ def doctor(win):
         nm = label(EXTRA_LINES.get(key, key.capitalize()), "rowlabel")
         nm.set_width_chars(15)
         orbs_grid.attach(nm, 1, i, 1, 1)
-        orb_lines[key] = {"row": i, "pills": []}
+        flow = Gtk.FlowBox()
+        flow.set_selection_mode(Gtk.SelectionMode.NONE)
+        flow.set_homogeneous(True)
+        flow.set_min_children_per_line(1)
+        flow.set_max_children_per_line(5)
+        flow.set_column_spacing(8)
+        flow.set_row_spacing(6)
+        flow.set_hexpand(True)
+        flow.set_valign(Gtk.Align.CENTER)
+        flow.set_can_focus(False)
+        orbs_grid.attach(flow, 2, i, 1, 1)
+        orb_lines[key] = {"row": i, "pills": [], "flow": flow}
     pg.pack_start(orbs_card, False, False, 0)
     grid, (left, right) = columns(0, 0)
     pg.pack_start(grid, False, False, 0)
@@ -5448,21 +5460,25 @@ def doctor(win):
         c.pack_start(body, False, False, 0)
         col.pack_start(P.ai_only(c) if title == "Agents" else c, False, False, 0)
         groups[title] = body
+        if title == "Launchpad":                       # (its running line is with the orbs: shown when it has more)
+            c.set_no_show_all(True)
+            lp_card = c
     lf = card("Last fixes")
     fix_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
     lf.pack_start(fix_body, False, False, 0)
     right.pack_start(lf, False, False, 0)
 
     def pill(ok, text, fit=False):
-        """fit: as wide as its text (up to 48 characters) asks for, so a grid of them is measured for one line."""
+        """fit: one width for every pill on the orb lines (24 characters; longer text wraps)."""
         b = Gtk.Box(spacing=6)
         b.get_style_context().add_class("pill")
         b.pack_start(P.Picture(P.icon_svg({True: "check", None: "warn", False: "cross"}[ok], width=2.6), 14),
                      False, False, 0)
         t = label(text)
         t.set_line_wrap(True)                          # a long finding wraps, rather than holding the window wide
-        t.set_max_width_chars(48)
-        t.set_width_chars(min(len(text), 48 if fit else 18))
+        t.set_max_width_chars(24 if fit else 48)
+        t.set_width_chars(24 if fit else min(len(text), 18))
+        t.set_xalign(0.0)
         b.pack_start(t, False, False, 0)
         return b
 
@@ -5537,22 +5553,23 @@ def doctor(win):
             items = per[k]
             if k not in EXTRA_LINES and not any(c == 3 for c, _o, _t in items):
                 items.append((3, True, "No stalls today"))
-            taken = set()
             for c, ok, text in sorted(items, key=lambda x: x[0]):
-                while c in taken:                      # (a second one of a kind goes in the next free column)
-                    c += 1
-                taken.add(c)
                 p_ = pill(ok, text, fit=True)
                 p_.set_valign(Gtk.Align.CENTER)
-                orbs_grid.attach(p_, 2 + c, line["row"], 1, 1)
-                p_.show_all()
-                line["pills"].append(p_)
+                line["flow"].add(p_)
+                kid = p_.get_parent()                  # (the flow's own cell: not a thing to tab to)
+                if kid is not None:
+                    kid.set_can_focus(False)
+                kid.show_all()
+                line["pills"].append(kid or p_)
         for g, body in groups.items():
             for ch in body.get_children():
                 body.remove(ch)
             for ok, what, note in other[g] or [(True, "Nothing to check", "")]:
                 body.pack_start(check_row(ok, what, note), False, False, 0)
             body.show_all()
+            if g == "Launchpad":
+                lp_card.set_visible(bool(other[g]))
 
     def show_fixes():
         for ch in fix_body.get_children():

@@ -359,11 +359,13 @@ def check_orb(o, rep):
         rep.add(None, f"{label}: stalled", f"{n}x (3 s or more), last {when}; where it was busy: {slow}")
     hs = hypr()                                         # login and keys come from Orb-it's Hyprland file
     if hs.included():
-        rep.add(True, f"{label}: starts at login and has its shortcut", f"{shortcut_for(o[0], o[3])} (Hyprland)")
+        rep.add(True, f"{label}: starts at login", "with Hyprland (Orb-it's file)")
+        rep.add(True, f"{label}: shortcut", f"{shortcut_for(o[0], o[3])} (Hyprland)")
     else:
         rep.add(False, f"{label}: starts at login", "Orb-it's Hyprland file isn't in your Hyprland config",
                 fix=("add it (one line at the end of your config; a copy is kept first)",
                      lambda: (hs.write(reload=False), hs.include())))
+        rep.add(False, f"{label}: shortcut", "none yet: Orb-it's Hyprland file isn't in your Hyprland config")
 
 
 def linked_agents():
