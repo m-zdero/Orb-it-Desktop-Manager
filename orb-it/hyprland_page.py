@@ -79,7 +79,11 @@ def hyprland_card(win):
         if st["included"]:
             btns.pack_start(button("Write it again", lambda: act(lambda: (HS.write(), "Orb-it's file is up to date")[1])),
                             False, False, 0)
-            btns.pack_start(button("Take Orb-it out", lambda: act(lambda: (HS.remove(), "Orb-it is out of your config")[1])),
+            btns.pack_start(button("Take Orb-it out", lambda: win.confirm(
+                "Take Orb-it out of Hyprland?",
+                "The orbs' shortcuts and what Orb-it starts at login (the orbs, Mission Control, the dock, hiding "
+                "other bars) stop at your next login. Your config keeps everything else; Add Orb-it puts it back.",
+                "Take it out", lambda: act(lambda: (HS.remove(), "Orb-it is out of your config")[1]), danger=True)),
                             False, False, 0)
         elif os.path.isfile(st["config"]):
             btns.pack_start(button("Add Orb-it", lambda: act(add), primary=True), False, False, 0)
