@@ -160,7 +160,8 @@ def _why(text):
     if re.search(r"Could not resolve|unable to access|timed out|Network|no answer", text, re.I):
         return "couldn't reach GitHub (offline?)"
     if "isn't installed" in text:
-        return "git isn't installed (sudo dnf install git)"
+        import pkg_hint
+        return f"git isn't installed ({pkg_hint.install_cmd('git')})"
     return text[:160]
 
 

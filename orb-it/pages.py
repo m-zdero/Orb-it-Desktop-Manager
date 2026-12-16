@@ -12,6 +12,7 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
 import parts as P
+import pkg_hint as PH                           # noqa: E402  (install commands for this computer)
 from parts import card, row, label, button, dot
 
 M = __import__("__main__")            # orb-it.py: the orbs module, the settings files, constants
@@ -3444,7 +3445,7 @@ def inbox(win):
             if not title:
                 return
             if not P.which("gh"):
-                in_browser("The GitHub command (gh) isn't installed.")
+                in_browser("The GitHub command (gh) isn't installed (" + PH.install_cmd("gh") + ").")
                 return
             send.set_sensitive(False)
             result.set_text("Sending…")
@@ -4541,7 +4542,7 @@ def vm_card(win):
     def add_proxmox():
         if not V.keyring_ready():
             win.confirm("Proxmox needs your keyring", "The API token's secret is kept in your keyring, "
-                        "never in a file, through secret-tool. Install it first: sudo dnf install libsecret",
+                        "never in a file, through secret-tool. Install it first: " + PH.install_cmd("libsecret"),
                         "OK", lambda: None)
             return
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -5263,7 +5264,7 @@ def time_(win):
                                       "orbs may ask (your system password, once).")
                     loc_btns.pack_start(button("Allow", lambda: allow(), primary=True), False, False, 0)
                 elif kind == "missing":
-                    loc_note.set_text(words + ". Install it with:  sudo dnf install geoclue2")
+                    loc_note.set_text(words + ". Install it with:  " + PH.install_cmd("geoclue2"))
                     loc_btns.pack_start(button("Try again", use_location), False, False, 0)
                 else:
                     loc_btns.pack_start(button("Try again", use_location), False, False, 0)

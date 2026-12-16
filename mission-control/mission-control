@@ -88,7 +88,11 @@ def _in_terminal(*argv):
     return ["xterm", "-e", "bash", "-lc", hold]
 
 
-_UPDATE = ["paru", "-Syu"] if shutil.which("paru") else ["yay", "-Syu"] if shutil.which("yay") else ["sudo", "pacman", "-Syu"]
+_UPDATE = (["paru", "-Syu"] if shutil.which("paru") else ["yay", "-Syu"] if shutil.which("yay")
+           else ["sudo", "pacman", "-Syu"] if shutil.which("pacman")
+           else ["sudo", "dnf", "upgrade"] if shutil.which("dnf")
+           else ["sh", "-c", "sudo apt update && sudo apt upgrade"] if shutil.which("apt")
+           else ["sudo", "zypper", "update"] if shutil.which("zypper") else ["sudo", "pacman", "-Syu"])
 
 SYSTEM_ACTIONS = {
     # --- settings: the app that does each job ---

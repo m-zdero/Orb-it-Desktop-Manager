@@ -40,11 +40,11 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # ---- dependency check -------------------------------------------------------
-# Each entry: "required|optional" | test | dnf package (or "manual") | what it's for
+# Each entry: "required|optional" | test | package, as Fedora names it (or "manual") | what it's for
 #   tests: cmd:NAME, anycmd:"A B C" (any of them on PATH), py:CODE (python3 -c CODE works), path:FILE
-#   package: a dnf package name or a file path (dnf installs whatever provides it)
-# Lists what's missing, offers to install the packages with dnf, and explains
-# anything that has to be installed by hand.
+# Lists what's missing, offers to install the packages with this computer's package manager (Orb-it's shared
+# check, orbs/common/check_deps.sh, which knows pacman and the AUR as well as dnf; the one here is for when
+# that file isn't there), and explains anything that has to be installed by hand.
 _dep_ok() {
     local test="$1" c
     case "$test" in
@@ -125,6 +125,9 @@ check_deps() {
     echo
 }
 # -----------------------------------------------------------------------------
+_shared_deps="${CUSTOMIZATIONS:-/customizations}/orbs/common/check_deps.sh"
+# shellcheck source=/dev/null
+[ -f "$_shared_deps" ] && . "$_shared_deps"
 
 check_deps \
     'required|cmd:python3|python3|Python 3' \
