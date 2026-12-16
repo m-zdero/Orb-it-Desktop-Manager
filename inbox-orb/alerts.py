@@ -270,12 +270,9 @@ class Watch:
         O = importlib.util.module_from_spec(spec)
         loader.exec_module(O)
         rep = O.Report()
-        acc = O.accel()
         O.check_common(rep)
         for o in O.ORBS:
-            O.check_orb(o, acc, rep)
-        O.check_shortcut(O.CLOSE_ALL[1], os.path.join(O.C, O.CLOSE_ALL[2]), O.CLOSE_ALL[3], acc, rep,
-                         default_id="orbs-close-all.desktop", name="Close All Orbs")
+            O.check_orb(o, rep)                         # (shortcuts and login: Orb-it's Hyprland file)
         O.check_inbox_links(rep)
         O.check_backups(rep)
         if hasattr(O, "check_github"):
@@ -296,14 +293,16 @@ class Watch:
             return
         st, auto = U.state(), U.mode() == "auto"
         latest, done, failed = st.get("latest") or {}, st.get("done") or {}, st.get("failed") or {}
-        avail = latest.get("state") == "available" and latest.get("commit") != st.get("commit")
+        avail = latest.get("state") == "available" and latest.get("commit") != st.get("commit") and \
+            float(latest.get("checked") or 0) >= float(done.get("at") or 0)   # (a check from before the update: stale)
         keys = set()
         if show and avail and not auto:
             first = ((latest.get("news") or [["", ""]])[0][1] or "")[:110]
             keys.add("update:available")
             self._raise(out, "update:available", "Orb-it", f"Orb-it {latest.get('version', '')} is out".strip(),
                         first or "What's new is on Orb-it's Updates card")
-        if show and done and now - float(done.get("at") or 0) < 86400:
+        # "Updated to": only for an update that installed itself (Automatically); one you ran, you saw happen
+        if show and done and done.get("by") == "auto" and now - float(done.get("at") or 0) < 86400:
             k = f"update:done:{done.get('version')}"
             keys.add(k)
             body = ((done.get("news") or [["", ""]])[0][1] or "")[:110]

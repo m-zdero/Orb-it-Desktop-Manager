@@ -852,7 +852,7 @@ def update_cmd(yes=False, quiet=False):
             print("Not updated.")
             return 0
     try:
-        done = U.apply()
+        done = U.apply(by="auto" if quiet else "you")     # (--quiet: the inbox updating by itself)
     except (RuntimeError, OSError) as e:
         print(BAD("Not updated: ") + str(e))
         U._update_state(failed={"at": time.time(), "error": str(e), "version": r.get("version", "")})

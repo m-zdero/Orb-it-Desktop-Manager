@@ -323,7 +323,7 @@ def _orbs(*args, timeout=300):
         return False, str(e)
 
 
-def apply(restart=True):
+def apply(restart=True, by="you"):
     """Install the newest version. Returns {"version", "written", "kept", "removed", "left", "todo", "restarted"}
     or raises RuntimeError with why not. One at a time (a lock in ~/.cache/orbit-update)."""
     if is_source():
@@ -335,10 +335,10 @@ def apply(restart=True):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             raise RuntimeError("another update is running")
-        return _apply(restart)
+        return _apply(restart, by)
 
 
-def _apply(restart):
+def _apply(restart, by="you"):
     st = state()
     repo = st.get("repo") or DEFAULT_REPO
     sha = remote_head(repo)
@@ -441,7 +441,7 @@ def _apply(restart):
                 restarted.append("Mission Control")
     if os.path.isdir(os.path.join(C, ".git")):
         _orbs("save", f"Orb-it update {version}")
-    done = {"version": version, "at": time.time(), "news": news(text, st.get("version", "")),
+    done = {"version": version, "at": time.time(), "news": news(text, st.get("version", "")), "by": by,
             "written": write, "kept": keep, "removed": remove, "left": left, "outside": outside, "todo": todo,
             "restarted": restarted,
             "aside": aside if remove else ""}
