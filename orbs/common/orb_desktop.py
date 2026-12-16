@@ -161,6 +161,34 @@ class Hypr:
     def monitors(self):
         return [m for m in (self.json("monitors") or []) if isinstance(m, dict)]
 
+    def reload(self):
+        """Hyprland reads its config again (Orb-it's file changed), and every screen keeps the resolution,
+        place and scale it had: one set by hand, or by a display app, isn't in the config, and a reload would
+        otherwise put the screen back to its default (a VM's small one, say)."""
+        import time
+        before = {m.get("name"): m for m in self.monitors() if m.get("name")}
+        out = self.ask("reload")
+        time.sleep(0.4)
+        after = {m.get("name"): m for m in self.monitors() if m.get("name")}
+        for name, b in before.items():
+            a = after.get(name)
+            if a is None:
+                continue
+            same = all(a.get(k) == b.get(k) for k in ("width", "height", "x", "y", "scale")) and \
+                abs((a.get("refreshRate") or 0) - (b.get("refreshRate") or 0)) < 0.5
+            if same:
+                continue
+            mode = f"{b.get('width')}x{b.get('height')}@{(b.get('refreshRate') or 60):.2f}"
+            pos = f"{b.get('x', 0)}x{b.get('y', 0)}"
+            sc = b.get("scale") or 1
+            lua = (f'hl.monitor({{ output = "{name}", mode = "{mode}", position = "{pos}", scale = {sc:g} }})')
+            old = f"monitor {name},{mode},{pos},{sc:g}"
+            for cmd in ("eval " + lua, "keyword " + old):
+                r = self.ask(cmd)
+                if r is not None and r.strip().lower().startswith("ok"):
+                    break
+        return out
+
     def active_workspace(self):
         return self.json("activeworkspace") or {}
 

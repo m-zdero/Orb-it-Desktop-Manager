@@ -237,7 +237,7 @@ def write(reload=True):
     if reload and included():
         h = DT.hypr()
         if h is not None:
-            h.ask("reload")
+            h.reload()
     return True
 
 
@@ -286,7 +286,7 @@ def remove():
         os.replace(p, p + ".off-" + time.strftime("%Y%m%d-%H%M%S"))
     h = DT.hypr()
     if h is not None:
-        h.ask("reload")
+        h.reload()
 
 
 def status():

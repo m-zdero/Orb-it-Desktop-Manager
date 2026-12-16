@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-15 22:02
+fixed resolution issues.
+
 ## 2026-12-15 21:59
 fixed launch on boot.
 

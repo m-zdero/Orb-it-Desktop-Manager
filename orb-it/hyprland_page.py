@@ -90,7 +90,7 @@ def hyprland_card(win):
         HS.include()
         h = DT.hypr()
         if h is not None:
-            h.ask("reload")
+            h.reload()
         return "Added: Hyprland re-read its config"
 
     def act(fn):
