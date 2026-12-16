@@ -1,5 +1,8 @@
 # What's new in Orb-it
 
+## 2026-12-15 22:20
+fixed inbox notifications to clear update notices if update was performed.
+
 ## 2026-12-15 20:53
 hides system buttons when functionality is not available (ie. bluetooth).
 
