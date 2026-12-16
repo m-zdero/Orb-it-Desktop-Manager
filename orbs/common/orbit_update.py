@@ -43,8 +43,6 @@ ORB_DIRS = {"inbox-orb": "inbox", "system-orb": "system", "workspace-orb": "work
             "focus-orb": "focus"}
 PART_NOTES = {                  # parts whose new files take effect only after their own step
     "lines-icons": "Lines icons changed: bash /customizations/lines-icons/install.sh --no-apply applies them",
-    "hyprland": "the dock or Hyprland setup changed: orbs restart and python3 /customizations/hyprland/dock.py "
-                "restart apply it",
 }
 GIT_ENV = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never", GIT_ASKPASS="true", LC_ALL="C")
 
@@ -404,6 +402,20 @@ def _apply(restart):
             if names:
                 _orbs("restart", *names)
                 restarted = names
+        if "hyprland" in tops:                          # the dock, and Orb-it's file in your Hyprland config
+            try:
+                import hypr_setup as _HS
+                if _HS.included():
+                    _HS.write()
+            except Exception:
+                pass
+            dock = os.path.join(C, "hyprland", "dock.py")
+            up = subprocess.run(["pgrep", "-u", str(os.getuid()), "-f", "split_dock.py|nwg-dock-hyprland"],
+                                capture_output=True).returncode == 0
+            if os.path.exists(dock) and up:                 # (only a dock that's running: one you turned off stays off)
+                r = subprocess.run([sys.executable, dock, "restart"], capture_output=True, timeout=30)
+                if r.returncode == 0:
+                    restarted.append("the dock")
         if "mission-control" in tops and shutil.which("pkill"):
             subprocess.run(["pkill", "-u", str(os.getuid()), "-f", r"ulauncher\.main"], capture_output=True)
             clean = os.path.join(HOME, ".local", "bin", "ulauncher-clean")

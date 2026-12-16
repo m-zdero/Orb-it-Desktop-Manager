@@ -20,3 +20,4 @@ Mission Control on Hyprland: the bar no longer closes by itself as it opens, and
 Mission Control's shortcut opens or closes it once per press: it no longer flickers open and shut. The Doctor no longer counts a bar you turned off as a problem.
 Mission Control: no text cursor in the empty bar until you start typing; a new install gives the bar the orbs' style, dark or light as they are.
 Launchpad's dock takes clicks: its apps and the app grid button open again, and they light up under the pointer.
+Updates restart the dock when its files change (before, the dock kept running the old version until the next login).
