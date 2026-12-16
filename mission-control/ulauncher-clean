@@ -736,10 +736,16 @@ def patch_window():
         P.open_at(go)
 
     def placed_toggle_window(self, key=None):
-        if self.is_visible() and not PLACE["collapsed"]:
-            self.hide()
-        else:
-            self.show_window()
+        try:
+            if self.is_visible() and not PLACE["collapsed"]:
+                _bar_log("toggle", "close")
+                self.hide()
+            else:
+                _bar_log("toggle", "open")
+                self.show_window()
+        except Exception as e:                                 # (answered all the same: the shortcut never asks twice)
+            tb = traceback.extract_tb(e.__traceback__)[-1]
+            _bar_log("toggle failed", type(e).__name__, "line", tb.lineno, tb.name)
 
     def animated_hide(self):
         cfg = settings()

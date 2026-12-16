@@ -179,12 +179,19 @@ def check_bars_hyprland(rep):
     try:
         st = HS.settings()
         found = HS.other_bars()
+        hidden = set(HS.hidden_bars())
+        kinds = {k: how for k, _l, _p, how, _s in HS.OTHER_BARS}
     except Exception as e:
         rep.add(None, W + "check", f"couldn't ask Hyprland ({e})")
         return
     if not found:
         rep.add(True, W + "other bars", "none on screen: the orbs take the place of a bar")
     for b in found:
+        if b["key"] in hidden and kinds.get(b["key"]) != "stop":
+            # (a shell like Noctalia hides its bar's contents but keeps the empty surface: still listed, not seen)
+            rep.add(True, W + b["label"], "off: Orb-it hides it at each login (its empty space stays listed)",
+                    fix=None)
+            continue
         if st.get("orbs_below_bar"):
             rep.add(True, W + b["label"], "kept, with the orbs below it")
         elif b["can_hide"]:

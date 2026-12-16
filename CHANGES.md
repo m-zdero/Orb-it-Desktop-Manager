@@ -17,3 +17,4 @@ The dock that hides until the pointer reaches it no longer slips away under the 
 The Doctor page fits smaller screens: each orb's checks wrap onto a second line instead of running off the side.
 Orb-it fits a smaller or tiled window: cards stay in one column until two really fit, page buttons go under the title, drop-down lists shorten, and anything still too wide scrolls sideways instead of being cut off.
 Mission Control on Hyprland: the bar no longer closes by itself as it opens, and its log says why it opened or closed each time.
+Mission Control's shortcut opens or closes it once per press: it no longer flickers open and shut. The Doctor no longer counts a bar you turned off as a problem.
