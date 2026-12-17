@@ -75,15 +75,34 @@ def _tail_lines(path, max_bytes=400_000):
         return []
 
 
+_CODEX_ALL = {}                       # sessions folder → (when listed, every session file in it)
+CODEX_RELIST_S = 600
+
+
+def _codex_files(sessions, now):
+    """Codex's session files, the most recently written first. A session is filed under the day it STARTED
+    (YYYY/MM/DD), and one resumed days later keeps writing to that old file, so they are all looked at (the
+    full list made every 10 minutes; today's and yesterday's folders every time, for a session just begun)."""
+    at, every = _CODEX_ALL.get(sessions, (0.0, []))
+    if now - at > CODEX_RELIST_S or now < at:
+        every = glob.glob(os.path.join(sessions, "**", "rollout-*.jsonl*"), recursive=True)
+        _CODEX_ALL[sessions] = (now, every)
+    files = set(every)
+    for back in range(2):
+        d = datetime.date.fromtimestamp(now) - datetime.timedelta(days=back)
+        files.update(glob.glob(os.path.join(sessions, f"{d:%Y}", f"{d:%m}", f"{d:%d}", "rollout-*.jsonl*")))
+
+    def written(p):
+        try:
+            return os.path.getmtime(p)
+        except OSError:
+            return 0.0
+    return sorted(files, key=written, reverse=True)
+
+
 def codex(now=None, sessions=CODEX_SESSIONS, name="Codex"):
     now = time.time() if now is None else now
-    files = []
-    for back in range(8):                         # the last week's day folders (YYYY/MM/DD)
-        d = datetime.date.fromtimestamp(now) - datetime.timedelta(days=back)
-        files += glob.glob(os.path.join(sessions, f"{d:%Y}", f"{d:%m}", f"{d:%d}", "rollout-*.jsonl*"))
-    if not files:
-        files = glob.glob(os.path.join(sessions, "rollout-*.jsonl*"))
-    files.sort(key=lambda p: os.path.getmtime(p) if os.path.exists(p) else 0, reverse=True)
+    files = _codex_files(sessions, now)
     for path in files[:5]:
         for line in reversed(_tail_lines(path)):
             if '"rate_limits"' not in line:

@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-17 12:34
+fixed codex usage display
+
 ## 2026-12-15 22:38
 fixed issue with incorrect command promts for system showing.
 
