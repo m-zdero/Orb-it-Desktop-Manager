@@ -103,6 +103,15 @@ FT_FOUND="$PLASMOID_DIR"
 for d in "$SYSTEM_DIR" "/customizations/fancytasksng.orig.bak"; do
     if [ -f "$d/metadata.json" ]; then FT_FOUND="$d"; fi
 done
+# the shared check (orbs/common/check_deps.sh) installs with pacman and the AUR as well as dnf: it takes over
+# from the one above when it's there
+for _shared in "$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")/orbs/common/check_deps.sh" \
+               "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/orbs/common/check_deps.sh" \
+               "${CUSTOMIZATIONS:-/customizations}/orbs/common/check_deps.sh"; do
+    # shellcheck source=/dev/null
+    if [ -f "$_shared" ]; then . "$_shared"; break; fi
+done
+
 check_deps \
     'required|cmd:python3|python3|Python 3 (reads the plugin version)' \
     'required|cmd:base64|coreutils|base64 (unpacks the dock files)' \

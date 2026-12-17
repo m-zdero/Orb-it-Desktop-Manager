@@ -946,8 +946,10 @@ def github_setup(name, combine_first=False):
         print(f"Already set up: {url}")
         return push()
     if not shutil.which("gh"):
+        sys.path.insert(0, os.path.join(C, "orbs", "common"))
+        import pkg_hint
         sys.exit("This uses GitHub's own command, gh. Install it, then run orbs github again:\n"
-                 "   sudo dnf install gh")
+                 "   " + pkg_hint.install_cmd("gh"))
     if subprocess.run(["gh", "auth", "status"], capture_output=True).returncode != 0:
         print("First, sign in to GitHub (pick GitHub.com, HTTPS, and log in with a web browser):\n")
         if subprocess.call(["gh", "auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web"]) != 0:

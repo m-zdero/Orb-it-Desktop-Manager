@@ -21,8 +21,14 @@ echo "Added the orbs command (~/.local/bin/orbs)."
 if [ -d "$C/.git" ]; then
     echo "History is already set up."
 elif ! command -v git >/dev/null 2>&1; then
-    if ask "Keeping a history needs git, which isn't installed. Install it now (sudo dnf install git)?"; then
-        sudo dnf install -y git
+    if command -v pacman >/dev/null 2>&1 && ! command -v dnf >/dev/null 2>&1; then
+        ask "Keeping a history needs git, which isn't installed. Install it now (sudo pacman -S git)?" \
+            && sudo pacman -S --needed --noconfirm git
+    elif command -v dnf >/dev/null 2>&1; then
+        ask "Keeping a history needs git, which isn't installed. Install it now (sudo dnf install git)?" \
+            && sudo dnf install -y git
+    else
+        echo "Keeping a history needs git: install it with your package manager, then run this again."
     fi
 fi
 if [ ! -d "$C/.git" ] && command -v git >/dev/null 2>&1 \

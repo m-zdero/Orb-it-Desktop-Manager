@@ -20,6 +20,7 @@ for _p in (HERE, os.path.join(C, "orbs", "common")):
         sys.path.append(_p)
 
 import placement as PL                                 # noqa: E402
+import pkg_hint as PH                                  # noqa: E402  (install commands for this computer)
 
 try:
     import launchpad_core as LC
@@ -257,8 +258,8 @@ def check_mission(rep):
         return
     uv = _ulauncher_version()
     if uv is None:
-        rep.add(False, W + "Ulauncher", "isn't installed: the launcher window comes from it (sudo dnf install "
-                "ulauncher)")
+        rep.add(False, W + "Ulauncher", "isn't installed: the launcher window comes from it ("
+                + PH.install_cmd("ulauncher") + ")")
     elif uv and not uv.startswith("5."):
         rep.add(None, W + "Ulauncher", f"{uv}: the launcher's changes were made for Ulauncher 5, so some may not "
                 "take")
@@ -346,7 +347,7 @@ def check_mission(rep):
     ls = _layer_shell_ok()
     if ls is False:
         rep.add(None, W + "where it opens", f"{where} is ignored: gtk-layer-shell's Python part isn't there, so it "
-                "opens as an ordinary window (sudo dnf install gtk-layer-shell)")
+                "opens as an ordinary window (" + PH.install_cmd("gtk-layer-shell") + ")")
     else:
         last = _last_line(os.path.join(STATE, "mission-control", "place.log"))
         if "failed" in last:

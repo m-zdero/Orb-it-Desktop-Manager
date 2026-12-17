@@ -1,5 +1,8 @@
 # What's new in Orb-it
 
+## 2026-12-17 12:35
+fixed codex usage display.
+
 ## 2026-12-15 22:20
 fixed inbox notifications to clear update notices if update was performed.
 

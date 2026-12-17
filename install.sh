@@ -51,7 +51,8 @@ if command -v plasmashell >/dev/null 2>&1; then
     v="$(plasmashell --version 2>/dev/null | grep -oE '[0-9]+' | head -1 || true)"
     if [ -n "$v" ] && [ "$v" -lt 6 ]; then echo "Orb-it needs Plasma 6 (this is Plasma $v)."; exit 1; fi
 fi
-command -v dnf >/dev/null 2>&1 || echo "No dnf here: each part lists the packages it needs, for you to install by hand."
+command -v pacman >/dev/null 2>&1 || command -v dnf >/dev/null 2>&1 || \
+    echo "No pacman or dnf here: each part lists the packages it needs, for you to install by hand."
 
 # ---- the files, into /customizations ----------------------------------------------------------
 step "Files"
