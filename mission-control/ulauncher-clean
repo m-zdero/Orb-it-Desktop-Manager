@@ -43,6 +43,10 @@ fi
 
 exec /usr/bin/python3 -c '
 import os, shutil, subprocess, sys, traceback
+# the one-time start tokens this was launched with: not passed on to the apps opened from here (KDE would
+# put every one of them on the desktop this was started on)
+for _token in ("DESKTOP_STARTUP_ID", "XDG_ACTIVATION_TOKEN"):
+    os.environ.pop(_token, None)
 sys.argv[0] = "ulauncher"
 import gi
 gi.require_version("GLib", "2.0")

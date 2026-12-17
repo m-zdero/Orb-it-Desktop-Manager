@@ -279,6 +279,11 @@ def notify(title, body=""):
         launch_detached(["notify-send", "-a", "Mission Control", "-i", "dialog-information", title, body])
 
 
+# One-time "start here" tokens handed to Mission Control when IT was started: passed on, every app opened
+# from here would be put on the desktop Mission Control was started on (Zen always opening on desktop 2)
+ONE_TIME_TOKENS = ("DESKTOP_STARTUP_ID", "XDG_ACTIVATION_TOKEN")
+
+
 def launch_detached(cmd_list):
     """Start a program without waiting. Returns False if it couldn't start."""
     try:
@@ -288,6 +293,7 @@ def launch_detached(cmd_list):
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
+            env={k: v for k, v in os.environ.items() if k not in ONE_TIME_TOKENS},
         )
         return True
     except (OSError, ValueError):

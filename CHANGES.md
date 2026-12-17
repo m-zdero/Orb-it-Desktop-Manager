@@ -1,5 +1,8 @@
 # What's new in Orb-it
 
+## 2026-12-17 13:15
+fixed issue with apps opening on the wrong workspace.
+
 ## 2026-12-17 12:35
 fixed codex usage display.
 
