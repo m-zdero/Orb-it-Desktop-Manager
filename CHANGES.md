@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-17 12:59
+fixed apps opening in the wrong workspace
+
 ## 2026-12-17 12:34
 fixed codex usage display
 
