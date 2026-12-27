@@ -61,6 +61,11 @@ ok = HS.include()
 st = HS.status()
 print(("Added to " + st["config"] + ": it loads " + st["file"]) if ok else
       "No Hyprland config yet: start Hyprland once, then run this again.")
+for name, label, _s, _d in HS.BINDS:                 # a key of Orb-it's that something of yours uses too
+    keys = HS.keys_for(name)
+    clash = HS.conflicts(keys) if keys else []
+    if clash:
+        print(f"  {keys} ({label}) is also bound in your config: {', '.join(clash)}. Both run: take yours out to keep Orb-it's.")
 h = __import__("orb_desktop").hypr()
 if ok and h is not None:
     h.ask("reload")

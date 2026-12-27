@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-27 18:43
+added 'Super+Space' shortcut to focus on the dock.
+
 ## 2026-12-27 18:34
 fixed size fluctiautions in system orb
 

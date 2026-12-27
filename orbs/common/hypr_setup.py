@@ -40,6 +40,7 @@ BINDS = [
     ("focus", "Focus orb", "focus-orb/toggle-focus-orb.sh", "Meta+F12"),
     ("close", "Close all orbs", "inbox-orb/close-all-orbs.sh", "Meta+Del"),
     ("mission", "Mission Control", "hyprland/toggle-mission-control.sh", "Meta"),
+    ("dock", "Focus the dock", "hyprland/focus-dock.sh", "Meta+Space"),
 ]
 DEFAULT_SETTINGS = {"dock": True, "titlebars": False, "hide_bars": [], "orbs_below_bar": False}
 # bar: Orb-it's own Waybar pills (off: the orbs take the place of a bar). hide_bars: other bars Orb-it hides at each

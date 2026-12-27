@@ -247,6 +247,7 @@ class Item(Gtk.EventBox):
     def key_pressed(self, w, ev):
         k = ev.keyval
         if k in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_space):
+            self.dock.give_keys()                               # (the app you opened gets the keyboard)
             self.activate()
             return True
         if k == Gdk.KEY_Menu or (k == Gdk.KEY_F10 and ev.state & Gdk.ModifierType.SHIFT_MASK):
@@ -315,6 +316,8 @@ class Dock(Gtk.Window):
         self.shown = True
         self.hide_id = 0
         self.refresh_id = 0
+        self.keys_on = False            # the dock has the keyboard (Meta+Space)
+        self.keys_idle = 0
 
         GtkLayerShell.init_for_window(self)
         GtkLayerShell.set_namespace(self, "orbit-dock")
@@ -375,7 +378,7 @@ class Dock(Gtk.Window):
         self.grid.connect("enter-notify-event", lambda *a: self._grid_hover(True))
         self.grid.connect("leave-notify-event", lambda *a: self._grid_hover(False))
         self.grid.connect("button-press-event", lambda w, e: (self.open_grid(), True)[1] if e.button == 1 else False)
-        self.grid.connect("key-press-event", lambda w, e: (self.open_grid(), True)[1]
+        self.grid.connect("key-press-event", lambda w, e: (self.give_keys(), self.open_grid(), True)[2]
                           if e.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_space) else False)
         self.grid.connect("focus-in-event", lambda *a: gd.queue_draw())
         self.grid.connect("focus-out-event", lambda *a: gd.queue_draw())
@@ -616,11 +619,57 @@ class Dock(Gtk.Window):
             subprocess.Popen([os.path.join(C, "hyprland", "toggle-mission-control.sh")], start_new_session=True,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
+    # ---------------- the keyboard: Meta+Space (hyprland/focus-dock.sh sends SIGUSR1)
+    KEYS_IDLE_MS = 10000
+
+    def take_keys(self):
+        """The dock takes the keyboard: shown (even when it hides), the app you're in ready, arrows to move,
+        Enter to open, Esc to leave. Meta+Space again, opening an app, or 10 s without a key gives it back."""
+        if self.keys_on:
+            self.give_keys()
+            return
+        if not self.shown:
+            self.shown = True
+            self.outer.get_child().show()
+            self.resize(1, 1)
+            self.queue_draw()
+        self.keys_on = True
+        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)
+        self.present()
+        order = self.left.get_children() + [self.grid] + self.right.get_children()
+        target = next((x for x in order if getattr(x, "active", False)), order[0] if order else None)
+        if target is not None:
+            target.grab_focus()
+        self._keys_later()
+
+    def give_keys(self):
+        if not self.keys_on:
+            return
+        self.keys_on = False
+        if self.keys_idle:
+            GLib.source_remove(self.keys_idle)
+            self.keys_idle = 0
+        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.NONE)
+        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.ON_DEMAND)
+        if self.autohide:
+            self._watch()                                   # (it hides again once the pointer's away)
+
+    def _keys_later(self):
+        if self.keys_idle:
+            GLib.source_remove(self.keys_idle)
+        self.keys_idle = GLib.timeout_add(self.KEYS_IDLE_MS, lambda: (setattr(self, "keys_idle", 0),
+                                                                      self.give_keys(), False)[2])
+
     def keys(self, w, ev):
         """Arrows move along the dock (Tab too); Esc gives the keyboard back."""
+        if self.keys_on:
+            self._keys_later()
         if ev.keyval == Gdk.KEY_Escape:
-            GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.NONE)
-            GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.ON_DEMAND)
+            if self.keys_on:
+                self.give_keys()
+            else:
+                GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.NONE)
+                GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.ON_DEMAND)
             return True
         order = self.left.get_children() + [self.grid] + self.right.get_children()
         nxt = {Gdk.KEY_Right: 1, Gdk.KEY_Down: 1, Gdk.KEY_Left: -1, Gdk.KEY_Up: -1}.get(ev.keyval)
@@ -684,6 +733,9 @@ class Dock(Gtk.Window):
         if self.menu_open or not self.shown:
             self.hide_id = 0
             return False
+        if self.keys_on:                                    # (it has the keyboard: it stays)
+            self.away = 0
+            return True
         here = self._here()
         if here is None:
             here = bool(getattr(self, "hovering", False))   # (no word from Hyprland: GTK's own idea)
@@ -728,7 +780,8 @@ def main(argv):
             autohide = next(it, "0") == "1"
     for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, s, lambda: (Gtk.main_quit(), False)[1])
-    Dock(spot, max(24, min(96, size)), autohide)
+    dock = Dock(spot, max(24, min(96, size)), autohide)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda: (dock.take_keys(), True)[1])   # Meta+Space
     Gtk.main()
     return 0
 
