@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-28 08:37
+added ability to minimize windows
+
 ## 2026-12-28 08:30
 added more shortcut options
 

@@ -143,6 +143,7 @@ What you change here is written into your Hyprland config, on the shortcut's own
 - **Remove one** with its ×: its line is taken out of your config. Until you close Orb-it, it waits under Removed, where Restore puts it back.
 - **Add shortcut:** open an app, run a command, or do something with windows or workspaces, such as moving a window through the tiles or swapping it with its neighbour. It's a new line at the end of `hyprland.lua`. Actions and apps that already have a shortcut aren't offered: change theirs on the page. (Ones that use the mouse are, so you can add keys too.)
 - Shortcuts that share keys are marked, since both run. Ones that use the mouse can be switched off here, but their buttons are changed in your config.
+- **Minimize:** Super+N puts the window in use out of the way, and Super+Shift+N brings all of them back to the workspaces they were on. Clicking an app in the dock brings back just that window, and the Workspace orb shows minimized ones along the bottom of each preview. (If your config used those keys before, these start switched off.)
 - If Hyprland doesn't accept a change, it's undone at once and the page says why.
 
 ## Lines icons

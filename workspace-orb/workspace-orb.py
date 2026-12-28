@@ -409,7 +409,8 @@ class WorkspaceOrb(Gtk.Window):
         if not spaces and cur is None:
             return                                # Hyprland didn't answer: keep what we have
         names = {w["id"]: w.get("name") or "" for w in spaces}
-        used = {w["id"] for w in spaces if w.get("windows")}
+        mins = {c["address"]: int(c["was"]) for c in hy.minimized() if c["was"].isdigit()}     # shown where they were
+        used = {w["id"] for w in spaces if w.get("windows")} | set(mins.values())
         top = max([1] + list(used) + ([cur] if cur else []))
         top = min(top + 1, len(DOTS))             # one empty one after the last in use, for something new
         desks = []
@@ -419,14 +420,14 @@ class WorkspaceOrb(Gtk.Window):
         aw = hy.active_window().get("address")
         wins = []
         for c in hy.clients():
-            ws = (c.get("workspace") or {}).get("id")
+            ws = mins.get(c.get("address")) or (c.get("workspace") or {}).get("id")
             if not c.get("mapped", True) or not isinstance(ws, int) or ws <= 0:
                 continue
             at, size = c.get("at") or [0, 0], c.get("size") or [0, 0]
             wins.append({"cap": c.get("title") or "", "cls": c.get("class") or "",
                          "app": c.get("initialClass") or c.get("class") or "", "all": bool(c.get("pinned")),
                          "desks": [str(ws)], "x": at[0], "y": at[1], "w": size[0], "h": size[1],
-                         "min": bool(c.get("hidden")), "act": c.get("address") == aw,
+                         "min": bool(c.get("hidden")) or c.get("address") in mins, "act": c.get("address") == aw,
                          "_order": (bool(c.get("floating")), -(c.get("focusHistoryID") or 0))})
         wins.sort(key=lambda w: w.pop("_order"))  # bottom to top: tiled under floating, last used on top
         screen = None

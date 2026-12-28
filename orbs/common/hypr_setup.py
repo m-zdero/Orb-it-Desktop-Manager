@@ -42,7 +42,10 @@ BINDS = [
     ("close", "Close all orbs", "inbox-orb/close-all-orbs.sh", "Super+Del"),
     ("mission", "Mission Control", "hyprland/toggle-mission-control.sh", "Super"),
     ("dock", "Focus the dock", "hyprland/focus-dock.sh", "Super+Space"),
+    ("minimize", "Minimize the window", "hyprland/minimize.py", "Super+N"),
+    ("restore", "Open all minimized windows", "hyprland/restore-windows.sh", "Super+Shift+N"),
 ]
+NEWER = ("minimize", "restore")             # came after Orb-it was first installed: off if you use their keys already
 MISSION_EVENT = "orbit-mission-control"     # what Hyprland sends when Mission Control's shortcut is pressed
 DEFAULT_SETTINGS = {"dock": True, "titlebars": False, "hide_bars": [], "orbs_below_bar": False}
 # bar: Orb-it's own Waybar pills (off: the orbs take the place of a bar). hide_bars: other bars Orb-it hides at each
@@ -233,8 +236,28 @@ def render(k=None):
     return "\n".join(out)
 
 
+def _settle_newer():
+    """The keys of what came later, decided once: its own, or none if something of yours has them."""
+    try:
+        with open(SHORTCUTS) as f:
+            d = json.load(f)
+        d = d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        d = {}
+    new = [n for n in NEWER if n not in d]
+    if not new or DT.hypr() is None:
+        return
+    for n in new:
+        d[n] = "" if conflicts(keys_for(n)) else keys_for(n)
+    os.makedirs(os.path.dirname(SHORTCUTS), exist_ok=True)
+    with open(SHORTCUTS + ".tmp", "w") as f:
+        json.dump(d, f, indent=1)
+    os.replace(SHORTCUTS + ".tmp", SHORTCUTS)
+
+
 def write(reload=True):
     """Write Orb-it's file from the settings. Returns True if it changed."""
+    _settle_newer()
     k = kind()
     p = file_path(k)
     text = render(k)

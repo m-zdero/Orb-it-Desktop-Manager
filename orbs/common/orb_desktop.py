@@ -54,6 +54,10 @@ def _version_tuple():
         return None
 
 
+MINIMIZED = "special:minimized"
+MIN_TAG = "orbit-min-"
+
+
 class Hypr:
     def __init__(self, sig):
         rt = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
@@ -116,6 +120,58 @@ class Hypr:
 
     def focus_window(self, address):
         a = str(address)
+        c = next((c for c in self.minimized() if c.get("address") == a), None)
+        if c is not None:                                              # (it comes back where it was)
+            return self.restore([c])
+        return self.dispatch(f'hl.dsp.focus({{ window = "address:{a}" }})', f"focuswindow address:{a}")
+
+    # Hyprland has no minimizing: a minimized window waits on a hidden workspace, with a tag saying where it was
+    def _to_workspace(self, address, ws):
+        return self.dispatch(f'hl.dsp.window.move({{ workspace = {json.dumps(ws)}, follow = false, window = "address:{address}" }})',
+                             f"movetoworkspacesilent {ws},address:{address}")
+
+    def _tag(self, address, tag):
+        return self.dispatch(f'hl.dsp.window.tag({{ tag = {json.dumps(tag)}, window = "address:{address}" }})',
+                             f"tagwindow {tag} address:{address}")
+
+    def minimized(self):
+        """The minimized windows, last one first; each with "was" (its workspace: "3", "name:mail")."""
+        out = []
+        for c in self.clients():
+            if (c.get("workspace") or {}).get("name") == MINIMIZED:
+                t = next((t for t in c.get("tags") or [] if str(t).startswith(MIN_TAG)), "")
+                when, _, was = str(t)[len(MIN_TAG):].partition(":")
+                out.append((int(when) if when.isdigit() else 0, {**c, "was": was}))
+        return [c for _t, c in sorted(out, key=lambda x: -x[0])]
+
+    def minimize(self):
+        """The window in use, out of the way. True if there was one."""
+        import time
+        c = self.active_window()
+        ws = c.get("workspace") or {}
+        if not c.get("address") or ws.get("name") == MINIMIZED:
+            return False
+        for t in c.get("tags") or []:
+            if str(t).startswith(MIN_TAG):
+                self._tag(c["address"], "-" + str(t))
+        n, name = ws.get("id"), str(ws.get("name") or "")
+        was = str(n) if isinstance(n, int) and n > 0 else name if name.startswith("special") else f"name:{name}"
+        self._tag(c["address"], f"+{MIN_TAG}{int(time.time() * 1000)}:{was}")
+        return self._to_workspace(c["address"], MINIMIZED)
+
+    def restore(self, windows=None):
+        """Minimized windows (all of them, or these) back on the workspaces they were on, and the keyboard to the last
+        one minimized here, else the last one anywhere. True if there were any."""
+        cs = self.minimized() if windows is None else list(windows)
+        here = str(self.active_workspace().get("id") or "")
+        for c in reversed(cs):
+            self._to_workspace(c["address"], c["was"] or here or "1")
+            for t in c.get("tags") or []:
+                if str(t).startswith(MIN_TAG):
+                    self._tag(c["address"], "-" + str(t))
+        if not cs:
+            return False
+        a = next((c for c in cs if c["was"] in (here, "")), cs[0])["address"]
         return self.dispatch(f'hl.dsp.focus({{ window = "address:{a}" }})', f"focuswindow address:{a}")
 
     def raise_window(self, pids=(), mark=None):
@@ -129,6 +185,8 @@ class Hypr:
             return False
         if (hit.get("workspace") or {}).get("id", 1) < 0:              # on a special (scratchpad) workspace
             name = (hit["workspace"].get("name") or "").replace("special:", "")
+            if hit["workspace"].get("name") == MINIMIZED:
+                return self.focus_window(hit["address"])
             self.dispatch(f'hl.dsp.workspace.toggle_special("{name}")', f"togglespecialworkspace {name}")
         return self.focus_window(hit["address"])
 

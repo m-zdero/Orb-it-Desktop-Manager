@@ -605,9 +605,10 @@ class Dock(Gtk.Window):
         h = DT.hypr()
         clients = h.clients() if h is not None else []
         self.windows = {}
-        for c in sorted(clients, key=lambda c: c.get("focusHistoryID", 99)):
+        away = lambda c: (c.get("workspace") or {}).get("name") == DT.MINIMIZED      # (a click brings it back)
+        for c in sorted(clients, key=lambda c: (away(c), c.get("focusHistoryID", 99))):
             ws = (c.get("workspace") or {}).get("id")
-            if not c.get("mapped", True) or (isinstance(ws, int) and ws < 0):
+            if not c.get("mapped", True) or (isinstance(ws, int) and ws < 0 and not away(c)):
                 continue                                    # (hidden on a special workspace: not in the dock)
             app = self.apps.for_window(c.get("class") or c.get("initialClass"))
             k = app["key"] if app else (c.get("class") or "").lower()
