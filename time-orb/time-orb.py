@@ -692,6 +692,7 @@ class CornerPill(Gtk.Window):
         if SET["orb_shows"] == "alternating":
             GLib.timeout_add_seconds(max(5, int(SET.get("orb_switch_s") or 60)), self._next_turn)
         GLib.timeout_add_seconds(3, self._ask_engine)
+        winengine_menu.watch()                       # (FlowOS's launcher for it, which only works on its own desktop)
         # media updates itself from D-Bus signals; controls poll (async) only while the tray is open
         GLib.timeout_add(1500, lambda: (self.refresh_controls() if self.tray_open else None, True)[1])
         GLib.timeout_add_seconds(5, self.update_battery)
@@ -974,6 +975,8 @@ class CornerPill(Gtk.Window):
     def _on_pinned_click(self, w, ev, app):
         """Click: the app's window if it's open, else the app. Middle-click: the app again (a new window).
         Right-click: its menu."""
+        if winengine_menu.is_engine(app):
+            winengine_menu.repair()
         try:
             app = Gio.DesktopAppInfo.new(app.get_id()) or app     # (its launcher as it is now: it may have changed)
         except TypeError:

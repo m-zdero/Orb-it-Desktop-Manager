@@ -29,6 +29,66 @@ def is_engine(app):
     return app.get_id() == LAUNCHER and tool() is not None
 
 
+# FlowOS's launcher asks its own desktop shell to open the page, which isn't there in Hyprland: nothing opens. The
+# same page opens straight from FlowOS Settings. FlowOS writes the launcher again now and then (when it looks for new
+# Windows apps), so it's watched, and put right each time.
+OLD_EXEC = re.compile(r"(?m)^Exec=(?:/usr/local/bin/)?flow-winengine home\b.*$")
+SETTINGS = "/usr/local/bin/flow-settings"
+WATCH = {"mon": None, "id": 0, "times": []}
+
+
+def launcher_path():
+    data = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    return os.path.join(data, "applications", LAUNCHER)
+
+
+def repair():
+    """The launcher opens the page itself. True if it had to be put right."""
+    path = launcher_path()
+    try:
+        if not os.access(SETTINGS, os.X_OK):
+            return False
+        with open(path) as f:
+            text = f.read()
+        fixed = OLD_EXEC.sub(f"Exec={SETTINGS} windows", text)
+        if fixed == text:
+            return False
+        tmp = f"{path}.orbit-{os.getpid()}"
+        with open(tmp, "w") as f:
+            f.write(fixed)
+        shutil.copymode(path, tmp)
+        os.replace(tmp, path)
+        return True
+    except OSError:
+        return False
+
+
+def watch():
+    """Puts the launcher right now, and again whenever FlowOS writes it (it stops if the two would only go back and
+    forth: more than 10 times in a minute)."""
+    if WATCH["mon"] is not None or tool() is None:
+        return
+
+    def fix():
+        WATCH["id"] = 0
+        now = time.monotonic()
+        WATCH["times"] = [t for t in WATCH["times"] if now - t < 60]
+        if len(WATCH["times"]) < 10 and repair():
+            WATCH["times"].append(now)
+        return False
+
+    def changed(_m, f, other, _ev):
+        if LAUNCHER in {x.get_basename() for x in (f, other) if x} and not WATCH["id"]:
+            WATCH["id"] = GLib.timeout_add(300, fix)
+    repair()
+    try:
+        WATCH["mon"] = Gio.File.new_for_path(os.path.dirname(launcher_path())).monitor_directory(
+            Gio.FileMonitorFlags.WATCH_MOVES, None)
+        WATCH["mon"].connect("changed", changed)
+    except GLib.Error:
+        pass
+
+
 def _json(*args, timeout=10):
     try:
         r = subprocess.run([tool(), *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
