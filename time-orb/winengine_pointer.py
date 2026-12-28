@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""Windows apps in FlowOS's Windows Engine: the pointer put right when it's stuck as resize arrows.
+"""Windows apps in FlowOS's Windows Engine: the pointer put right when it shows the wrong picture.
 
-Moving into a Windows app, the pointer crosses the edge of its window, where Windows shows resize arrows. FlowOS's
-viewer (an X11 program) doesn't always pass on that Windows went back to the plain arrow, so the picture stays until
-something in Windows changes it (a text box, a link). Only the picture is wrong: the mouse itself is fine.
+A pointer is a picture and a hotspot (the pixel that clicks). When Windows changes its pointer, FlowOS's viewer (an X11
+program) often sends the new hotspot with the picture from before: resize arrows with the plain arrow's hotspot, say, and
+they stay until Windows changes the pointer again. The mouse itself is fine.
 
-This watches the pointer as it comes in over an edge. If it's still resize arrows once it's well inside and has stayed
-the same for a moment, the window gets the plain arrow back; the next picture Windows sends replaces it as usual. Resize
-arrows that start inside the window (between two panes) are left alone. winengine_menu starts it when a Windows app
-opens, and it ends by itself a little after the last one closes. It reads the pointer's picture and place, nothing
-else."""
+So the hotspot tells which picture belongs there. Each time the pointer changes over a Windows app, this checks that the
+two go together; if they don't, the window gets the picture that does (as the viewer sent it before, or the theme's
+arrow). The next one the viewer sends replaces it as usual. winengine_menu starts it when a Windows app opens, and it
+ends by itself a little after the last one closes. It reads the pointer's picture and place, nothing else."""
 import ctypes as C
 import fcntl
 import os
@@ -18,9 +17,7 @@ import sys
 import time
 
 CLASS = "flowengine"                    # the viewer's windows: flowengine-simpl-editor …
-EDGE = 18                               # px from the window's edge where Windows' resize arrows belong
-SETTLE_S = 0.3                          # the same arrows this long, well inside: stuck
-ARRIVE_S = 1.2                          # arrows that come this soon after crossing the edge belong to the edge
+WAIT_S = 0.05                           # after a change: the viewer can send two in a row
 GONE_S = 20                             # no Windows apps for this long: done
 
 Win = C.c_ulong
@@ -42,24 +39,28 @@ class XcImg(C.Structure):
 
 
 class Pic:
-    """The pointer's picture: its size, its middle, and whether it's resize arrows or a plain arrow."""
+    """A pointer's picture, and where its own shape says its hotspot belongs."""
 
     def __init__(self, i):
         self.w, self.h, self.hx, self.hy, self.serial = i.w, i.h, i.hx, i.hy, i.serial
-        self.px = [i.px[k] & 0xffffffff for k in range(i.w * i.h)]
-        on = [(k % i.w, k // i.w) for k, v in enumerate(self.px) if v >> 24 > 90]
-        xs, ys = [p[0] for p in on] or [0], [p[1] for p in on] or [0]
-        self.bw, self.bh = max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
-        self.any = len(on) > 8
-        size = max(self.bw, self.bh)
-        cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
-        self.centred = self.any and abs(cx - i.hx) < size * .22 and abs(cy - i.hy) < size * .22
-        self.arrow = self.any and i.hx - min(xs) < size * .2 and i.hy - min(ys) < size * .2 and self.bh > self.bw * 1.1
+        self.px = tuple(i.px[k] & 0xffffffff for k in range(i.w * i.h))
+        on = {(k % i.w, k // i.w) for k, v in enumerate(self.px) if v >> 24 > 90}
+        self.own = None                                                 # (can't tell: a hand, a picture of an app's)
+        self.drawn = len(on) > 8
+        self.hit = any((i.hx + a, i.hy + b) in on for a in range(-2, 3) for b in range(-2, 3))   # drawn where it clicks
+        if not self.drawn:
+            return
+        x0, x1 = min(x for x, _y in on), max(x for x, _y in on)
+        y0, y1 = min(y for _x, y in on), max(y for _x, y in on)
+        self.give = max(2.5, max(x1 - x0, y1 - y0) * .13)
+        if sum((x0 + x1 - x, y0 + y1 - y) in on for x, y in on) > len(on) * .85:
+            self.own = (x0 + x1) / 2, (y0 + y1) / 2                     # the same upside down (resize arrows, a text
+        elif any((x0 + k, y0 + j) in on for k in range(2) for j in range(2)) and y1 - y0 > (x1 - x0) * 1.1:
+            self.own = x0, y0                                           # pointer, a cross): its middle; an arrow: its tip
 
-    def resize(self, side):
-        """Resize arrows, for the edge crossed: sideways ones at the left and right, up-down ones (or a corner's) at the
-        top and bottom. (A text pointer is tall and has its middle in the middle too: not at the left and right.)"""
-        return self.centred and (self.bw > self.bh * 1.3 if side == "x" else True)
+    def off(self, hx, hy):
+        """How far this hotspot is from where the shape says, in px (None: can't tell)."""
+        return None if self.own is None else max(abs(self.own[0] - hx), abs(self.own[1] - hy))
 
 
 class Fixer:
@@ -109,7 +110,7 @@ class Fixer:
         F.XFixesQueryExtension(self.d, C.byref(base), C.byref(err))
         self.changed = base.value + 1                                   # (the event for: the picture changed)
         F.XFixesSelectCursorInput(self.d, self.root, 1)
-        self.wins, self.watch, self.plain, self.look_at = set(), None, None, 0
+        self.wins, self.due, self.shapes, self.look_at, self.tried = set(), 0, {}, 0, None
 
     # ---- asking
     def pic(self):
@@ -144,34 +145,51 @@ class Fixer:
             self.X.XSelectInput(self.d, w, 1 << 4)                      # EnterWindowMask
         self.wins = now
 
-    def where(self, w):
-        """(how far the pointer is inside w, the nearest side), or None when it isn't in it."""
-        r, ch, v = Win(), Win(), [C.c_int() for _ in range(4)]
-        m = C.c_uint()
+    def inside(self, w):
+        r, ch, v, m = Win(), Win(), [C.c_int() for _ in range(4)], C.c_uint()
         if not self.X.XQueryPointer(self.d, w, C.byref(r), C.byref(ch), *[C.byref(x) for x in v], C.byref(m)):
-            return None
+            return False
         g, xy, s = Win(), (C.c_int * 2)(), (C.c_uint * 4)()
-        if not self.X.XGetGeometry(self.d, w, C.byref(g), C.byref(xy, 0), C.byref(xy, 4), C.byref(s, 0), C.byref(s, 4),
-                                   C.byref(s, 8), C.byref(s, 12)):
-            return None
-        x, y = v[2].value, v[3].value
-        if not (0 <= x < s[0] and 0 <= y < s[1]):
-            return None
-        dx, dy = min(x, s[0] - 1 - x), min(y, s[1] - 1 - y)
-        return min(dx, dy), "x" if dx <= dy else "y"
+        return bool(self.X.XGetGeometry(self.d, w, C.byref(g), C.byref(xy, 0), C.byref(xy, 4), C.byref(s, 0),
+                                        C.byref(s, 4), C.byref(s, 8), C.byref(s, 12))) and \
+            0 <= v[2].value < s[0] and 0 <= v[3].value < s[1]
 
     # ---- putting it right
-    def arrow(self, w):
-        """The plain arrow as Windows last sent it, else the theme's."""
+    def check(self):
+        """The pointer as it is now: does its picture go with its hotspot?"""
+        w = next((w for w in self.wins if self.inside(w)), None)
+        p = self.pic() if w else None
+        if p is None or not p.drawn or p.serial == self.tried:
+            return
+        hot, off = (p.hx, p.hy), p.off(p.hx, p.hy)
+        # its pictures so far, and how often each came with which hotspot, of those that go together
+        _old, seen = self.shapes.pop(p.px, (None, {}))
+        if (off < 2 if off is not None else p.hit):
+            seen[hot] = seen.get(hot, 0) + 1
+        self.shapes[p.px] = p, seen
+        while len(self.shapes) > 24:
+            self.shapes.pop(next(iter(self.shapes)))
+        usual = lambda px: max(self.shapes[px][1], key=self.shapes[px][1].get, default=None)
+        exact = [px for px in reversed(self.shapes) if usual(px) == hot]
+        if p.px in exact or (not exact and (off <= p.give if off is not None else p.hit)):
+            return                                                      # they go together
+        self.tried = p.serial                                           # (once for each it sends)
+        near = sorted((q.off(*hot), k) for k, (q, _s) in enumerate(self.shapes.values())
+                      if q.own is not None and q.off(*hot) <= q.give and q.px != p.px)
+        right = self.shapes[exact[0]][0] if exact else list(self.shapes.values())[near[0][1]][0] if near else None
+        if right or max(hot) < 4:
+            self.show(w, right, *hot)
+
+    def show(self, w, q, hx, hy):
+        """This picture for the window's pointer (None: the theme's plain arrow)."""
         cur = 0
-        if self.plain:
-            p = self.plain
-            buf = (C.c_uint * len(p.px))(*p.px)
-            im = XcImg(1, max(p.w, p.h), p.w, p.h, p.hx, p.hy, 0, C.cast(buf, C.POINTER(C.c_uint)))
+        if q:
+            buf = (C.c_uint * len(q.px))(*q.px)
+            im = XcImg(1, max(q.w, q.h), q.w, q.h, min(hx, q.w - 1), min(hy, q.h - 1), 0, C.cast(buf, C.POINTER(C.c_uint)))
             cur = self.Cu.XcursorImageLoadCursor(self.d, C.byref(im))
-        for name in (b"left_ptr", b"default"):
+        for name in (b"left_ptr", b"default") if not q else ():
             cur = cur or self.Cu.XcursorLibraryLoadCursor(self.d, name)
-        cur = cur or self.X.XCreateFontCursor(self.d, 68)                # (X's own left_ptr)
+        cur = cur or (0 if q else self.X.XCreateFontCursor(self.d, 68))  # (X's own left_ptr)
         if not cur:
             return
         # a program sets its pointer for the window, or (GTK does) for the window and the mouse, which goes before the
@@ -189,71 +207,31 @@ class Fixer:
         self.X.XFreeCursor(self.d, cur)                                 # (the window keeps it)
         self.X.XFlush(self.d)
 
-    def entered(self, w):
-        at = self.where(w)
-        if at:
-            self.watch = {"w": w, "side": at[1], "t": time.monotonic(), "serial": None, "since": 0}
-
-    def at_edge(self):
-        """The picture changed: to resize arrows, at the edge, from inside? Watched as if it came in there."""
-        for w in self.wins:
-            at = self.where(w)
-            if at and at[0] < EDGE * 2:
-                p = self.pic()
-                if p and p.resize(at[1]):
-                    self.entered(w)
-                return
-
-    def tick(self):
-        """While a crossing is watched: True to go on."""
-        s, now = self.watch, time.monotonic()
-        at, p = self.where(s["w"]), self.pic()
-        if at is None or p is None:
-            return False
-        if at[0] < EDGE:                                                # still at the edge: that's where they belong
-            s.update(t=now, side=at[1], serial=None)
-            return True
-        if p.arrow:
-            self.plain = p
-        if not p.resize(s["side"]):
-            return now - s["t"] < ARRIVE_S                              # (they can come late)
-        if p.serial != s["serial"]:
-            s.update(serial=p.serial, since=now)
-        elif now - s["since"] >= SETTLE_S:
-            self.arrow(s["w"])
-            return False
-        return True
-
     def run(self):
         ev, fd = (C.c_long * 24)(), self.X.XConnectionNumber(self.d)
-        here = time.monotonic()
+        here, mine = time.monotonic(), os.path.getmtime(__file__)
         self.find()
+        self.due = here
         while True:
+            now = time.monotonic()
             if self.wins:
-                here = time.monotonic()
-            elif time.monotonic() - here > GONE_S:
+                here = now
+            elif now - here > GONE_S:
                 return
+            if self.due and now >= self.due:
+                self.due = 0
+                self.check()
             if not self.X.XPending(self.d):
-                if self.watch:
-                    select.select([fd], [], [], .08)
-                    if not self.X.XPending(self.d) and not self.tick():
-                        self.watch = None
-                        p = self.pic()                                  # (what the plain arrow looks like, for later)
-                        if p and p.arrow and self.wins:
-                            self.plain = p
-                    if not self.X.XPending(self.d):
-                        continue
-                elif not select.select([fd], [], [], 5)[0] and not self.X.XPending(self.d):
+                if not select.select([fd], [], [], max(0, self.due - now) if self.due else 5)[0] and not self.due:
                     self.find()                                         # (a window that got its name late)
-                    continue
+                    if os.path.getmtime(__file__) != mine:              # (updated: the new one from here)
+                        os.execv(sys.executable, [sys.executable, os.path.abspath(__file__)])
             while self.X.XPending(self.d):
                 self.X.XNextEvent(self.d, ev)
                 kind = C.cast(ev, C.POINTER(C.c_int))[0]
-                if kind == 7:                                           # EnterNotify (the window: 5th long)
-                    self.entered(ev[4])
-                elif kind == self.changed and self.changed and not self.watch:
-                    self.at_edge()
-                elif kind in (17, 18, 19):                              # gone, hidden, shown
+                if kind == 7 or kind == self.changed and self.changed:  # it came into a window; or its picture changed
+                    self.due = time.monotonic() + WAIT_S
+                elif kind in (17, 18, 19):                              # a window gone, hidden, shown
                     self.look_at = 1
             if self.look_at:
                 self.look_at = 0
