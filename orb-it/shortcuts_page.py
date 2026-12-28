@@ -26,15 +26,16 @@ def _entry(words):
 
 def shortcuts(win):
     pg = PG.page_box() if hasattr(PG, "page_box") else Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
-    st = {"all": [], "rows": []}
+    st = {"all": [], "gone": []}
     add_btn = button("Add shortcut", lambda: add_sheet(), primary=True)
     pg.pack_start(PG.header("shortcuts", "Shortcuts", BLURB, [add_btn]), False, False, 0)
 
     # ---------------- before the one line is in
     setup = card("Your Hyprland config")
     note = label("", "sub", wrap=True)
-    setup.pack_start(label("To list and change your shortcuts, Orb-it needs one line at the top of hyprland.lua. Your own "
-                           "lines aren't touched, a copy is kept, and taking the line out undoes everything.",
+    setup.pack_start(label("To list and change your shortcuts, Orb-it needs one line at the top of hyprland.lua, to see "
+                           "what your config sets. What you change here is written into your config, and a copy of it is "
+                           "kept first.",
                            "sub", wrap=True), False, False, 0)
     go = button("Add the line", lambda: switch_on(), primary=True)
     go.set_halign(Gtk.Align.START)
@@ -96,8 +97,6 @@ def shortcuts(win):
         bits = []
         if e["submap"]:
             bits.append(f"In the mode “{e['submap']}”")
-        if e["changed"]:
-            bits.append(f"{'Orb-it' if e['id'].startswith('own:') else 'Your config'} has {K.shown(e['was'])}")
         if bits:
             left.pack_start(label(" · ".join(bits), "sub", wrap=True), False, False, 0)
         if e["clash"]:
@@ -111,8 +110,8 @@ def shortcuts(win):
             b.set_tooltip_text(words)
             b.set_valign(Gtk.Align.CENTER)
             r.pack_start(b, False, False, 0)
-        if e["changed"]:
-            small("↺", f"Back to {K.shown(e['was'])}", lambda: do(K.reset, e["id"]))
+        if e["was"]:                                           # (changed since Orb-it opened)
+            small("↺", f"Undo: back to {K.shown(e['was'])}", lambda: do(K.undo, e["id"]))
         kbd = label(K.shown(e["keys"]), "kbd")
         kbd.set_valign(Gtk.Align.CENTER)
         if e["mouse"]:
@@ -137,7 +136,7 @@ def shortcuts(win):
         sw.set_tooltip_text("On or off")
         sw.connect("notify::active", lambda w, _: do(K.turn, e["id"], w.get_active()))
         r.pack_start(sw, False, False, 0)
-        small("×", "Delete it" if e["id"].startswith("add:") else "Remove it (you can bring it back, below the list)",
+        small("×", "Remove it" if e["id"].startswith("own:") else "Remove it from your Hyprland config",
               lambda: do(K.remove, e["id"]))
         if not e["on"]:
             left.set_opacity(0.55)
@@ -149,10 +148,9 @@ def shortcuts(win):
         r.get_style_context().add_class("row")
         nm = label(e["name"], "rowlabel")
         nm.set_ellipsize(Pango.EllipsizeMode.END)
-        nm.set_tooltip_text("\n".join(x for x in (e["name"], e["detail"], e["where"]) if x))
         r.pack_start(nm, True, True, 0)
         r.pack_start(label(K.shown(e["keys"]), "sub"), False, False, 0)
-        r.pack_start(button("Restore", lambda: do(K.restore, e["id"])), False, False, 0)
+        r.pack_start(button("Restore", lambda: do(K.restore, e["tag"])), False, False, 0)
         return r
 
     def fits(e, q):
@@ -166,8 +164,7 @@ def shortcuts(win):
         for ch in cards.get_children():
             cards.remove(ch)
         q = find.get_text().strip()
-        here = [e for e in st["all"] if not e["removed"]]
-        gone = [e for e in st["all"] if e["removed"] and fits(e, q)]
+        here, gone = st["all"], st["gone"] if not q else []
         hits = [e for e in here if fits(e, q)]
         for g in ["Orb-it"] + K.GROUPS:
             mine = [e for e in hits if e["group"] == g]
@@ -182,6 +179,7 @@ def shortcuts(win):
         if gone:
             box = card("Removed")
             box.set_spacing(6)
+            box.pack_start(label("They can be brought back until you close Orb-it.", "sub", wrap=True), False, False, 0)
             for e in gone:
                 box.pack_start(gone_line(e), False, False, 0)
             cards.add(box)
@@ -197,13 +195,15 @@ def shortcuts(win):
     def load(*_):
         def look():
             ready = K.available() and K.included()
-            return ready, K.entries() if ready else []
+            if ready:
+                K.move_in()                                    # (changes an older Orb-it kept beside your config)
+            return ready, K.entries() if ready else [], K.removed()
 
         def got(r):
             if isinstance(r, Exception):
                 win.say(f"Shortcuts: {r}")
                 return
-            ready, st["all"] = r
+            ready, st["all"], st["gone"] = r
             setup.set_visible(not ready)
             whole.set_visible(ready)
             add_btn.set_sensitive(ready)

@@ -133,12 +133,15 @@ Launchpad looks after your app icons and the dock. The dock is Orb-it's split do
 
 ### Shortcuts
 
-Every keyboard shortcut in Hyprland on one page: Orb-it's own and your config's, grouped by what they're for. The first time, it asks to add one line at the top of `hyprland.lua` (a copy is kept). Your own lines are never changed: Orb-it stands in front of them, so taking that line out puts everything back.
+Every keyboard shortcut in Hyprland on one page: Orb-it's own and your config's, grouped by what they're for. The first time, it asks to add one line at the top of `hyprland.lua`, which only lets Orb-it see what your config sets.
+
+What you change here is written into your Hyprland config, on the shortcut's own line. The first change after opening Orb-it keeps a copy of the file in `~/.config/orbs/hypr-backups`. Orb-it's own shortcuts are in `orbit.lua`, beside it.
 
 - **Change one:** click its keys, hold the new ones for 3 seconds, and confirm. If something else has them, it says what, and switches that off if you go ahead. While you hold them, Hyprland's own shortcuts wait.
-- **Switch one off** with its switch; ↺ gives it back the keys your config has.
-- **Remove one** with its ×. It goes from Hyprland and from the list; the ones you added are deleted for good, and the rest wait under Removed, where Restore brings them back (your config's own line for it stays as it is).
-- **Add shortcut:** open an app, run a command, or do something with windows or workspaces.
+- **Undo a change** with ↺, until you close Orb-it.
+- **Switch one off** with its switch. Its line stays, with `:set_enabled(false)` after it.
+- **Remove one** with its ×: its line is taken out of your config. Until you close Orb-it, it waits under Removed, where Restore puts it back.
+- **Add shortcut:** open an app, run a command, or do something with windows or workspaces. It's a new line at the end of `hyprland.lua`.
 - Shortcuts that share keys are marked, since both run. Ones that use the mouse can be switched off here, but their buttons are changed in your config.
 - If Hyprland doesn't accept a change, it's undone at once and the page says why.
 

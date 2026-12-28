@@ -1,37 +1,37 @@
 """Every keyboard shortcut in Hyprland, for Orb-it's Shortcuts page: what each does, its keys, and changing them.
 
-Your own config lines are never rewritten. One line at the top of hyprland.lua loads orbit-keys.lua before anything
-else. That file stands in front of hl.bind, so as your config (and any file it loads) sets its shortcuts it
-  - notes each one, with what it does and where it's written, in $XDG_RUNTIME_DIR/orbit-shortcuts.jsonl
-  - gives it other keys, or leaves it off, if you said so on the page
-  - adds the shortcuts you made there
-Take the line out and everything is as your config says. What you chose is in ~/.config/orbs/hypr-shortcuts.json.
+A change is written into your Hyprland config, on the shortcut's own line (hypr_lines), and a new one is a new line at
+the end of hyprland.lua. Hyprland reads it again; if it reports a new error, or the shortcut didn't come out as asked,
+the files go back as they were. The first change after Orb-it opens keeps a copy of the file (~/.config/orbs/hypr-backups).
+Undoing (undo, restore) is for as long as Orb-it is open.
 
-An entry is known by the keys your config gives it, and which one with those keys it is: "SUPER+Q#1"."""
+To know them all, one line at the top of hyprland.lua loads orbit-keys.lua, which only takes notes: as your config (and
+any file it loads) sets its shortcuts, it writes what each does and where it is in $XDG_RUNTIME_DIR/orbit-shortcuts.jsonl.
+
+An entry is known by its keys, and which one with those keys it is: "SUPER+Q#1". Orb-it's own (own:NAME) are in its
+own file, orbit.lua, written by hypr_setup."""
 import json
 import os
 import re
 import shutil
 import time
 
+import hypr_lines as HL
 import hypr_setup as HS
 import orb_desktop as DT
 
 HOME = os.path.expanduser("~")
 CHOICES = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "orbs", "hypr-shortcuts.json")
-MARK = "-- Orb-it's Shortcuts page (take this line out to turn its changes off)"
+MARK_START = "-- Orb-it's Shortcuts page"
+MARK = "-- Orb-it's Shortcuts page (it only takes notes)"
 MODS = ("SUPER", "CTRL", "ALT", "SHIFT")
 MOD_NAMES = {"SUPER": "Super", "CTRL": "Ctrl", "CONTROL": "Ctrl", "ALT": "Alt", "SHIFT": "Shift", "MOD4": "Super",
              "WIN": "Super", "LOGO": "Super", "MOD1": "Alt", "SUPER_L": "Super", "SUPER_R": "Super"}
 CANON = {"CONTROL": "CTRL", "MOD4": "SUPER", "WIN": "SUPER", "LOGO": "SUPER", "MOD1": "ALT", "PRIOR": "PAGE_UP",
          "NEXT": "PAGE_DOWN", "ENTER": "RETURN"}
 
-LUA = r'''-- Orb-it's Shortcuts page. Orb-it rewrites this file; your own shortcuts stay in your own config.
--- It stands in front of hl.bind: it notes each shortcut for the page, and gives it the keys you chose there.
-local CHANGED = {
-@CHANGED@}
-local REMOVED = {
-@REMOVED@}
+LUA = r'''-- Orb-it's Shortcuts page. It only takes notes, as your config sets its shortcuts, so the page can
+-- list them. Your shortcuts are in your own config, and that's where the page changes them.
 local real_bind, real_unbind, real_submap = hl.bind, hl.unbind, hl.define_submap
 local what, seen, submap = setmetatable({}, { __mode = "k" }), {}, ""
 local out = io.open((os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/orbit-shortcuts.jsonl", "w")
@@ -59,7 +59,7 @@ end
 local function plain(keys) return (keys:gsub("%s+", ""):upper()) end
 local function from(level)
     local i = debug and debug.getinfo and debug.getinfo(level + 1, "Sl")
-    return i and i.short_src or "", i and i.currentline or 0
+    return i and i.source or "", i and i.currentline or 0
 end
 
 -- what each dispatcher does, remembered as it's made
@@ -80,30 +80,23 @@ local function watch(t, path)
 end
 pcall(watch, hl.dsp, "")
 
-local function describe(id, keys, now, d, opts, src, line)
+local function describe(id, keys, d, opts, src, line)
     local w = what[d]
     opts = type(opts) == "table" and opts or {}
-    note({ id = id, keys = keys, now = now or keys, on = now ~= false and not REMOVED[id], removed = REMOVED[id] or false, submap = submap, src = src, line = line,
+    note({ id = id, keys = keys, submap = submap, src = src, line = line,
            act = w and w[1] or type(d), args = w and w[2] or {}, desc = opts.description or opts.desc or "",
            mouse = opts.mouse and true or false, release = opts.release and true or false,
            ["repeat"] = opts.repeating and true or false })
 end
 
 hl.bind = function(keys, d, ...)
-    if type(keys) ~= "string" then return real_bind(keys, d, ...) end
-    local k = submap .. (submap ~= "" and "/" or "") .. plain(keys)
-    seen[k] = (seen[k] or 0) + 1
-    local id = k .. "#" .. seen[k]
-    local now = CHANGED[id]
-    local b = real_bind(type(now) == "string" and now or keys, d, ...)
-    if REMOVED[id] and b then
-        pcall(function() b:remove() end)
-    elseif now == false and b then
-        pcall(function() b:set_enabled(false) end)
+    if type(keys) == "string" then
+        local k = submap .. (submap ~= "" and "/" or "") .. plain(keys)
+        seen[k] = (seen[k] or 0) + 1
+        local src, line = from(2)
+        pcall(describe, k .. "#" .. seen[k], keys, d, (...), src, line)
     end
-    local src, line = from(2)
-    pcall(describe, id, keys, now, d, (...), src, line)
-    return b
+    return real_bind(keys, d, ...)
 end
 hl.unbind = function(keys, ...)
     pcall(note, { gone = tostring(keys) })
@@ -119,14 +112,7 @@ end
 
 -- while new keys are being pressed on the page: a mode with no shortcuts in it, so they reach Orb-it
 real_submap("orbit-capture", function() real_bind("XF86Launch9", function() end) end)
-
--- the ones you added on the page
-local function add(id, name, keys, d)
-    local b = real_bind(keys, d, { description = name })
-    pcall(describe, id, keys, nil, d, { description = name }, "", 0)
-    return b
-end
-@ADDED@'''
+'''
 
 # what a shortcut you add can do: (key, words, the Lua for it; %s: what's typed or picked, as a Lua string)
 ACTIONS = [
@@ -147,7 +133,7 @@ XF86 = {"XF86AUDIORAISEVOLUME": "Volume up", "XF86AUDIOLOWERVOLUME": "Volume dow
         "XF86AUDIOMICMUTE": "Mute the microphone", "XF86MONBRIGHTNESSUP": "Brighter screen",
         "XF86MONBRIGHTNESSDOWN": "Dimmer screen", "XF86AUDIONEXT": "Next track", "XF86AUDIOPREV": "Previous track",
         "XF86AUDIOPLAY": "Play or pause", "XF86AUDIOPAUSE": "Pause", "XF86AUDIOSTOP": "Stop playing"}
-GROUPS = ["Added here", "Apps and commands", "Windows", "Workspaces", "Media and hardware keys", "Other"]
+GROUPS = ["Apps and commands", "Windows", "Workspaces", "Media and hardware keys", "Other"]
 
 
 # ------------------------------------------------------------------ files
@@ -167,7 +153,7 @@ def list_path():
 def included():
     try:
         with open(HS.main_config("lua")) as f:
-            return any(MARK in l for l in f)
+            return any(MARK_START in l for l in f)
     except OSError:
         return False
 
@@ -205,19 +191,6 @@ def action_lua(a):
     return form % (arg if do in ("go", "send") and re.fullmatch(r"[1-9]\d*", arg) else HS._lua_str(arg))
 
 
-def render(ch=None):
-    ch = ch or choices()
-    changed = "".join(f"    [{HS._lua_str(k)}] = {'false' if v is False else HS._lua_str(v)},\n"
-                      for k, v in sorted(ch["changed"].items()))
-    added = ""
-    for a in ch["added"]:
-        lua = action_lua(a)
-        if lua and a.get("on", True):
-            added += f"add({HS._lua_str('add:' + a['id'])}, {HS._lua_str(a.get('name') or '')}, {HS._lua_str(a['keys'])}, {lua})\n"
-    gone = "".join(f"    [{HS._lua_str(k)}] = true,\n" for k in sorted(ch["removed"]) if not k.startswith("own:"))
-    return LUA.replace("@REMOVED@", gone).replace("@CHANGED@", changed).replace("@ADDED@", added)
-
-
 def errors():
     h = DT.hypr()
     out = (h.ask("configerrors") or "") if h is not None else ""
@@ -250,14 +223,14 @@ def turn_on():
     if not available():
         return False, "Orb-it found no hyprland.lua"
     if included():
-        _put(lua_path(), render())
+        _put(lua_path(), LUA)
         return (True, "Orb-it lists your shortcuts") if _reload() else (False, "Hyprland didn't answer")
     before = errors()
     copy = main + ".before-orbit-keys-" + time.strftime("%Y%m%d-%H%M%S")
     shutil.copy2(main, copy)
     with open(main) as f:
         body = f.read()
-    _put(lua_path(), render())
+    _put(lua_path(), LUA)
     _write_main(main, f'pcall(require, "orbit-keys")   {MARK}\n{body}')
     if _reload() and not (errors() - before):
         return True, "Orb-it lists your shortcuts"
@@ -271,7 +244,7 @@ def _write_main(main, text):
     """hyprland.lua, written in place when it's a link (a dotfiles folder), so the link stays."""
     real = os.path.realpath(main)
     mode = os.stat(real).st_mode
-    with open(real + ".orbit-tmp", "w") as f:
+    with open(real + ".orbit-tmp", "w", encoding="utf-8", errors="surrogateescape", newline="") as f:
         f.write(text)
     os.chmod(real + ".orbit-tmp", mode)
     os.replace(real + ".orbit-tmp", real)
@@ -283,27 +256,9 @@ def turn_off():
         with open(main) as f:
             lines = f.readlines()
         shutil.copy2(main, main + ".before-orbit-keys-off-" + time.strftime("%Y%m%d-%H%M%S"))
-        _write_main(main, "".join(l for l in lines if MARK not in l))
+        _write_main(main, "".join(l for l in lines if MARK_START not in l))
     if os.path.isfile(lua_path()):
         os.replace(lua_path(), lua_path() + ".off-" + time.strftime("%Y%m%d-%H%M%S"))
-
-
-def apply(ch):
-    """Keeps the choices and has Hyprland use them; if it reports a new error, everything goes back. (ok, words)."""
-    old, before = choices(), errors()
-    _put(CHOICES, json.dumps(ch, indent=1) + "\n")
-    _put(lua_path(), render(ch))
-    if _reload():
-        new = sorted(errors() - before)
-        if not new:
-            return True, "Saved"
-        why = f"Hyprland didn't accept it: {new[0][:160]}"
-    else:
-        why = "Hyprland didn't answer"
-    _put(CHOICES, json.dumps(old, indent=1) + "\n")
-    _put(lua_path(), render(old))
-    _reload()
-    return False, why + ". It's as it was before"
 
 
 # ------------------------------------------------------------------ keys
@@ -400,8 +355,6 @@ def _name(e):
 def _group(e):
     act, a = e.get("act") or "", (e.get("args") or {}).get("1")
     t = a if isinstance(a, dict) else {}
-    if e["id"].startswith("add:"):
-        return "Added here"
     if "XF86" in e["keys"].upper():
         return "Media and hardware keys"
     if act.startswith("workspace") or t.get("workspace") is not None:
@@ -413,52 +366,78 @@ def _group(e):
     return "Other"
 
 
-def entries():
-    """[{"id", "name", "group", "keys" (now), "was" (your config's), "on", "changed", "removed", "where", "detail", "clash": [names]}]
-    Orb-it's own come from its settings, the rest from what Hyprland noted as it read the config."""
-    out, ch = [], choices()
-    for name, words, _s, default in HS.BINDS:
-        keys = HS.keys_for(name)
-        out.append({"id": "own:" + name, "name": words, "group": "Orb-it", "keys": DT.key_to_hypr(keys or default),
-                    "was": DT.key_to_hypr(default), "on": bool(keys), "changed": bool(keys) and keys != default,
-                    "where": "", "detail": "", "submap": "", "mouse": False,
-                    "removed": not keys and "own:" + name in ch["removed"]})
+def _path(src):
+    p = str(src or "").removeprefix("@")
+    return os.path.normpath(os.path.join(DT.config_dir(), p)) if p else ""
+
+
+def _read(path):
+    with open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
+        return f.read()
+
+
+def _noted():
+    """What Hyprland noted, in order, each with where it's written: "site" (hypr_lines.Site, or None), "nth" on its line,
+    "shared" (that hl.bind sets several), "on", and "gone" (hl.unbind takes the keys away again)."""
     try:
         with open(list_path()) as f:
             lines = f.read().splitlines()
     except OSError:
-        lines = []
+        return []
     got = []
     for l in lines:
         try:
             e = json.loads(l)
         except ValueError:
             continue
-        if "gone" in e:                                   # (your config took these keys away again)
-            k = plain(e["gone"])
-            got = [] if e["gone"] == "all" else [g for g in got if plain(g["now"]) != k]
+        if "gone" in e:
+            for g in got:
+                if e["gone"] == "all" or plain(g["keys"]) == plain(e["gone"]):
+                    g["gone"] = True
         elif e.get("id"):
-            got.append(e)
-    added = {("add:" + a["id"]): a for a in ch["added"]}
+            e.update(path=_path(e.get("src")), gone=False)
+            if os.path.basename(e["path"]) != "orbit.lua":           # (Orb-it's own)
+                got.append(e)
+    at, texts = {}, {}
     for e in got:
-        src = os.path.basename(str(e.get("src") or ""))
-        if src in ("orbit.lua", "orbit"):
+        at.setdefault((e["path"], e["line"]), []).append(e)
+    for (path, line), es in at.items():
+        try:
+            if path not in texts:
+                texts[path] = _read(path)
+            here = HL.sites(texts[path], line)
+        except (OSError, HL.CantEdit):
+            here = []
+        for i, e in enumerate(es):
+            fits = here and len(es) % len(here) == 0
+            e["nth"] = i % len(here) if fits else 0
+            e["site"] = here[e["nth"]] if fits else None
+            e["shared"] = bool(fits) and (len(es) > len(here) or e["site"].shared)
+            e["on"] = e["site"].is_on(e["keys"]) if fits else True
+    return got
+
+
+def entries():
+    """[{"id", "name", "group", "keys", "was" (when Orb-it opened, if you've changed them since), "on", "where", "detail",
+    "submap", "mouse", "clash": [names]}]. Orb-it's own come from its settings, the rest from what Hyprland noted."""
+    out, hidden = [], choices()["removed"]
+    for name, words, _s, default in HS.BINDS:
+        keys, id_ = HS.keys_for(name), "own:" + name
+        if keys or id_ not in hidden:
+            out.append({"id": id_, "name": words, "group": "Orb-it", "keys": DT.key_to_hypr(keys or default),
+                        "on": bool(keys), "where": "", "detail": "", "submap": "", "mouse": False})
+    for e in _noted():
+        if e["gone"]:
             continue
         args = (e.get("args") or {}).get("1")
-        out.append({"id": e["id"], "name": _name(e), "group": _group(e), "keys": e["now"], "was": e["keys"],
-                    "on": bool(e.get("on", True)), "changed": e["now"] != e["keys"],
-                    "where": f"{src}, line {e['line']}" if src and e.get("line") else "",
+        out.append({"id": e["id"], "name": _name(e), "group": _group(e), "keys": e["keys"], "on": e["on"],
+                    "where": f"{os.path.basename(e['path'])}, line {e['line']}" if e["path"] and e.get("line") else "",
                     "detail": args if e.get("act") in ("exec_cmd", "exec_raw") and isinstance(args, str) else "",
-                    "submap": e.get("submap") or "", "mouse": "MOUSE" in e["keys"].upper(),
-                    "removed": bool(e.get("removed"))})
-    there = {x["id"] for x in out}
-    for i, a in added.items():                            # (yours that are off aren't bound at all)
-        if i not in there:
-            out.append({"id": i, "name": a.get("name") or "Yours", "group": "Added here", "keys": a["keys"], "was": a["keys"],
-                        "on": bool(a.get("on", True)), "changed": False, "where": "", "detail": a.get("arg") or "",
-                        "submap": "", "mouse": False, "removed": False})
+                    "submap": e.get("submap") or "", "mouse": "MOUSE" in e["keys"].upper()})
     by = {}
     for x in out:
+        was = SESSION["was"].get(x["id"])
+        x["was"] = was if was and plain(was) != plain(x["keys"]) else None
         if x["on"]:
             by.setdefault((x["submap"], plain(x["keys"])), []).append(x)
     for x in out:
@@ -476,124 +455,326 @@ def check(id_, text, submap=""):
     return None, [x["name"] for x in entries() if x["id"] != id_ and x["on"] and x["submap"] == submap and plain(x["keys"]) == k]
 
 
-def _turn(ch, own, e, on):
-    if on and e["id"] in ch["removed"]:
-        ch["removed"].remove(e["id"])
-    if e["id"].startswith("own:"):
-        name = e["id"][4:]
-        own[name] = (HS.keys_for(name) or next(b[3] for b in HS.BINDS if b[0] == name)) if on else ""
-    elif e["id"].startswith("add:"):
-        for a in ch["added"]:
-            if "add:" + a["id"] == e["id"]:
-                a["on"] = on
-    elif on:
-        ch["changed"].pop(e["id"], None)
+# ------------------------------------------------------------------ changing them
+# for as long as Orb-it is open: the keys each one had, what was removed, and the files copied already
+SESSION = {"was": {}, "removed": [], "copied": set()}
+
+
+def _backup(path):
+    if path in SESSION["copied"]:
+        return
+    d = os.path.join(os.path.dirname(CHOICES), "hypr-backups")
+    os.makedirs(d, exist_ok=True)
+    shutil.copy2(path, os.path.join(d, os.path.basename(path) + "." + time.strftime("%Y%m%d-%H%M%S")))
+    SESSION["copied"].add(path)
+
+
+def _edit(jobs, new_line=None, put_back=None):
+    """Does the jobs in the config. jobs: [(id, "keys", "SUPER + W") | (id, "on", bool) | (id, "remove", None)];
+    new_line: one more for the end of hyprland.lua; put_back: something removed (SESSION). (ok, why not)."""
+    got = _noted()
+    order, want = [e["id"] for e in got], {e["id"]: [plain(e["keys"]), e["on"], e["gone"]] for e in got}
+    texts, spots, taken = {}, {}, []
+    for id_, do, arg in jobs:
+        e = next((x for x in got if x["id"] == id_), None)
+        if e is None:
+            return False, "That shortcut isn't in your config any more"
+        where = f"{os.path.basename(e['path'])}, line {e['line']}"
+        if e["site"] is None:
+            return False, f"Orb-it can't see how that one is written, so change it in {where}"
+        spot = spots.setdefault((e["path"], e["line"], e["nth"]), {"site": e["site"], "cut": False, "ids": []})
+        try:
+            if do == "keys":
+                e["keys"] = e["site"].set_keys(e["keys"], arg, e["shared"],
+                                               {x["keys"] for x in got if x is not e and x["site"] is e["site"]})
+                want[id_][0] = plain(arg)
+            elif do == "on":
+                e["site"].turn(e["keys"], arg, e["shared"])
+                want[id_][1] = arg
+            else:
+                orig = e["site"].was(e["keys"])
+                if e["shared"]:
+                    e["site"].remove(e["keys"])
+                else:
+                    e["site"].whole()
+                    spot["cut"] = True
+                spot["ids"].append((id_, orig, e["nth"]))
+                want.pop(id_)
+        except HL.CantEdit as x:
+            return False, f"Orb-it can't change that one ({x}): it's in {where}"
+    cuts = {}                                                        # path: [(from, to, new words)]
+    for (path, _l, _n), spot in spots.items():
+        site = spot["site"]
+        a, b = site.whole() if spot["cut"] else (site.start, site.end)
+        cuts.setdefault(path, []).append((a, b, "" if spot["cut"] else str(site)))
+        for id_, orig, nth in spot["ids"]:
+            taken.append({"id": id_, "orig": orig, "nth": nth, "path": path, "at": a, "i": order.index(id_),
+                          "text": site.text[a:b], "cut": spot["cut"]})
+    main = HS.main_config("lua")
+    try:
+        for path in {*cuts, *([main] if new_line else []), *([put_back["path"]] if put_back else [])}:
+            texts[path] = [_read(path)] * 2
+    except OSError as x:
+        return False, f"Orb-it can't read {x.filename}"
+    marks = [dict(r) for r in SESSION["removed"]]                     # (where removed ones go back, as the text moves)
+    for r in marks:
+        if r["path"] in texts and r.get("stamp") != texts[r["path"]][0]:
+            r["stamp"], r["path"] = None, ""                          # (you edited that file: its place isn't known now)
+    if put_back:
+        marks = [r for r in marks if r["tag"] != put_back["tag"]]
+        path, at = put_back["path"], put_back["at"]
+        if put_back["cut"]:
+            cuts.setdefault(path, []).append((at, at, put_back["text"]))
+        else:                                                         # one of several: its line has it again
+            try:
+                site = HL.sites(texts[path][0], texts[path][0].count("\n", 0, at) + 1)[put_back["nth"]]
+            except (HL.CantEdit, IndexError):
+                return False, "Orb-it can't find where it was"
+            site.gone.discard(put_back["orig"])
+            cuts.setdefault(path, []).append((site.start, site.end, str(site)))
+    for path, cs in cuts.items():
+        t = texts[path][1]
+        for a, b, new in sorted(cs, reverse=True):
+            t = t[:a] + new + t[b:]
+            for r in marks + taken:
+                if r["path"] == path and r["at"] > a:
+                    r["at"] += len(new) - (b - a)
+        texts[path][1] = t
+    if new_line:
+        t = texts[main][1]
+        texts[main][1] = t + ("" if not t or t.endswith("\n") else "\n") + new_line + "\n"
+    why = _swap(texts, None if put_back else [want[i] for i in order if i in want], bool(new_line))
+    if why:
+        return False, why
+    # the same ones, by the names they go by now
+    new = _noted()
+    ids = [i for i in order if i in want]
+    if put_back:
+        ids.insert(min(put_back["i"], len(ids)), put_back["id"])
+        for r in marks:
+            r["i"] = r.get("i", 0) + (r.get("i", 0) >= put_back["i"])
+    for t in taken:
+        for r in marks:
+            r["i"] = r.get("i", 0) - (r.get("i", 0) > t["i"])
+    if len(new) - bool(new_line) == len(ids):
+        now = dict(zip(ids, (e["id"] for e in new)))
+        SESSION["was"] = {now.get(i, i): k for i, k in SESSION["was"].items() if i in now or i.startswith("own:")}
     else:
-        ch["changed"][e["id"]] = False
+        now = {}
+        SESSION["was"] = {i: k for i, k in SESSION["was"].items() if i.startswith("own:")}
+    for r in taken + marks:                                           # (a file you edit meanwhile: hands off)
+        if r["path"] and r["path"] in texts:
+            r["stamp"] = texts[r["path"]][1]
+    SESSION["removed"] = marks + taken
+    return True, now
 
 
-def _save(ch, own):
-    """The choices, then Orb-it's own keys (in its own file)."""
-    before = {n: HS.keys_for(n) for n in own}
-    if ch != choices():
-        ok, words = apply(ch)
-        if not ok:
-            return ok, words
-    for n, keys in own.items():
-        if keys != before[n]:
-            HS.save_keys(n, keys)
-    return True, "Saved"
+def _swap(texts, want, more):
+    """The new files, and Hyprland reading them. Why it didn't work (the files are as they were then), or None."""
+    before = errors()
+    real = {p: os.path.realpath(p) for p in texts}
+    if any(not os.access(os.path.dirname(r), os.W_OK) or not os.access(r, os.W_OK) for r in real.values()):
+        return "Orb-it isn't allowed to change that file"
+    for p in texts:
+        _backup(p)
+    for p, (_old, new) in texts.items():
+        _write_main(p, new)
+    why = "Hyprland didn't answer"
+    if _reload():
+        bad = sorted(errors() - before)
+        why = f"Hyprland didn't accept it: {bad[0][:160]}" if bad else None
+        for _ in range(4):                                            # (it may be reading them a second time by itself)
+            if why:
+                break
+            now = [[plain(e["keys"]), e["on"], e["gone"]] for e in _noted()]
+            if want is None or (now[:-1] if more else now) == want:
+                return None
+            time.sleep(0.4)
+        why = why or "Something else in your config decides that one"
+    for p, (old, _new) in texts.items():
+        _write_main(p, old)
+    _reload()
+    return why + ". It's as it was before"
 
 
-def set_keys(id_, text, override=False):
+def _hide(id_, yes):
+    ch = choices()
+    ch["removed"] = sorted({*ch["removed"], id_} if yes else {*ch["removed"]} - {id_})
+    _put(CHOICES, json.dumps(ch, indent=1) + "\n")
+
+
+def _own_default(id_):
+    return next(b[3] for b in HS.BINDS if "own:" + b[0] == id_)
+
+
+def _off(others):
+    """What has the keys now goes off: (jobs for the config, Orb-it's own)."""
+    return [(x["id"], "on", False) for x in others if not x["id"].startswith("own:")], \
+           [x["id"] for x in others if x["id"].startswith("own:")]
+
+
+def _have(all_, id_, submap, keys):
+    return [x for x in all_ if x["id"] != id_ and x["on"] and x["submap"] == submap and plain(x["keys"]) == plain(keys)]
+
+
+def _off_words(others):
+    return f" ({others[0]['name']} is off now)" if others else ""
+
+
+def set_keys(id_, text, override=False, exact=None):
     """New keys for an entry; override: whatever has them now is turned off. (ok, what happened)."""
-    ch, own, all_ = choices(), {}, entries()
+    all_ = entries()
     me = next((x for x in all_ if x["id"] == id_), None)
     if me is None:
         return False, "That shortcut isn't in your config any more"
-    keys = DT.key_to_hypr(text)
-    others = [x for x in all_ if x["id"] != id_ and x["on"] and x["submap"] == me["submap"] and plain(x["keys"]) == plain(keys)]
+    keys = exact or DT.key_to_hypr(text)
+    others = _have(all_, id_, me["submap"], keys)
     if others and not override:
         return False, f"{text} is already used for {others[0]['name']}"
-    for x in others:
-        _turn(ch, own, x, False)
+    jobs, own = _off(others)
+    SESSION["was"].setdefault(id_, me["keys"])
+    if not id_.startswith("own:"):
+        jobs += [(id_, "keys", keys), (id_, "on", True)]
+    if jobs:
+        ok, words = _edit(jobs)
+        if not ok:
+            if SESSION["was"].get(id_) == me["keys"]:
+                SESSION["was"].pop(id_)
+            return ok, words
+    for x in own:
+        HS.save_keys(x[4:], "")
     if id_.startswith("own:"):
-        own[id_[4:]] = text
-    elif id_.startswith("add:"):
-        for a in ch["added"]:
-            if "add:" + a["id"] == id_:
-                a.update(keys=keys, on=True)
-    elif plain(keys) == plain(me["was"]):
-        ch["changed"].pop(id_, None)
-    else:
-        ch["changed"][id_] = keys
-    ch["removed"] = [x for x in ch["removed"] if x != id_]
-    ok, words = _save(ch, own)
-    return ok, (f"{me['name']}: {text}" + (f" ({others[0]['name']} is off now)" if others else "")) if ok else words
+        _hide(id_, False)
+        HS.save_keys(id_[4:], text)
+    return True, f"{me['name']}: {text}" + _off_words(others)
 
 
 def turn(id_, on):
-    ch, own = choices(), {}
     me = next((x for x in entries() if x["id"] == id_), None)
     if me is None:
         return False, "That shortcut isn't in your config any more"
-    _turn(ch, own, me, on)
-    ok, words = _save(ch, own)
+    if id_.startswith("own:"):
+        name = id_[4:]
+        if not on:
+            SESSION.setdefault("own", {})[id_] = HS.keys_for(name)
+        HS.save_keys(name, (SESSION.get("own", {}).get(id_) or _own_default(id_)) if on else "")
+        ok = True
+    else:
+        ok, words = _edit([(id_, "on", on)])
     return ok, f"{me['name']} is {'on' if on else 'off'}" if ok else words
 
 
-def reset(id_):
-    """The keys your config (or Orb-it) gave it."""
-    ch, own = choices(), {}
-    if id_.startswith("own:"):
-        own[id_[4:]] = next(b[3] for b in HS.BINDS if b[0] == id_[4:])
-    else:
-        ch["changed"].pop(id_, None)
-    ok, words = _save(ch, own)
-    return ok, "Back to its own keys" if ok else words
+def undo(id_):
+    """The keys it had when Orb-it opened."""
+    was = SESSION["was"].get(id_)
+    if not was:
+        return False, "There's nothing to undo"
+    return set_keys(id_, shown(was), override=True, exact=was)
 
 
 def add(do, arg, name, text, override=False):
-    ch, own = choices(), {}
     keys = DT.key_to_hypr(text)
-    others = [x for x in entries() if x["on"] and not x["submap"] and plain(x["keys"]) == plain(keys)]
+    others = _have(entries(), "", "", keys)
     if others and not override:
         return False, f"{text} is already used for {others[0]['name']}"
-    for x in others:
-        _turn(ch, own, x, False)
-    ch["added"].append({"id": f"{int(time.time() * 1000):x}", "keys": keys, "do": do, "arg": arg, "name": name})
-    ok, words = _save(ch, own)
-    return ok, f"Added {text}: {name}" if ok else words
+    jobs, own = _off(others)
+    ok, words = _edit(jobs, _line({"do": do, "arg": arg, "name": name, "keys": keys}))
+    if ok:
+        for x in own:
+            HS.save_keys(x[4:], "")
+    return ok, f"Added {text}: {name}" + _off_words(others) if ok else words
+
+
+def _line(a):
+    lua = action_lua(a)
+    return lua and f"hl.bind({HL.quote(a['keys'])}, {lua}, {{ description = {HL.quote(a.get('name') or '')} }})" + \
+        ("" if a.get("on", True) else ":set_enabled(false)")
 
 
 def remove(id_):
-    """Gone from Hyprland and from the list. One you added is deleted; one of your config's (its line stays there) or
-    of Orb-it's can be brought back: restore. (ok, what happened)."""
-    if id_.startswith("add:"):
-        return delete(id_)
+    """Out of the config (its line goes). It can be put back while Orb-it is open: restore. (ok, what happened)."""
     me = next((x for x in entries() if x["id"] == id_), None)
     if me is None:
         return False, "That shortcut isn't in your config any more"
-    ch, own = choices(), {}
-    ch["removed"] = sorted({*ch["removed"], id_})
     if id_.startswith("own:"):
-        own[id_[4:]] = ""
-    ok, words = _save(ch, own)
+        SESSION["removed"].append({"id": id_, "keys": HS.keys_for(id_[4:]), "path": "", "at": 0, "name": me["name"], "tag": time.time()})
+        _hide(id_, True)
+        HS.save_keys(id_[4:], "")
+        return True, f"Removed: {me['name']}"
+    was = SESSION["was"].pop(id_, None)
+    ok, words = _edit([(id_, "remove", None)])
+    if ok:
+        SESSION["removed"][-1].update(name=me["name"], keys=me["keys"], tag=time.time(), was=was)
+    elif was:
+        SESSION["was"][id_] = was
     return ok, f"Removed: {me['name']}" if ok else words
 
 
-def restore(id_):
-    """A removed one again, with the keys it had (Orb-it's own: the keys Orb-it gives it)."""
-    ch, own = choices(), {}
-    ch["removed"] = [x for x in ch["removed"] if x != id_]
-    if id_.startswith("own:"):
-        own[id_[4:]] = next(b[3] for b in HS.BINDS if b[0] == id_[4:])
-    ok, words = _save(ch, own)
-    return ok, "It's back" if ok else words
+def removed():
+    """[{"tag", "name", "keys"}]: what you've removed since Orb-it opened."""
+    return [{"tag": r["tag"], "name": r["name"], "keys": DT.key_to_hypr(r["keys"]) if r["id"].startswith("own:") else r["keys"]}
+            for r in SESSION["removed"]]
 
 
-def delete(id_):
+def restore(tag):
+    r = next((x for x in SESSION["removed"] if x["tag"] == tag), None)
+    if r is None:
+        return False, "It can't be brought back any more"
+    if r["id"].startswith("own:"):
+        _hide(r["id"], False)
+        HS.save_keys(r["id"][4:], r["keys"] or _own_default(r["id"]))
+        SESSION["removed"].remove(r)
+        return True, f"It's back: {r['name']}"
+    if not r["path"] or _read(r["path"]) != r["stamp"]:
+        return False, "Your config was edited since, so Orb-it can't put it back by itself"
+    ok, words = _edit([], put_back=r)
+    if ok and r.get("was") and words.get(r["id"]):
+        SESSION["was"][words[r["id"]]] = r["was"]
+    return ok, f"It's back: {r['name']}" if ok else words
+
+
+def move_in():
+    """Changes made before version 54 were kept beside the config (hypr-shortcuts.json): into the config, once."""
     ch = choices()
-    ch["added"] = [a for a in ch["added"] if "add:" + a["id"] != id_]
-    ok, words = apply(ch)
-    return ok, "Removed" if ok else words
+    if not included():
+        return
+    try:
+        old = open(lua_path()).read() != LUA
+    except OSError:
+        old = True
+    if old:                                                           # (from here on it only takes notes)
+        _put(lua_path(), LUA)
+        with open(HS.main_config("lua")) as f:
+            lines = f.readlines()
+        _write_main(HS.main_config("lua"), "".join(
+            f'pcall(require, "orbit-keys")   {MARK}\n' if MARK_START in l else l for l in lines))
+        _reload()
+    gone = {i for i in ch["removed"] if not i.startswith("own:")}
+    if not (ch["changed"] or ch["added"] or gone):
+        return
+    shutil.copy2(CHOICES, CHOICES + ".before-" + time.strftime("%Y%m%d-%H%M%S"))
+    there = {e["id"] for e in _noted()}
+    jobs = [(i, "remove", None) for i in sorted(gone & there)]
+    for i, v in ch["changed"].items():
+        if i in there and i not in gone:
+            jobs.append((i, "on", False) if v is False else (i, "keys", v))
+    lines = "\n".join(x for x in map(_line, ch["added"]) if x)
+    left = []
+    if jobs:
+        ok, _w = _edit(jobs)
+        if not ok:                                                    # (one that can't be: the others still go in)
+            now = {}
+            for i, do, v in jobs:
+                ok, w = _edit([(now.get(i, i), do, v)])
+                if not ok:
+                    left.append(f"{i}: {w}")
+                else:
+                    was = {**{j: j for j in there}, **now}
+                    now = {a: w.get(b, b) for a, b in was.items()}
+    for x in lines.splitlines():
+        ok, w = _edit([], x)
+        if not ok:
+            left.append(f"{x}: {w}")
+    SESSION["was"], SESSION["removed"] = {}, []
+    _put(CHOICES, json.dumps({"removed": [i for i in ch["removed"] if i.startswith("own:")]}, indent=1) + "\n")
+    return left
