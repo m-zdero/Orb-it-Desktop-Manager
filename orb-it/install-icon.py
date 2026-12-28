@@ -80,8 +80,8 @@ def main():
             os.utime(d, None)
         except OSError:
             pass
-    for cmd in (["gtk-update-icon-cache", "-q", "-t", "-f", os.path.join(DATA, "icons", "hicolor")],
-                ["update-desktop-database", os.path.join(DATA, "applications")]):
+    # (no icon index here: icons that apps add later wouldn't be found. Orb-it sets an old one aside when it starts)
+    for cmd in (["update-desktop-database", os.path.join(DATA, "applications")],):
         if shutil.which(cmd[0]):
             subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
     others = []

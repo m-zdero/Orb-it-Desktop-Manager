@@ -205,7 +205,14 @@ def render(k=None):
         for label, keys, cmd, alone in binds:
             flags = ", { release = true }" if alone else ""
             if label == mission:                          # Hyprland tells the launcher itself (at once), then the
+                if alone:                                 # with another key pressed meanwhile, it wasn't on its own
+                    out += ["-- Super counts as pressed on its own only if no other key was pressed while it was held",
+                            "local last_down, last_up",
+                            'pcall(hl.on, "input.keyboard.key", function(code, _, state)',
+                            "    if state == 0 then last_up = code else last_down = code end",
+                            "end)"]
                 out += [f"hl.bind({_lua_str(keys)}, function()   -- {label}",           # script makes sure it's running
+                        *(["    if last_down and last_down ~= last_up then return end"] if alone else []),
                         "    local try = pcall or function(f) f() return true end",
                         f'    local sent = try(function() hl.dispatch(hl.dsp.event("{MISSION_EVENT}")) end)',
                         f'    hl.dispatch(hl.dsp.exec_cmd({_lua_str(cmd)} .. (sent and " --sent" or "")))',

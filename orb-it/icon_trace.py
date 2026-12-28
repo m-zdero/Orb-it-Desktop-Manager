@@ -36,6 +36,21 @@ EXAMPLES = ("gamepad-2", "music", "camera", "message-circle", "folder", "globe")
 
 
 # ------------------------------------------------------------------ the app's own icon
+def _in_folders(name):
+    """The icon's file, looked for in your own icon folders (and FlowOS's for its Windows apps): a theme's index can be
+    out of date, and some apps only leave a picture there. The largest; an SVG before all."""
+    data = os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share")
+    found = []
+    for base in (os.path.join(data, "icons", "hicolor"), os.path.join(HOME, ".icons", "hicolor"),
+                 os.path.join(data, "flowos", "winengine-icons"), os.path.join(data, "pixmaps")):
+        for root, _d, files in os.walk(base):
+            for ext in (".svg", ".png", ".xpm"):
+                if name + ext in files:
+                    p = os.path.join(root, name + ext)
+                    found.append((ext == ".svg", os.path.getsize(p), p))
+    return max(found)[2] if found else None
+
+
 def find_original(name, theme):
     """(file of the app's own icon, its SVG source or None), in the icon theme it had before Lines. Call from
     the main thread (Gtk)."""
@@ -54,6 +69,9 @@ def find_original(name, theme):
             best = best or f
             if f.endswith(".svg") and svg is None:
                 svg = f
+    if best is None and os.path.basename(name) == name:
+        best = _in_folders(name)
+        svg = best if best and best.endswith(".svg") else None
     return best, svg
 
 

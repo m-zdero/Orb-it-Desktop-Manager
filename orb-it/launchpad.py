@@ -233,6 +233,7 @@ def launchpad(win):
         flow.set_max_children_per_line(8)
         flow.set_min_children_per_line(6)
         flow.set_homogeneous(True)
+        flow.set_valign(Gtk.Align.START)                   # (a few: their own size, not stretched to fill)
         box.pack_start(_scrolled(flow, 200), False, False, 0)
         colour = "#e8e8ec"
         try:

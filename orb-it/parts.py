@@ -615,11 +615,29 @@ def app_icon_svg():
     return _restyled_svg(svg).replace('viewBox="0 0 64 64"', 'width="64" height="64" viewBox="0 0 64 64"', 1)
 
 
+def drop_icon_index(base):
+    """Your own icon folder's index (icon-theme.cache), set aside. Orb-it used to make one, and GTK believes it even
+    once apps have added icons since: those aren't found. Without one GTK looks in the folder itself."""
+    old = os.path.join(base, "icon-theme.cache")
+    if not os.path.exists(old):
+        return False
+    import shutil
+    keep = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache"), "orbs")
+    try:
+        os.makedirs(keep, exist_ok=True)
+        shutil.move(old, os.path.join(keep, "hicolor-icon-theme.cache.set-aside"))
+        os.utime(base, None)                                   # (apps that are open look again)
+    except OSError:
+        return False
+    return True
+
+
 def refresh_app_icon():
     """Keep the icon apps show for Orb-it (when the icon theme isn't Lines, which has its own line-drawn one) in
-    the current style. Only writes, and asks for the icon cache to be refreshed, when it has changed."""
+    the current style. Only writes when it has changed."""
     data = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
     base = os.path.join(data, "icons", "hicolor")
+    drop_icon_index(base)
     path = os.path.join(base, "scalable", "apps", "orb-it.svg")
     svg = app_icon_svg() + "\n"
     try:
@@ -636,14 +654,6 @@ def refresh_app_icon():
         os.utime(base, None)
     except OSError:
         return False
-    import shutil
-    import subprocess
-    if shutil.which("gtk-update-icon-cache"):
-        try:
-            subprocess.Popen(["gtk-update-icon-cache", "-q", "-t", "-f", base], stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, start_new_session=True)
-        except OSError:
-            pass
     return True
 
 
