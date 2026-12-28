@@ -517,10 +517,34 @@ def theme_index(eng):
             f"[scalable/apps]\nSize=48\nMinSize=8\nMaxSize=512\nType=Scalable\nContext=Applications\n")
 
 
+DRAWN_FOR = set()          # icons you drew that only a launcher which no longer looks like their app still names
+
+
+def find_drawn():
+    """An icon you drew stays with its app when the launcher changes (its command, say): the name it was drawn under is
+    kept, unless another app has that name for its own."""
+    mine, asked = set(), set()
+    for f in os.listdir(APPS_OUT) if os.path.isdir(APPS_OUT) else ():
+        if f.endswith(".svg"):
+            try:
+                with open(os.path.join(APPS_OUT, f), encoding="utf-8", errors="replace") as fh:
+                    if MARK not in fh.read(600):
+                        mine.add(f[:-4])
+            except OSError:
+                pass
+    for did, path, _base in scan() if mine else ():
+        d, _l = read_desktop(path)
+        orig = (d or {}).get("X-LineIcons-OriginalIcon") or (d or {}).get("Icon", "")
+        if orig in mine:
+            (mine.discard if is_app_specific(orig, did[:-8], d) else asked.add)(orig)
+    DRAWN_FOR.clear()
+    DRAWN_FOR.update(mine & asked)
+
+
 def icon_name_for(stem, d):
     """(the name its icon has in Lines, whether its launcher has to be given that name)."""
     orig = d.get("X-LineIcons-OriginalIcon") or d.get("Icon", "")
-    if orig and not orig.startswith("/") and is_app_specific(orig, stem, d):
+    if orig and not orig.startswith("/") and (is_app_specific(orig, stem, d) or orig in DRAWN_FOR):
         return orig, False
     return "lines-" + re.sub(r"[^A-Za-z0-9._+-]", "-", stem), True
 
@@ -547,6 +571,7 @@ def sync(args):
         # own icons back (and stay that way until Lines is the theme again); icons are still drawn, ready
         put_back(args.dry_run, quiet=True)
     log, rows, claimed, users = [], [], {}, {}
+    find_drawn()
     chosen = chosen_by_you(eng)
     write_if_changed(os.path.join(THEME, "index.theme"), theme_index(eng), args.dry_run, log, "theme")
     for did, path, base in scan():
@@ -601,6 +626,10 @@ def sync(args):
             if existing is None or MARK in existing:   # never touch hand-made icons
                 write_if_changed(out, eng.svg(glyph, d.get("Name", stem), d), args.dry_run, log, "icon")
 
+        if not needs_edit and mode == "inplace" and d.get("X-LineIcons-OriginalIcon") and d.get("Icon") != orig:
+            # it was given a lines- name, and has its own again: that name back in the launcher
+            write_if_changed(edit_target, "\n".join(set_keys(lines, {"Icon": orig, "X-LineIcons-OriginalIcon": None})) + "\n",
+                             args.dry_run, log, "launcher")
         if needs_edit and active:
             if mode == "inplace":
                 if not d.get("X-LineIcons-OriginalIcon"):

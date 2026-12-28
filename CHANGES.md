@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-28 08:56
+fixed problem with apps losing newly created lines icons
+
 ## 2026-12-28 08:50
 fixed issue with flatpack apps using the line icons
 
