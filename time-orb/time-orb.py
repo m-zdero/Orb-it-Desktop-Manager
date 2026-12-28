@@ -29,6 +29,7 @@ gi.require_version('Gtk', '3.0')
 gi.require_version('GtkLayerShell', '0.1')
 from gi.repository import Gtk, Gdk, GdkPixbuf, Gio, GLib, GtkLayerShell
 import orb_keyboard  # noqa: E402  (orbs/common: the keyboard for an open orb)
+import tray_names  # noqa: E402  (orbs/common: what tray icons are called)
 
 CSS = b"""
 window { background-color: transparent; }
@@ -131,7 +132,7 @@ SET = TH.settings("time-orb", {
 SKY = SET["panel_moon"] or SET["panel_weather"]          # the panel has a Sky report at all
 WEATHER_ON = SET["orb_shows"] in ("weather", "alternating") or SET["panel_weather"]
 FADE_S = 1.5                                             # with "alternating": how long one fades into the other
-IGNORE_APPS = [str(a) for a in SET["hidden_tray"]]
+IGNORE_APPS = [str(a) for a in SET["hidden_tray"]]       # (matched by tray_names: also by program and known names)
 CLOCK_FMT = ("%H:%M" if SET["clock_24h"] else "%I:%M") + (":%S" if SET["seconds"] else "") + ("" if SET["clock_24h"] else " %p")
 
 # toggle-time-orb.sh (Meta+F11) reads this to send SIGUSR1 to the right process.
@@ -340,6 +341,7 @@ class SNIWatcher:
     """Tracks tray items without blocking the UI (all D-Bus calls are async)."""
     def __init__(self, on_change):
         self.on_change, self.items = on_change, {}
+        self._programs = {}                       # an item's bus name → its program
         self._notify_id = 0
         self._stale = set()                       # items with a re-read already scheduled
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
@@ -409,6 +411,7 @@ class SNIWatcher:
 
     def _on_reg(self, c, s, p, i, sig, params, u): self._add_item(params.unpack()[0])
     def _on_unreg(self, c, s, p, i, sig, params, u):
+        self._programs.pop(self._split(params.unpack()[0])[0], None)
         if self.items.pop(params.unpack()[0], None) is not None:
             self._changed()
 
@@ -446,6 +449,23 @@ class SNIWatcher:
         return service, "/StatusNotifierItem"
 
     def _add_item(self, service):
+        """Reads an item, once it's known which program it belongs to (for "Hidden apps")."""
+        bus_name = self._split(service)[0]
+        if bus_name in self._programs:
+            self._read_item(service)
+            return
+
+        def got(conn, res):
+            try:
+                self._programs[bus_name] = tray_names.program(conn.call_finish(res).unpack()[0])
+            except GLib.Error:
+                self._programs[bus_name] = ""
+            self._read_item(service)
+        self.bus.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                      "GetConnectionUnixProcessID", GLib.Variant("(s)", (bus_name,)), GLib.VariantType("(u)"),
+                      Gio.DBusCallFlags.NONE, 1000, None, got)
+
+    def _read_item(self, service):
         bus_name, obj_path = self._split(service)
         def done(conn, res):
             try:
@@ -454,7 +474,9 @@ class SNIWatcher:
                 return
             title = str(props.get("Title", props.get("Id", "App")))
             app_id = str(props.get("Id", ""))
-            if any(x.lower() in (title + app_id).lower() for x in IGNORE_APPS):
+            if tray_names.hidden(app_id, title, self._programs.get(bus_name, ""), IGNORE_APPS):
+                if self.items.pop(service, None) is not None:
+                    self._changed()
                 return
             self.items[service] = {"bus": bus_name, "path": obj_path, "title": title, "id": app_id,
                                    "icon_name": props.get("IconName", ""), "icon_theme_path": props.get("IconThemePath", ""),

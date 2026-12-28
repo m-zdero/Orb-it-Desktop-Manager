@@ -1104,14 +1104,16 @@ def clock_entry(store, key):
     return box
 
 
-def chips(store, key, what="app"):
-    """A list of names as removable chips, plus 'Add'."""
+def chips(store, key, what="app", offer=None, offer_title=""):
+    """A list of names as removable chips, plus 'Add'. offer() → [(name to keep, words to show)]: ready choices
+    above the box for typing a name, looked up in the background each time it opens."""
     flow = Gtk.FlowBox()
     flow.set_selection_mode(Gtk.SelectionMode.NONE)
     flow.set_max_children_per_line(8)
     flow.set_column_spacing(4)
     flow.set_row_spacing(4)
     flow.get_style_context().add_class("chipflow")      # (its buttons get the ordinary ring: chips' CSS)
+    shown = {}                                           # name kept → the words it was picked by
 
     def fill():
         for c in flow.get_children():
@@ -1119,7 +1121,7 @@ def chips(store, key, what="app"):
         for name in store.get(key) or []:
             chip = Gtk.Box(spacing=6)
             chip.get_style_context().add_class("chip")
-            chip.pack_start(label(name), False, False, 0)
+            chip.pack_start(label(shown.get(name, name)), False, False, 0)
             x = Gtk.Button(label="×")
             x.get_style_context().add_class("chipx")
             x.set_tooltip_text(f"Remove {name}")
@@ -1145,8 +1147,36 @@ def chips(store, key, what="app"):
         ok.connect("clicked", commit)
         pbox.pack_start(e, True, True, 0)
         pbox.pack_start(ok, False, False, 0)
-        pbox.show_all()
-        pop.add(pbox)
+        if offer is None:
+            pop.add(pbox)
+            pbox.show_all()
+        else:
+            whole = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            whole.set_border_width(10)
+            pbox.set_border_width(0)
+            picks = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            whole.pack_start(label(offer_title, "sub"), False, False, 0)
+            whole.pack_start(picks, False, False, 0)
+            whole.pack_start(label("Or type a name:", "sub"), False, False, 0)
+            whole.pack_start(pbox, False, False, 0)
+            pop.add(whole)
+
+            def pick(n, words):
+                shown[n] = words
+                e.set_text(n)
+                commit()
+
+            def found(rows):
+                rows = [] if isinstance(rows, Exception) else [r for r in rows if r[0] not in (store.get(key) or [])]
+                for c in picks.get_children():
+                    picks.remove(c)
+                for n, words in rows:
+                    picks.pack_start(button(words, lambda n=n, w=words: pick(n, w)), False, False, 0)
+                if not rows:
+                    picks.pack_start(label("Nothing else right now", "sub"), False, False, 0)
+                picks.show_all()
+            pop.connect("show", lambda *_: in_background(offer, found))
+            whole.show_all()
         add.set_popover(pop)
         flow.add(add)
         for c in flow.get_children():          # each cell: room round it for the focus ring (a cell cuts off

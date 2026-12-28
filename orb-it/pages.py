@@ -12,6 +12,7 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
 import parts as P
+import tray_names as TN                          # noqa: E402  (what tray icons are called)
 import pkg_hint as PH                           # noqa: E402  (install commands for this computer)
 from parts import card, row, label, button, dot
 
@@ -5357,7 +5358,7 @@ def time_(win):
     tr.pack_start(row("Show app tray icons", "In the dropdown",
                       P.switch(TIME, "tray_icons")), False, False, 0)
     tr.pack_start(row("Hidden apps", "Their tray icons never show"), False, False, 0)
-    tr.pack_start(P.chips(TIME, "hidden_tray"), False, False, 0)
+    tr.pack_start(P.chips(TIME, "hidden_tray", offer=TN.in_tray, offer_title="In your tray now:"), False, False, 0)
     tr.pack_start(row("Quick controls visible", "Volume, brightness, Wi-Fi, Bluetooth, airplane mode",
                       P.switch(TIME, "quick_controls")), False, False, 0)
     right.pack_start(tr, False, False, 0)

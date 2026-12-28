@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-27 21:06
+fixed app exlusion in system tray
+
 ## 2026-12-27 20:39
 fixed location information for weather
 
