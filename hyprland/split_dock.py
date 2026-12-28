@@ -782,7 +782,7 @@ class Dock(Gtk.Window):
     KEYS_IDLE_MS = 10000
 
     def take_keys(self):
-        """The dock takes the keyboard: shown (even when it hides), the app you're in ready, arrows to move,
+        """The dock takes the keyboard: shown (even when it hides), the rocket ready, arrows to move,
         Enter to open, Esc to leave. Meta+Space again, opening an app, or 10 s without a key gives it back."""
         if self.keys_on:
             self.give_keys()
@@ -795,15 +795,12 @@ class Dock(Gtk.Window):
         GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)
         self.present()
         self.grid.grab_focus()
-        GLib.timeout_add(int((RISE_S + ORB_GROW_S) * 1000) + 120, self._focus_current)   # (once the apps are out)
+        GLib.timeout_add(int((RISE_S + ORB_GROW_S) * 1000) + 120, self._focus_rocket)   # (still, once the apps are out)
         self._keys_later()
 
-    def _focus_current(self):
-        if not self.keys_on:
-            return False
-        order = self.left.get_children() + [self.grid] + self.right.get_children()
-        target = next((x for x in order if getattr(x, "active", False)), None)
-        (target or self.grid).grab_focus()
+    def _focus_rocket(self):
+        if self.keys_on and self.get_focus() not in self.left.get_children() + self.right.get_children():
+            self.grid.grab_focus()                          # (unless an arrow already moved on)
         return False
 
     def give_keys(self):
@@ -838,7 +835,7 @@ class Dock(Gtk.Window):
         nxt = {Gdk.KEY_Right: 1, Gdk.KEY_Down: 1, Gdk.KEY_Left: -1, Gdk.KEY_Up: -1}.get(ev.keyval)
         if nxt is None:
             return False
-        cur = next((i for i, x in enumerate(order) if x.has_focus()), None)
+        cur = next((i for i, x in enumerate(order) if x is self.get_focus()), None)
         i = 0 if cur is None else max(0, min(len(order) - 1, cur + nxt))
         order[i].grab_focus()
         return True

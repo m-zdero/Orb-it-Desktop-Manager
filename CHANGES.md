@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-27 22:25
+Meta+Space defaults to the app launcher on the task bar
+
 ## 2026-12-27 22:18
 fixed the dropdown for windows engine
 
