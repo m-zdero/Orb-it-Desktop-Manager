@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-28 08:11
+fixed orb-it app to redraw when tiling manager changes it's size to prevent stretching
+
 ## 2026-12-27 23:52
 fixed shortcut syncing
 

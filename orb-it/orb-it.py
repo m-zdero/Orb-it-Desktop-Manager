@@ -184,7 +184,7 @@ def col(name, default):
 CSS = """
 window, .root { background-color: transparent; }
 #root { background-color: @bg; border-radius: 20px; }
-#nav { background-color: @nav; border-radius: 20px 0 0 20px; padding: 22px 14px; }
+#nav { background-color: @nav; border-radius: 20px 0 0 20px; padding: 22px 12px; }
 #page { padding: 26px 30px; }
 #page.headless { padding-top: 4px; }
 #pagehead { padding: 26px 30px 14px 30px; border-bottom: 1px solid transparent; }
@@ -204,6 +204,13 @@ window, .root { background-color: transparent; }
 .navbtn.on { background-color: @raised; }
 .navbtn.on label { font-weight: 600; }
 .navbtn label { font-size: 14px; color: #c9d4db; }
+window.short #nav { padding-top: 14px; padding-bottom: 12px; }
+window.short .navbtn { padding-top: 4px; padding-bottom: 4px; }
+window.short .divider { margin-top: 4px; margin-bottom: 4px; }
+window.short #pagehead { padding-top: 16px; padding-bottom: 10px; }
+window.shorter #nav { padding-top: 8px; padding-bottom: 8px; }
+window.shorter .navbtn { padding-top: 1px; padding-bottom: 1px; }
+window.shorter #pagehead { padding-top: 10px; padding-bottom: 6px; }
 .divider { background-color: @raised; min-height: 1px; margin: 8px 6px; }
 .btn { background-image: none; background-color: @control; border: none; box-shadow: none; border-radius: 10px;
        padding: 6px 16px; min-height: 24px; font-size: 14px; }
@@ -516,12 +523,50 @@ def _content(sw):
     c = sw.get_child()
     return c.get_child() if isinstance(c, Gtk.Viewport) and c.get_child() is not None else c
 
+
+class AnySize(Gtk.Bin):
+    """Holds the window's content and never says it needs more room than it's given. A tiling desktop decides the
+    window's size; one that insists on more is squashed into its tile. What can't fit is cut off at the edge."""
+    __gtype_name__ = "OrbitAnySize"
+
+    def do_get_request_mode(self):
+        return Gtk.SizeRequestMode.CONSTANT_SIZE
+
+    def do_get_preferred_width(self):
+        return 1, max(1, self.get_child().get_preferred_width()[1])
+
+    def do_get_preferred_height(self):
+        return 1, max(1, self.get_child().get_preferred_height()[1])
+
+    def do_size_allocate(self, a):
+        self.set_allocation(a)
+        ch, r = self.get_child(), Gdk.Rectangle()
+        r.x, r.y = a.x, a.y
+        r.width = max(a.width, ch.get_preferred_width()[0])
+        r.height = max(a.height, ch.get_preferred_height_for_width(r.width)[0])
+        ch.size_allocate(r)
+
+
+class Fitting(Gtk.ScrolledWindow):
+    """As tall as what's in it, or as tall as there's room for, scrolling the rest (a card over a short window)."""
+    __gtype_name__ = "OrbitFitting"
+
+    def do_get_request_mode(self):
+        return Gtk.SizeRequestMode.HEIGHT_FOR_WIDTH
+
+    def do_get_preferred_width(self):
+        return self.get_child().get_preferred_width()
+
+    def do_get_preferred_height_for_width(self, width):
+        return 60, max(60, self.get_child().get_preferred_height_for_width(width)[1])
+
+
 class Window(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Orb-it")
         self.set_decorated(False)
         self.set_default_size(1200, 880)
-        self.set_size_request(420, 360)       # narrow: icons-only sidebar and one column of cards
+        self.set_size_request(260, 200)       # (small, so a tile of any size is drawn at its size: see AnySize)
         screen = self.get_screen()
         visual = screen.get_rgba_visual()
         if visual:
@@ -559,7 +604,9 @@ class Window(Gtk.ApplicationWindow):
         self.add(overlay)
         root = Gtk.Box()
         root.set_name("root")
-        overlay.add(root)
+        anysize = AnySize()
+        anysize.add(root)
+        overlay.add(anysize)
 
         self.stack = Gtk.Stack()
         self.stack.set_transition_type(Gtk.StackTransitionType.NONE)
@@ -758,14 +805,27 @@ class Window(Gtk.ApplicationWindow):
         div = Gtk.Box()                                 # the line, then Universe-all heading the orbs
         div.get_style_context().add_class("divider")
         nav.pack_start(div, False, False, 0)
-        nav.pack_start(item("all", "Universe-all", "all"), False, False, 0)
-        nav.pack_start(item("trajectory", "Trajectory", "trajectory"), False, False, 0)
-        nav.pack_start(item("launchpad", "Launchpad", "launchpad"), False, False, 0)
-        nav.pack_start(item("mission", "Mission Control", "mission"), False, False, 0)
-        nav.pack_start(item("shortcuts", "Shortcuts", "shortcuts"), False, False, 0)
+        pages_ = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)     # these scroll if there's no room for all
+        pages_.set_margin_start(2)
+        pages_.set_margin_end(2)
+        sc = self._nav_scroll = Gtk.ScrolledWindow()
+        sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.EXTERNAL)
+        sc.set_propagate_natural_height(True)
+        sc.set_min_content_height(1)
+        sc.add(pages_)
+        nav.pack_start(sc, True, True, 0)
+        self._nav_boxes, self._nav_brand, self._short = [nav, pages_], bb, 0
+        pages_.pack_start(item("all", "Universe-all", "all"), False, False, 0)
+        pages_.pack_start(item("trajectory", "Trajectory", "trajectory"), False, False, 0)
+        pages_.pack_start(item("launchpad", "Launchpad", "launchpad"), False, False, 0)
+        pages_.pack_start(item("mission", "Mission Control", "mission"), False, False, 0)
+        pages_.pack_start(item("shortcuts", "Shortcuts", "shortcuts"), False, False, 0)
         for key in ("inbox", "system", "workspace", "time", "focus"):
-            nav.pack_start(item(key, key.capitalize(), key), False, False, 0)
-        nav.pack_end(item("doctor", "Doctor", "doctor"), False, False, 0)
+            pages_.pack_start(item(key, key.capitalize(), key), False, False, 0)
+        doctor = item("doctor", "Doctor", "doctor")
+        doctor.set_margin_start(2)
+        doctor.set_margin_end(2)
+        nav.pack_end(doctor, False, False, 0)
         div2 = Gtk.Box()
         div2.get_style_context().add_class("divider")
         nav.pack_end(div2, False, False, 0)
@@ -774,12 +834,14 @@ class Window(Gtk.ApplicationWindow):
         return nav
 
     COMPACT_BELOW = 1000                                 # narrower than this: the sidebar shows icons only
+    SHORT_BELOW = (700, 580)                             # shorter than these: closer together, then closer still
 
     def _fit_nav(self, _w, alloc):
         compact = alloc.width < self.COMPACT_BELOW
-        if compact == self._compact:
+        short = sum(alloc.height < h for h in self.SHORT_BELOW)
+        if (compact, short) == (self._compact, self._short):
             return
-        self._compact = compact
+        self._compact, self._short = compact, short
 
         def apply():
             for w in self._nav_words:
@@ -787,8 +849,24 @@ class Window(Gtk.ApplicationWindow):
             self.nav.set_size_request(64 if compact else 236, -1)
             for b in self.nav_buttons.values():
                 b.set_tooltip_text(b.name if compact else None)
+            ctx = self.get_style_context()
+            for i, c in enumerate(("short", "shorter")):
+                (ctx.add_class if self._short > i else ctx.remove_class)(c)
+            for b in self._nav_boxes:
+                b.set_spacing((4, 2, 0)[self._short])
+            self._nav_brand.set_margin_bottom((22, 8, 2)[self._short])
+            GLib.timeout_add(60, self._nav_show_page)
             return False
         GLib.idle_add(apply)                              # (not while GTK is allocating)
+
+    def _nav_show_page(self):
+        """The current page's icon, scrolled into view when the sidebar is too short for all of them."""
+        b, sc = self.nav_buttons.get(self._page_now()), self._nav_scroll
+        if b is not None and b.is_ancestor(sc):
+            at = b.translate_coordinates(_content(sc), 0, 0)
+            if at:
+                sc.get_vadjustment().clamp_page(at[1], at[1] + b.get_allocated_height())
+        return False
 
     def _launcher_set_up(self):
         """Mission Control's launcher is here to run (else no "Not running" dot for it)."""
@@ -827,6 +905,7 @@ class Window(Gtk.ApplicationWindow):
         for k, b in self.nav_buttons.items():
             ctx = b.get_style_context()
             (ctx.add_class if k == key else ctx.remove_class)("on")
+        self._nav_show_page()
 
     def offer(self, text, button_label, on_click, secs=6):
         """A line with one button over the bottom of the window; it goes away after secs if not clicked."""
@@ -943,11 +1022,14 @@ class Window(Gtk.ApplicationWindow):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
         box.get_style_context().add_class("card")
         box.get_style_context().add_class("sheet")
-        box.set_size_request(440, -1)
+        box.set_size_request(max(200, min(440, self.get_allocated_width() - 24)), -1)
         holder = Gtk.EventBox()                  # clicks on the card don't reach the scrim
         holder.set_visible_window(False)
         holder.connect("button-press-event", lambda *_: True)
-        holder.add(box)
+        fit = Fitting()                          # (a window shorter than the card: it scrolls)
+        fit.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        fit.add(box)
+        holder.add(fit)
         holder.set_halign(Gtk.Align.CENTER)
         holder.set_valign(Gtk.Align.CENTER)
         box.pack_start(label(title, "big", wrap=True), False, False, 0)
