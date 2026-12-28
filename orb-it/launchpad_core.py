@@ -106,7 +106,7 @@ def kind_of(d):
 
 
 def installed_apps():
-    """[{"id", "name", "kind", "key"}] of the apps a launcher shows (first launcher of each id wins).
+    """[{"id", "name", "kind", "key", "exec"}] of the apps a launcher shows (first launcher of each id wins).
     key: how the dock knows the app (its id without .desktop, in lower case)."""
     out, seen = [], set()
     for base in APP_DIRS:
@@ -128,7 +128,7 @@ def installed_apps():
                 if d.get("X-LineIcons-Source"):                # Lines' own copy of a system launcher
                     pass
                 out.append({"id": did, "name": d.get("Name") or did[:-8], "kind": kind_of(d),
-                            "key": app_key(did)})
+                            "key": app_key(did), "exec": d.get("Exec") or ""})
     out.sort(key=lambda a: a["name"].lower())
     return out
 

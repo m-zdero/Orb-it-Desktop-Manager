@@ -366,6 +366,45 @@ def _group(e):
     return "Other"
 
 
+def _command(text):
+    """A command, for telling whether two are the same: no %U and the like, and its program without the folder."""
+    p = re.sub(r"\s%[a-zA-Z]\b", "", " " + str(text)).split()
+    return " ".join([os.path.basename(p[0].strip("'\"")), *p[1:]]) if p else ""
+
+
+def _does(e):
+    """Which of ACTIONS it is, and what with: ("close", ""), ("go", "3"), ("app", "org.x"), ("cmd", "foot"); or None."""
+    act, a = e.get("act") or "", (e.get("args") or {}).get("1")
+    t = a if isinstance(a, dict) else {}
+    ws = t.get("workspace")
+    if e.get("submap"):
+        return None                                       # (only in that mode)
+    if act in ("exec_cmd", "exec_raw") and isinstance(a, str):
+        m = re.fullmatch(r"gtk-launch '?([^'\s]+)'?", a.strip())
+        return ("app", m.group(1).removesuffix(".desktop")) if m else ("cmd", _command(a))
+    if act == "focus" and ws is not None:
+        n = re.fullmatch(r"[emr]?([+-])1", str(ws))
+        return ("next" if n.group(1) == "+" else "prev", "") if n else ("go", str(ws))
+    if act == "window.move" and ws is not None:
+        return ("send", str(ws))
+    if act in ("window.float", "window.pin", "window.fullscreen") and t.get("action", "toggle") != "toggle":
+        return None
+    if act == "window.fullscreen" and t.get("mode") not in (None, "fullscreen", 0):
+        return None                                       # (maximizing is another thing)
+    fixed = {"window.close": "close", "window.fullscreen": "fullscreen", "window.float": "float", "window.pin": "pin",
+             "window.center": "center", "reload_config": "reload"}
+    return (fixed[act], "") if act in fixed else None
+
+
+def taken(all_, do, arg="", exec_=""):
+    """The entry that already does this, on or off, or None. One that uses the mouse doesn't count: you may want keys
+    for it too. exec_: how an app is started, since your config may start it by its command."""
+    want = [(do, str(arg).removesuffix(".desktop") if do == "app" else _command(arg) if do == "cmd" else str(arg))]
+    if do == "app" and _command(exec_):
+        want.append(("cmd", _command(exec_)))
+    return next((x for x in all_ if x.get("does") in want and not x["mouse"]), None)
+
+
 def _path(src):
     p = str(src or "").removeprefix("@")
     return os.path.normpath(os.path.join(DT.config_dir(), p)) if p else ""
@@ -425,7 +464,7 @@ def entries():
         keys, id_ = HS.keys_for(name), "own:" + name
         if keys or id_ not in hidden:
             out.append({"id": id_, "name": words, "group": "Orb-it", "keys": DT.key_to_hypr(keys or default),
-                        "on": bool(keys), "where": "", "detail": "", "submap": "", "mouse": False})
+                        "on": bool(keys), "where": "", "detail": "", "submap": "", "mouse": False, "does": None})
     for e in _noted():
         if e["gone"]:
             continue
@@ -433,7 +472,8 @@ def entries():
         out.append({"id": e["id"], "name": _name(e), "group": _group(e), "keys": e["keys"], "on": e["on"],
                     "where": f"{os.path.basename(e['path'])}, line {e['line']}" if e["path"] and e.get("line") else "",
                     "detail": args if e.get("act") in ("exec_cmd", "exec_raw") and isinstance(args, str) else "",
-                    "submap": e.get("submap") or "", "mouse": "MOUSE" in e["keys"].upper()})
+                    "submap": e.get("submap") or "", "mouse": "MOUSE" in e["keys"].upper(),
+                    "does": _does(e)})
     by = {}
     for x in out:
         was = SESSION["was"].get(x["id"])

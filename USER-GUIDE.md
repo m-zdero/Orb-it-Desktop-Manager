@@ -141,7 +141,7 @@ What you change here is written into your Hyprland config, on the shortcut's own
 - **Undo a change** with ↺, until you close Orb-it.
 - **Switch one off** with its switch. Its line stays, with `:set_enabled(false)` after it.
 - **Remove one** with its ×: its line is taken out of your config. Until you close Orb-it, it waits under Removed, where Restore puts it back.
-- **Add shortcut:** open an app, run a command, or do something with windows or workspaces. It's a new line at the end of `hyprland.lua`.
+- **Add shortcut:** open an app, run a command, or do something with windows or workspaces. It's a new line at the end of `hyprland.lua`. Actions and apps that already have a shortcut aren't offered: change theirs on the page. (Ones that use the mouse are, so you can add keys too.)
 - Shortcuts that share keys are marked, since both run. Ones that use the mouse can be switched off here, but their buttons are changed in your config.
 - If Hyprland doesn't accept a change, it's undone at once and the page says why.
 

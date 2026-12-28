@@ -217,8 +217,9 @@ def shortcuts(win):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         pick = {"app": None, "keys": None, "apps": []}
         do_ = Gtk.ComboBoxText()
-        for k, words, _lua in K.ACTIONS:
-            do_.append(k, words)
+        for k, words, _lua in K.ACTIONS:                  # (not what has a shortcut already: its row is on the page)
+            if k in ("app", "cmd", "go", "send") or K.taken(st["all"], k) is None:
+                do_.append(k, words)
         do_.set_active_id("app")
         box.pack_start(row("It should", None, do_), False, False, 0)
         fe = _entry("Find an app")
@@ -233,6 +234,8 @@ def shortcuts(win):
         box.pack_start(sc, False, False, 0)
         arg = _entry("")
         box.pack_start(arg, False, False, 0)
+        had = label("", "sub", wrap=True)
+        box.pack_start(had, False, False, 0)
         keys = label("Click, then hold the keys", "kbd")
         keys.get_style_context().add_class("kbdbtn")
         ev = Gtk.EventBox()
@@ -281,8 +284,16 @@ def shortcuts(win):
                 return (f"Go to workspace {a}" if k == "go" else f"Move the window to workspace {a}") if a else ""
             return do_.get_active_text()
 
+        def has():
+            """What already does the command or workspace typed, or None."""
+            k, a = do_.get_active_id(), arg.get_text().strip()
+            return K.taken(st["all"], k, a) if a and k in ("cmd", "go", "send") else None
+
         def ready(*_):
-            ok.set_sensitive(bool(words() and pick["keys"]))
+            x = has()
+            had.set_text(f"That has a shortcut already: {K.shown(x['keys'])}{'' if x['on'] else ' (switched off)'}." if x else "")
+            had.set_visible(x is not None)
+            ok.set_sensitive(bool(words() and pick["keys"] and x is None))
 
         def held(text):
             pick["keys"] = text
@@ -323,7 +334,8 @@ def shortcuts(win):
         win.sheet("Add a shortcut", None, box, [ok])
         shape()
         import launchpad_core as LCK
-        P.in_background(LCK.installed_apps, lambda r: (pick.update(apps=[] if isinstance(r, Exception) else r), fill_apps()))
+        P.in_background(LCK.installed_apps, lambda r: (pick.update(apps=[] if isinstance(r, Exception) else [
+            a for a in r if K.taken(st["all"], "app", a["id"], a["exec"]) is None]), fill_apps()))
 
     # Hyprland read its config again (you edited it): the list again
     def watch():
