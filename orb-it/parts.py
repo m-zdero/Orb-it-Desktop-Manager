@@ -1172,6 +1172,7 @@ def chips(store, key, what="app", offer=None, offer_title="", names=None, picker
             def arrow(sign, step, tip, name=name, at=at, words=words, chip=chip):
                 b = Gtk.Button(label=sign)
                 b.get_style_context().add_class("chipx")
+                b.set_valign(Gtk.Align.CENTER)              # (round, however tall its row is)
                 b.set_tooltip_text(f"Move {words} {tip}")
                 b.set_sensitive(0 <= at + step < len(now))
                 b.connect("clicked", lambda *_: move(name, at + step, sign))
@@ -1185,6 +1186,7 @@ def chips(store, key, what="app", offer=None, offer_title="", names=None, picker
                 arrow("›", 1, "right")
             x = Gtk.Button(label="×")
             x.get_style_context().add_class("chipx")
+            x.set_valign(Gtk.Align.CENTER)
             x.set_tooltip_text(f"Remove {names(name) if names else name}")
             x.connect("clicked", lambda _b, n=name: (store.set(key, [v for v in store.get(key) if v != n]), fill()))
             chip.pack_start(x, False, False, 0)
@@ -1254,6 +1256,8 @@ def chips(store, key, what="app", offer=None, offer_title="", names=None, picker
     def room():
         for c in flow.get_children():          # each cell: room round it for the focus ring (a cell cuts off
             c.set_can_focus(False)             # what's past its edge), and not a stop of its own
+            c.get_child().set_halign(Gtk.Align.START)      # (as big as what's in it, not as the cell)
+            c.get_child().set_valign(Gtk.Align.CENTER)
             c.get_child().set_margin_top(3)
             c.get_child().set_margin_bottom(3)
             c.get_child().set_margin_start(3)

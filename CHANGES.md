@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-27 22:32
+fixed button stretching in orb-it
+
 ## 2026-12-27 22:28
 added ability to re-organize apps in system tray
 
