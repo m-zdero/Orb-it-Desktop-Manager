@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Launchpad's dock: Orb-it's own split dock. Your apps sit either side of a round app-grid button in the
-middle:
+"""Launchpad's dock: Orb-it's own split dock. At rest it is just Launchpad's orb (the rocket); rest the pointer on
+it and it opens out into the pill, your apps either side of the rocket (as Mission Control's orb grows into its
+bar). When the pointer has been away a moment it folds back into the orb; when the dock hides, the orb then sinks
+into the screen's edge, and rises from it (and opens) when the pointer comes to that edge.
 
-  [ pinned and open apps ]  ( ⋮⋮⋮ )  [ pinned and open apps ]
+  [ pinned and open apps ]  ( 🚀 )  [ pinned and open apps ]
 
 Which side an app goes on follows Launchpad's dock rules (Orb-it → Launchpad → Dock layout, kept in
 ~/.config/orbs/dock-rules.json): an app's own side if you gave it one, else by its kind, else the left,
@@ -11,7 +13,8 @@ the right, or whichever side is shorter. The apps you pin are in ~/.config/orbs/
   click          an app that's open: its window (again: the next of its windows); one that isn't: start it
   middle-click   a new window of it
   right-click    its windows, New window, Pin / Unpin, Move to the other side, Close
-  the middle     the app grid (nwg-drawer if it's installed, else Mission Control)
+  the rocket     the app grid (nwg-drawer if it's installed, else Mission Control)
+  Meta+Space     the dock opens with the keyboard (hyprland/focus-dock.sh): arrows, Enter, Esc
 
 Where it sits is where the Trajectory map puts the dock (bottom centre unless you moved it); its size and
 hiding come from ~/.config/orbs/dock.json (Orb-it → Launchpad). Windows come from Hyprland's own sockets
@@ -27,11 +30,12 @@ import subprocess
 import sys
 import time
 
+import cairo
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("GtkLayerShell", "0.1")
-from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell  # noqa: E402
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, GtkLayerShell  # noqa: E402
 
 C = os.environ.get("CUSTOMIZATIONS") or "/customizations"
 sys.path.insert(0, os.path.join(C, "orbs", "common"))
@@ -58,6 +62,23 @@ KIND_CATS = [                                    # (as Launchpad sorts apps into
 GAP = 6                     # between the icons
 PAD = 8                     # inside a half's pill
 MARGIN = 8                  # from the screen's edge
+OPEN_MS = 260               # the orb opening out into the pill (and folding back)
+RISE_S = 0.18               # the orb rising from the edge (and sinking back)
+HOVER_OPEN_MS = 150         # the pointer resting on the orb this long opens it
+AWAY_MS = 600               # the pointer away this long folds it back
+# Launchpad's own icon (Orb-it → Launchpad): a rocket (Lucide), in its blue ring
+ROCKET = ('<path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/>'
+          '<path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/>'
+          '<path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/>')
+
+
+def rocket_pixbuf(px, colour):
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1.5 -1.5 27 27" width="{px}" height="{px}" fill="none" '
+           f'stroke="{colour}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{ROCKET}</svg>')
+    loader = GdkPixbuf.PixbufLoader.new_with_type("svg")
+    loader.write(svg.encode())
+    loader.close()
+    return loader.get_pixbuf()
 
 
 def read_json(path, default):
@@ -318,6 +339,12 @@ class Dock(Gtk.Window):
         self.refresh_id = 0
         self.keys_on = False            # the dock has the keyboard (Meta+Space)
         self.keys_idle = 0
+        self.expanded = False           # the pill (else just the orb)
+        self.open_id = 0                # the pointer resting on the orb: opens it
+        self.anim_id = 0                # (the window following the pill as it opens or folds)
+        self.anim_end = 0
+        self.rise = 1.0                 # the orb risen from the edge (1) or sunk into it (0)
+        self.rise_id = 0
 
         GtkLayerShell.init_for_window(self)
         GtkLayerShell.set_namespace(self, "orbit-dock")
@@ -331,12 +358,11 @@ class Dock(Gtk.Window):
             side = GtkLayerShell.Edge.LEFT if self.align == "left" else GtkLayerShell.Edge.RIGHT
             GtkLayerShell.set_anchor(self, side, True)
             GtkLayerShell.set_margin(self, side, int(TH.MARGIN + TH.ORB + 24))   # (clear of the corner orb)
-        GtkLayerShell.set_margin(self, edge, MARGIN)
+        GtkLayerShell.set_margin(self, edge, 0)          # (the gap to the edge is inside: the orb rises from the edge)
         screen = self.get_screen()
         if screen.get_rgba_visual():
             self.set_visual(screen.get_rgba_visual())
-        self.set_app_paintable(True)
-        self.connect("draw", self.draw_bg)
+        self.set_app_paintable(True)                      # (drawn in do_draw: the pills, and the orb rising)
         prov = Gtk.CssProvider()
         prov.load_from_data(TH.css(b"""
             window { background: transparent; }
@@ -354,24 +380,46 @@ class Dock(Gtk.Window):
         self.outer.connect("enter-notify-event", lambda *a: (setattr(self, "hovering", True), self.pointer(True)))
         self.outer.connect("leave-notify-event", lambda w, e: (setattr(self, "hovering", False), self.pointer(False))
                            if e.detail != Gdk.NotifyType.INFERIOR else False)
-        self.box = Gtk.Box(orientation=orient, spacing=10)
+        self.box = Gtk.Box(orientation=orient, spacing=0)
         self.left = Gtk.Box(orientation=orient, spacing=GAP)
         self.right = Gtk.Box(orientation=orient, spacing=GAP)
+        # each half slides out of the orb (and back in); both as wide as the wider, so the rocket stays put
+        self.hold_l, self.hold_r = Gtk.Box(orientation=orient), Gtk.Box(orientation=orient)
+        self.hold_l.pack_end(self.left, False, False, 0)
+        self.hold_r.pack_start(self.right, False, False, 0)
+        if self.vertical:
+            self.hold_l.set_margin_bottom(10); self.hold_r.set_margin_top(10)
+        else:
+            self.hold_l.set_margin_end(10); self.hold_r.set_margin_start(10)
+        T = Gtk.RevealerTransitionType
+        self.rev_l, self.rev_r = Gtk.Revealer(), Gtk.Revealer()
+        self.rev_l.set_transition_type(T.SLIDE_UP if self.vertical else T.SLIDE_LEFT)
+        self.rev_r.set_transition_type(T.SLIDE_DOWN if self.vertical else T.SLIDE_RIGHT)
+        for rv, hold in ((self.rev_l, self.hold_l), (self.rev_r, self.hold_r)):
+            rv.set_transition_duration(OPEN_MS)
+            rv.set_reveal_child(False)
+            rv.add(hold)
+        pad = {"bottom": "bottom", "top": "top", "left": "left", "right": "right"}[self.loc]
+        getattr(self.box, "set_margin_" + pad)(MARGIN)    # (the gap to the screen's edge)
         for b in (self.left, self.right):
             b.set_margin_start(PAD)
             b.set_margin_end(PAD)
             b.set_margin_top(PAD // 2)
             b.set_margin_bottom(PAD // 2)
+        # the outer ends sit inside the pill's round ends
+        (self.left.set_margin_top if self.vertical else self.left.set_margin_start)(2 * PAD)
+        (self.right.set_margin_bottom if self.vertical else self.right.set_margin_end)(2 * PAD)
         self.grid = Gtk.EventBox()
         self.grid.set_visible_window(False)
         self.grid.set_above_child(True)                   # (over its picture, so clicks reach it)
         self.grid.set_can_focus(True)
         gd = Gtk.DrawingArea()
-        gd.set_size_request(size + 12, size + 12)
-        gd.connect("draw", self.draw_grid)
+        gd.set_size_request(size + 12 + PAD, size + 12 + PAD)   # (as tall as the pill: the pill closed up)
+        gd.connect("draw", self.draw_rocket)
         self.grid_da = gd
         self.grid.add(gd)
-        self.grid.set_tooltip_text("Apps")
+        self.grid.set_tooltip_text("Launchpad · apps")
+        self.grid.set_valign(Gtk.Align.CENTER); self.grid.set_halign(Gtk.Align.CENTER)
         self.grid.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.ENTER_NOTIFY_MASK |
                              Gdk.EventMask.LEAVE_NOTIFY_MASK)
         self.grid_hover = False
@@ -382,9 +430,9 @@ class Dock(Gtk.Window):
                           if e.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_space) else False)
         self.grid.connect("focus-in-event", lambda *a: gd.queue_draw())
         self.grid.connect("focus-out-event", lambda *a: gd.queue_draw())
-        self.box.pack_start(self.left, False, False, 0)
+        self.box.pack_start(self.rev_l, False, False, 0)
         self.box.pack_start(self.grid, False, False, 0)
-        self.box.pack_start(self.right, False, False, 0)
+        self.box.pack_start(self.rev_r, False, False, 0)
         self.outer.add(self.box)
         self.add(self.outer)
         self.connect("key-press-event", self.keys)
@@ -392,6 +440,7 @@ class Dock(Gtk.Window):
         self.build()
         self.show_all()
         self.set_zone()
+        self.connect("size-allocate", lambda *a: self._input_later())
         h = DT.hypr()
         if h is not None:
             h.listen(self.event)
@@ -403,36 +452,85 @@ class Dock(Gtk.Window):
         theme = Gtk.IconTheme.get_default()               # Lines turned on (or off): the icons again
         theme.connect("changed", lambda *a: self.later_rebuild())
         self.away = 0
-        if autohide:
+        if autohide:                                        # (shown for a moment at the start, then it sinks)
             GLib.timeout_add(1500, lambda: (self.pointer(False), False)[1])
 
     # ---------------- the look
     def halves(self):
         return [b for b in (self.left, self.right) if b.get_children()]
 
-    def draw_bg(self, w, cr):
+    def sink_offset(self):
+        """How far the content is pushed into the screen's edge (0 when risen): (dx, dy)."""
+        d = (1.0 - self.rise) * (self.thickness() + MARGIN)
+        return {"bottom": (0, d), "top": (0, -d), "left": (-d, 0), "right": (d, 0)}[self.loc]
+
+    def do_draw(self, cr):
         cr.set_operator(0)                                  # clear
         cr.paint()
         cr.set_operator(2)                                  # over
         if not self.shown:
             return False
-        r, g, b = TH.rgb("background")
-        for half in self.halves():
-            a = half.get_allocation()
-            xy = half.translate_coordinates(self, 0, 0)
-            if not xy:
-                continue
-            x, y = xy[-2], xy[-1]
-            cr.set_source_rgba(r, g, b, 0.94)
-            _round(cr, x - PAD, y - PAD // 2, a.width + 2 * PAD, a.height + PAD, 18)
-            cr.fill_preserve()
-            tr, tg, tb = TH.rgb("text")
-            cr.set_source_rgba(tr, tg, tb, 0.10)
-            cr.set_line_width(1)
-            cr.stroke()
+        cr.save()
+        cr.translate(*self.sink_offset())                   # (the orb rising from the edge, or sinking into it)
+        self.draw_bg(cr)
+        Gtk.Window.do_draw(self, cr)
+        cr.restore()
         return False
 
-    def draw_grid(self, w, cr):
+    def pill_span(self):
+        """Where the pill reaches along the dock, in the window: (start, end). Closed: just the orb. Opening: as far
+        as the halves have slid out, never past the last app of a half."""
+        horiz = not self.vertical
+        oxy = self.grid.translate_coordinates(self, 0, 0)
+        if not oxy:
+            return None
+        oa = self.grid.get_allocation()
+        lo = oxy[0] if horiz else oxy[1]
+        hi = lo + (oa.width if horiz else oa.height)
+        for half, rev, first in ((self.left, self.rev_l, True), (self.right, self.rev_r, False)):
+            if not half.get_children() or not (rev.get_reveal_child() or rev.get_child_revealed()):
+                continue
+            rxy, hxy = rev.translate_coordinates(self, 0, 0), half.translate_coordinates(self, 0, 0)
+            if not rxy or not hxy:
+                continue
+            ra, ha = rev.get_allocation(), half.get_allocation()
+            if (ra.width if horiz else ra.height) <= 1:
+                continue
+            r0 = rxy[0] if horiz else rxy[1]
+            r1 = r0 + (ra.width if horiz else ra.height)
+            h0 = (hxy[0] - half.get_margin_start()) if horiz else (hxy[1] - half.get_margin_top())
+            h1 = (hxy[0] + ha.width + half.get_margin_end()) if horiz else (hxy[1] + ha.height + half.get_margin_bottom())
+            if first:
+                lo = min(lo, max(r0, h0))
+            else:
+                hi = max(hi, min(r1, h1))
+        return lo, hi
+
+    def draw_bg(self, cr):
+        """One pill, round at both ends (as Mission Control's bar), from the first app to the last with the rocket in
+        it; while it opens, as far as the apps have slid out of the orb."""
+        span = self.pill_span()
+        if span is None or not self.expanded and not (self.rev_l.get_child_revealed() or self.rev_r.get_child_revealed()):
+            return False
+        lo, hi = span
+        oxy = self.grid.translate_coordinates(self, 0, 0)
+        oa = self.grid.get_allocation()
+        if self.vertical:
+            x, y, w, h = oxy[0], lo, oa.width, hi - lo
+        else:
+            x, y, w, h = lo, oxy[1], hi - lo, oa.height
+        r, g, b = TH.rgb("background")
+        cr.set_source_rgba(r, g, b, 0.94)
+        _round(cr, x + 0.5, y + 0.5, w - 1, h - 1, min(w, h) / 2 - 0.5)
+        cr.fill_preserve()
+        tr, tg, tb = TH.rgb("text")
+        cr.set_source_rgba(tr, tg, tb, 0.10)
+        cr.set_line_width(1)
+        cr.stroke()
+        return False
+
+    def draw_rocket(self, w, cr):
+        """Launchpad's orb: the rocket in a dark disc with a blue rim (as Orb-it draws it), brighter when pointed at."""
         a = w.get_allocation()
         cx, cy, rad = a.width / 2, a.height / 2, min(a.width, a.height) / 2 - 1
         r, g, b = TH.rgb("background")
@@ -440,16 +538,26 @@ class Dock(Gtk.Window):
         cr.arc(cx, cy, rad, 0, 2 * math.pi)
         cr.fill_preserve()
         hr, hg, hb = TH.rgb("blue")
-        cr.set_source_rgba(hr, hg, hb, 1.0 if (self.grid_hover or self.grid.has_focus()) else 0.55)
-        cr.set_line_width(2 if self.grid.has_focus() else 1.5)
+        lit = self.grid_hover or self.grid.has_focus() or self.expanded
+        cr.set_source_rgba(hr, hg, hb, 1.0 if self.grid.has_focus() else 0.75 if lit else 0.4)
+        cr.set_line_width(2)
         cr.stroke()
-        tr, tg, tb = TH.rgb("text")                          # a 3 x 3 grid of dots, as the app grid
-        cr.set_source_rgba(tr, tg, tb, 0.92)
-        step = rad * 0.42
-        for i in (-1, 0, 1):
-            for j in (-1, 0, 1):
-                cr.arc(cx + i * step, cy + j * step, max(1.6, rad * 0.09), 0, 2 * math.pi)
-                cr.fill()
+        sf = max(1, w.get_scale_factor())
+        px = int(round(rad * 2 * 0.52))
+        key = (px * sf, TH.color("blue"))
+        if getattr(self, "_rocket_key", None) != key:       # (drawn once per size and colour)
+            try:
+                self._rocket = rocket_pixbuf(px * sf, TH.color("blue"))
+            except GLib.Error:
+                self._rocket = None
+            self._rocket_key = key
+        if self._rocket is not None:
+            cr.save()
+            cr.translate(cx - px / 2, cy - px / 2)
+            cr.scale(1 / sf, 1 / sf)
+            Gdk.cairo_set_source_pixbuf(cr, self._rocket, 0, 0)
+            cr.paint()
+            cr.restore()
         return False
 
     def _grid_hover(self, on):
@@ -545,10 +653,25 @@ class Dock(Gtk.Window):
         self.items = keep
         self.update_state()
         self.box.show_all()
+        self.even_halves()
         if not self.shown:                                  # (hiding: it stays a strip until the pointer comes)
             self.box.hide()
         self.resize(1, 1)
         self.queue_draw()
+
+    def even_halves(self):
+        """Both halves as long as the longer (the shorter one's apps next to the rocket), so the rocket stays put
+        as the pill opens."""
+        for h in (self.hold_l, self.hold_r):
+            h.set_size_request(-1, -1)
+        if self.vertical:
+            n = max(self.hold_l.get_preferred_height()[1], self.hold_r.get_preferred_height()[1])
+            for h in (self.hold_l, self.hold_r):
+                h.set_size_request(-1, n)
+        else:
+            n = max(self.hold_l.get_preferred_width()[1], self.hold_r.get_preferred_width()[1])
+            for h in (self.hold_l, self.hold_r):
+                h.set_size_request(n, -1)
 
     def update_state(self):
         for k, it in self.items.items():
@@ -628,12 +751,11 @@ class Dock(Gtk.Window):
         if self.keys_on:
             self.give_keys()
             return
-        if not self.shown:
-            self.shown = True
-            self.outer.get_child().show()
-            self.resize(1, 1)
-            self.queue_draw()
         self.keys_on = True
+        if not self.shown:
+            self.rise_up(self.expand)
+        else:
+            self.expand()
         GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)
         self.present()
         order = self.left.get_children() + [self.grid] + self.right.get_children()
@@ -651,8 +773,7 @@ class Dock(Gtk.Window):
             self.keys_idle = 0
         GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.NONE)
         GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.ON_DEMAND)
-        if self.autohide:
-            self._watch()                                   # (it hides again once the pointer's away)
+        self._watch()                                       # (it folds back, and hides, once the pointer's away)
 
     def _keys_later(self):
         if self.keys_idle:
@@ -689,22 +810,103 @@ class Dock(Gtk.Window):
         GtkLayerShell.set_exclusive_zone(self, 0 if self.autohide else self.thickness() + MARGIN)
 
     def pointer(self, inside):
-        """The pointer came onto the dock (show it) or left it (it hides once the pointer has really been away
-        for a moment). Hyprland's crossing events can't be trusted alone here: the dock growing under the pointer,
-        or a name popping up over an icon, makes GTK see the pointer leave while it's still on the dock. So
-        while the dock shows, where the pointer is comes from Hyprland itself (when it can say)."""
-        if not self.autohide:
-            return
+        """The pointer came onto the dock or left it. On the orb: resting there a moment opens the pill (hidden:
+        the orb rises from the edge first, then opens). Away a moment: the pill folds back into the orb (and, if
+        the dock hides, the orb sinks into the edge). Hyprland's crossing events can't be trusted alone: the dock
+        growing under the pointer, or a name popping up over an icon, makes GTK see the pointer leave while it's
+        still on the dock. So where the pointer is comes from Hyprland itself (when it can say)."""
         if inside:
             self.away = 0
             if not self.shown:
-                self.shown = True
-                self.outer.get_child().show()
+                self.rise_up(self.expand)
+            elif not self.expanded and not self.open_id:
+                self.open_id = GLib.timeout_add(HOVER_OPEN_MS, self._open_now)
+            self._watch()
+        else:
+            if self.open_id:
+                GLib.source_remove(self.open_id)
+                self.open_id = 0
+            if not self.menu_open:
+                self._watch()
+
+    def _open_now(self):
+        self.open_id = 0
+        if self.hovering or self._here():
+            self.expand()
+        return False
+
+    # ---------------- opening out and folding back
+    def _follow(self, ms):
+        """For ms: the window follows the pill's size each frame (a layer surface only shrinks when asked)."""
+        self.anim_end = GLib.get_monotonic_time() + ms * 1000
+        self.input_shape_combine_region(None)               # (all of it takes the pointer while it moves)
+        if not self.anim_id:
+            def tick(w, clock):
                 self.resize(1, 1)
                 self.queue_draw()
-            self._watch()
-        elif not self.menu_open:
-            self._watch()
+                if GLib.get_monotonic_time() >= self.anim_end:
+                    self.anim_id = 0
+                    self.resize(1, 1)
+                    self._input_later()
+                    return False
+                return True
+            self.anim_id = self.add_tick_callback(tick)
+
+    def expand(self):
+        if self.expanded or not self.shown or not self.halves():   # (no apps at all: nothing to open out to)
+            return
+        self.expanded = True
+        self.even_halves()
+        self.rev_l.set_reveal_child(True)
+        self.rev_r.set_reveal_child(True)
+        self.grid_da.queue_draw()
+        self._follow(OPEN_MS + 60)
+
+    def collapse(self, then=None):
+        if not self.expanded:
+            if then:
+                then()
+            return
+        self.expanded = False
+        self.rev_l.set_reveal_child(False)
+        self.rev_r.set_reveal_child(False)
+        self.grid_da.queue_draw()
+        self._follow(OPEN_MS + 60)
+        if then:
+            GLib.timeout_add(OPEN_MS + 40, lambda: (then(), False)[1])
+
+    # ---------------- rising from the edge and sinking into it
+    def _rise_to(self, goal, then=None):
+        start, t0 = self.rise, GLib.get_monotonic_time() / 1e6
+        if self.rise_id:
+            self.remove_tick_callback(self.rise_id)
+            self.rise_id = 0
+
+        def tick(w, clock):
+            k = min(1.0, (GLib.get_monotonic_time() / 1e6 - t0) / RISE_S)
+            e = 1 - (1 - k) ** 3 if goal > start else k * k * k       # (out of the edge fast, back in slowly at first)
+            self.rise = start + (goal - start) * e
+            self.queue_draw()
+            if k >= 1.0:
+                self.rise_id = 0
+                if then:
+                    then()
+                return False
+            return True
+        self.rise_id = self.add_tick_callback(tick)
+
+    def rise_up(self, then=None):
+        """Hidden: the orb comes up out of the screen's edge, then then() (the pill opening)."""
+        if self.shown and self.rise >= 1.0:
+            if then:
+                then()
+            return
+        self.shown = True
+        self.rise = 0.0
+        self.outer.set_size_request(-1, -1)
+        self.outer.get_child().show()
+        self.resize(1, 1)
+        self._rise_to(1.0, then)
 
     def _watch(self):
         if not self.hide_id:
@@ -740,9 +942,9 @@ class Dock(Gtk.Window):
         if here is None:
             here = bool(getattr(self, "hovering", False))   # (no word from Hyprland: GTK's own idea)
         self.away = 0 if here else self.away + 200
-        if self.away >= 600:
+        if self.away >= AWAY_MS:
             self.hide_id = 0
-            self._hide()
+            self.collapse(self._sink if self.autohide else None)
             return False
         return True
 
@@ -750,20 +952,51 @@ class Dock(Gtk.Window):
         self.menu_open = False
         self.pointer(False)
 
+    def _sink(self):
+        """Folded back, and the dock hides: the orb sinks into the edge (unless the pointer came back)."""
+        if self.menu_open or self.keys_on or self.expanded or (self._here() or self.hovering):
+            return
+        self._rise_to(0.0, self._hide)
+
     def _hide(self):
         self.hide_id = 0
-        if self.menu_open:
+        if self.menu_open or self.keys_on or self.expanded:
+            self.rise = 1.0
+            self.queue_draw()
             return False
         self.shown = False
-        self.outer.get_child().hide()                     # (a thin strip stays, to bring it back)
+        self.outer.get_child().hide()                     # (a thin strip at the very edge stays, to bring it back)
         if self.vertical:
             self.outer.set_size_request(6, 200)
         else:
             self.outer.set_size_request(200, 6)
         self.resize(1, 1)
+        self.input_shape_combine_region(None)
         self.queue_draw()
         return False
 
+    # ---------------- where it takes the pointer: the orb and the pills (and the gap to the edge under them),
+    # not the empty room beside a shorter half
+    def _input_later(self):
+        if not getattr(self, "_input_id", 0):
+            self._input_id = GLib.idle_add(self._input_update)
+
+    def _input_update(self):
+        self._input_id = 0
+        if self.anim_id or self.rise_id or not self.shown:
+            return False
+        win = self.get_allocation()
+        span = self.pill_span()
+        if span is None:
+            return False
+        lo, hi = int(span[0]), int(math.ceil(span[1]))
+        try:                                                # (the pill or orb, and the gap to the edge beside it)
+            self.input_shape_combine_region(cairo.Region(
+                cairo.RectangleInt(0, lo, win.width, hi - lo) if self.vertical
+                else cairo.RectangleInt(lo, 0, hi - lo, win.height)))
+        except Exception as e:
+            print("split dock: input region:", e, file=sys.stderr)
+        return False
 
 def main(argv):
     spot, size, autohide = "b3", 44, False

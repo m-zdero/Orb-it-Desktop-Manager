@@ -173,14 +173,14 @@ def dock_cards(win, dleft, dright):
     st = HyprStore(os.path.join(HOME, ".config", "orbs", "dock.json"),
                    {"kind": "orbit", "size": 44, "autohide": False, "launcher": True}, restart_dock)
     dc = card("Dock")
-    dc.pack_start(row("Dock", "Your pinned and open apps either side of the app grid, where the Trajectory map "
-                      "puts the dock", P.switch(setup, "dock")), False, False, 0)
+    dc.pack_start(row("Dock", "Launchpad's orb, where the Trajectory map puts the dock: point at it and it opens "
+                      "into your pinned and open apps", P.switch(setup, "dock")), False, False, 0)
     kind = Gtk.ComboBoxText()
     kind.append("orbit", "Orb-it's split dock")
     kind.append("nwg", "nwg-dock-hyprland")
     kind.set_active_id(st.get("kind") if st.get("kind") in ("orbit", "nwg") else "orbit")
     kind.connect("changed", lambda w: st.set("kind", w.get_active_id()))
-    dc.pack_start(row("Which dock", "The split dock: your apps either side of the app grid; nwg-dock-hyprland is one row with the "
+    dc.pack_start(row("Which dock", "The split dock: Launchpad's orb, opening into your apps either side of it; nwg-dock-hyprland is one row with the "
                       "app grid at the end", kind), False, False, 0)
     dc.pack_start(row("Icon size", None, P.number(st, "size", 24, 96, 2, "px")), False, False, 0)
     dc.pack_start(row("Hide until the pointer reaches it", None, P.switch(st, "autohide")), False, False, 0)

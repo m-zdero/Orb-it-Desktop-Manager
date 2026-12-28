@@ -129,7 +129,7 @@ The dock takes three spots in a row. It can sit at the top or bottom (left, cent
 
 ## Launchpad
 
-Launchpad looks after your app icons and the dock. The dock is Orb-it's split dock: pinned and open apps sit in two halves either side of a round app-grid button (nwg-drawer, or Mission Control without it). Where it sits is set on the Trajectory map. The line under the page title shows whether the dock is running and hiding, and where it is.
+Launchpad looks after your app icons and the dock. The dock is Orb-it's split dock. At rest it is just Launchpad's orb, the rocket; rest the pointer on it and it opens out into a pill, your pinned and open apps in two halves either side of the rocket. Move away and it folds back into the orb. If the dock hides, the orb sinks into the screen's edge, and rises out of it (then opens) when the pointer comes to that edge. Clicking the rocket opens the app grid (nwg-drawer, or Mission Control without it); Meta+Space opens the dock with the keyboard (arrows, Enter, Esc). Where it sits is set on the Trajectory map. The line under the page title shows whether the dock is running and hiding, and where it is.
 
 ### Lines icons
 
