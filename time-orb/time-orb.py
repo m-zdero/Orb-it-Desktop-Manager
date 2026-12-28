@@ -29,6 +29,7 @@ gi.require_version('Gtk', '3.0')
 gi.require_version('GtkLayerShell', '0.1')
 from gi.repository import Gtk, Gdk, GdkPixbuf, Gio, GLib, GtkLayerShell
 import orb_keyboard  # noqa: E402  (orbs/common: the keyboard for an open orb)
+import winengine_menu  # noqa: E402  (FlowOS's Windows Engine: on or off, in its tray icon's menu)
 import tray_names  # noqa: E402  (orbs/common: what tray icons are called)
 
 CSS = b"""
@@ -964,6 +965,10 @@ class CornerPill(Gtk.Window):
     def _on_pinned_click(self, w, ev, app):
         """Click: the app's window if it's open, else the app. Middle-click: the app again (a new window).
         Right-click: its menu."""
+        try:
+            app = Gio.DesktopAppInfo.new(app.get_id()) or app     # (its launcher as it is now: it may have changed)
+        except TypeError:
+            pass
         if ev.button == 3:
             self._app_menu = self._pinned_menu(app)               # (kept while it's open)
             self._app_menu.popup_at_pointer(ev)
@@ -987,6 +992,8 @@ class CornerPill(Gtk.Window):
             mi = Gtk.MenuItem(label=words)
             mi.connect("activate", lambda *_: fn())
             menu.append(mi)
+        if winengine_menu.is_engine(app):
+            winengine_menu.add_items(menu, _style_menu, self._pinned_open)
         h, wins = self._pinned_windows(app)
         for c in wins[:8]:
             t = str(c.get("title") or app.get_name())

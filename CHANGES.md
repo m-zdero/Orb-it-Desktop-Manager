@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-27 22:12
+added support for flowOS windows engine in system tray
+
 ## 2026-12-27 21:27
 fixed an issue with tray icons not having right click menues
 
