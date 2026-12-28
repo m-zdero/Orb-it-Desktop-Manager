@@ -261,7 +261,8 @@ def key_to_hypr(text):
         return ""
     names = {"meta": "SUPER", "super": "SUPER", "ctrl": "CTRL", "control": "CTRL", "alt": "ALT", "shift": "SHIFT",
              "del": "Delete", "delete": "Delete", "esc": "Escape", "space": "space", "ins": "Insert",
-             "pgup": "Prior", "pgdown": "Next", "print": "Print", "return": "Return", "enter": "Return"}
+             "pgup": "Prior", "pgdown": "Next", "print": "Print", "return": "Return", "enter": "Return",
+             "backspace": "BackSpace"}
     parts = [p.strip() for p in text.split("+") if p.strip()]
     out = [names.get(p.lower(), p if len(p) > 1 else p.upper()) for p in parts]
     if out == ["SUPER"]:

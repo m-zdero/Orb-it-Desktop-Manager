@@ -131,7 +131,17 @@ The dock takes three spots in a row. It can sit at the top or bottom (left, cent
 
 Launchpad looks after your app icons and the dock. The dock is Orb-it's split dock. At rest it is just Launchpad's orb, the rocket; rest the pointer on it and it opens out into a pill, your pinned and open apps in two halves either side of the rocket. Move away and it folds back into the orb. If the dock hides, the orb sinks into the screen's edge, and rises out of it (then opens) when the pointer comes to that edge. Clicking the rocket opens the app grid (nwg-drawer, or Mission Control without it); Meta+Space opens the dock with the keyboard (it starts on the rocket: Enter for the app grid, arrows for your apps, Esc to leave). Where it sits is set on the Trajectory map. The line under the page title shows whether the dock is running and hiding, and where it is.
 
-### Lines icons
+### Shortcuts
+
+Every keyboard shortcut in Hyprland on one page: Orb-it's own and your config's, grouped by what they're for. The first time, it asks to add one line at the top of `hyprland.lua` (a copy is kept). Your own lines are never changed: Orb-it stands in front of them, so taking that line out puts everything back.
+
+- **Change one:** click its keys, hold the new ones for 3 seconds, and confirm. If something else has them, it says what, and switches that off if you go ahead. While you hold them, Hyprland's own shortcuts wait.
+- **Switch one off** with its switch; ↺ gives it back the keys your config has.
+- **Add shortcut:** open an app, run a command, or do something with windows or workspaces.
+- Shortcuts that share keys are marked, since both run. Ones that use the mouse can be switched off here, but their buttons are changed in your config.
+- If Hyprland doesn't accept a change, it's undone at once and the page says why.
+
+## Lines icons
 
 Lines is the suite's own icon set: simple line drawings in the style's colours.
 

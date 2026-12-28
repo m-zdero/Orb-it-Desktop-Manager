@@ -263,6 +263,10 @@ switch:checked slider { background-color: #0b1013; }
 .kbd.reading { color: @teal; animation: kbdpulse 1.1s ease-in-out infinite; }
 .kbd.picked { background-color: @teal; border-color: @teal; color: #0b1013; }
 .chip { background-color: @bg; border: 1px solid @line; border-radius: 999px; padding: 2px 4px 2px 12px; }
+.picklist, .picklist row { background-color: @bg; background-image: none; color: inherit; }
+.picklist { border: 1px solid @line; border-radius: 8px; }
+.picklist row:hover { background-color: alpha(@teal, 0.12); }
+.picklist row:selected { background-color: alpha(@teal, 0.30); }
 .chip.ordered { padding-left: 4px; }
 .chipx:disabled { opacity: 0.3; }
 .chipx { min-width: 18px; min-height: 18px; padding: 0; border-radius: 9px; background-image: none;
@@ -620,11 +624,12 @@ class Window(Gtk.ApplicationWindow):
         GLib.idle_add(lambda: (P.set_system_rings(pages.visible_rings()), False)[1])   # the System icon's rings
         import launchpad
         import mission
+        import shortcuts_page
         built = [("all", pages.universe), ("trajectory", pages.trajectory),
                  ("launchpad", launchpad.launchpad), ("mission", mission.mission),
                  ("inbox", pages.inbox), ("system", pages.system),
                  ("workspace", pages.workspace), ("time", pages.time_), ("focus", pages.focus),
-                 ("doctor", pages.doctor)]
+                 ("doctor", pages.doctor), ("shortcuts", shortcuts_page.shortcuts)]
         import hyprland_page
         GLib.timeout_add(1500, hyprland_page.offer_other_bars, self)       # (another bar on screen: asks once)
         for key, build in built:
@@ -757,6 +762,7 @@ class Window(Gtk.ApplicationWindow):
         nav.pack_start(item("trajectory", "Trajectory", "trajectory"), False, False, 0)
         nav.pack_start(item("launchpad", "Launchpad", "launchpad"), False, False, 0)
         nav.pack_start(item("mission", "Mission Control", "mission"), False, False, 0)
+        nav.pack_start(item("shortcuts", "Shortcuts", "shortcuts"), False, False, 0)
         for key in ("inbox", "system", "workspace", "time", "focus"):
             nav.pack_start(item(key, key.capitalize(), key), False, False, 0)
         nav.pack_end(item("doctor", "Doctor", "doctor"), False, False, 0)
@@ -1123,7 +1129,7 @@ class Window(Gtk.ApplicationWindow):
         return self._navigate(ev)
 
     # -- the keyboard
-    PAGE_KEYS = ("all", "trajectory", "launchpad", "mission", "inbox", "system", "workspace", "time", "focus", "doctor")
+    PAGE_KEYS = ("all", "trajectory", "launchpad", "mission", "shortcuts", "inbox", "system", "workspace", "time", "focus", "doctor")
     MOVE_KEYS = {Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab, Gdk.KEY_Up, Gdk.KEY_Down, Gdk.KEY_Left, Gdk.KEY_Right,
                  Gdk.KEY_KP_Up, Gdk.KEY_KP_Down, Gdk.KEY_KP_Left, Gdk.KEY_KP_Right, Gdk.KEY_Home, Gdk.KEY_End,
                  Gdk.KEY_Page_Up, Gdk.KEY_Page_Down, Gdk.KEY_F6}

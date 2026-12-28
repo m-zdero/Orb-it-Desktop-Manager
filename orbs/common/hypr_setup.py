@@ -289,6 +289,9 @@ def remove():
     """Take the loading line out of your config and set Orb-it's file aside. The config is copied first."""
     k = kind()
     m = main_config(k)
+    if k == "lua":
+        import hypr_keys
+        hypr_keys.turn_off()                            # (the Shortcuts page's line too)
     if included(k):
         shutil.copy2(m, m + ".before-orbit-off-" + time.strftime("%Y%m%d-%H%M%S"))
         with open(m) as f:
@@ -510,6 +513,14 @@ def conflicts(keys, mine=None):
     mods = sum(_MODBITS.get(p.upper(), 0) for p in parts[:-1])
     key = parts[-1].lower()
     out = []
+    try:                                                  # with Orb-it's list of them: by name, and only those that are on
+        import hypr_keys as K
+        if K.included() and os.path.exists(K.list_path()):
+            k = K.plain(DT.key_to_hypr(keys))
+            return [f"{DT.key_to_hypr(keys)} → {e['name']}" for e in K.entries()
+                    if e["on"] and not e["id"].startswith("own:") and not e["submap"] and K.plain(e["keys"]) == k]
+    except Exception:
+        pass
     # Mission Control's own bind is a Lua function: Hyprland lists it without saying what it runs
     ours = 1 if keys.lower() == (keys_for("mission") or "").lower() and included() else 0
     for b in h.json("binds") or []:

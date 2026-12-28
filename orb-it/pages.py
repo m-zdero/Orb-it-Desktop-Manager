@@ -1432,9 +1432,22 @@ CAPTURE = {"cancel": None}                    # the shortcut being typed (one at
 
 
 def _shortcuts_paused(on):
-    """(Hyprland keeps its own binds while a new shortcut is typed: keys it already uses don't reach Orb-it, and
-    the check before setting it says what has them.)"""
-    return
+    """While a new shortcut is typed, Hyprland's own wait, so keys it already uses reach Orb-it (with Orb-it's line
+    in the config: hypr_keys). They come back a moment after, once the keys are let go."""
+    try:
+        import hypr_keys
+    except ImportError:
+        return
+    if PAUSE["id"]:
+        GLib.source_remove(PAUSE["id"])
+        PAUSE["id"] = 0
+    if on:
+        hypr_keys.pausing(True)
+    else:
+        PAUSE["id"] = GLib.timeout_add(1200, lambda: (PAUSE.update(id=0), hypr_keys.pausing(False), False)[2])
+
+
+PAUSE = {"id": 0}
 
 
 def key_part(win, ev):
@@ -1450,14 +1463,19 @@ def key_part(win, ev):
            "Shift": "Shift", "ISO": "Alt"}.get(name.split("_")[0])
     if name in MODIFIER_KEYS or mod:
         return ("mod", mod) if mod else ("ignore", name)
+    if name.startswith(("Audio", "MonBrightness", "Launch", "Calculator", "HomePage", "Mail", "Search", "Tools")):
+        return ("key", "XF86" + name)                                    # (a media key, as Hyprland names it)
+    if name in ("comma", "period", "slash", "backslash", "minus", "equal", "semicolon", "apostrophe", "grave",
+                "bracketleft", "bracketright"):
+        return ("key", name)
     key = GDK_TO_KEY.get(name) or (name.upper() if len(name) == 1 and name.isprintable() else
                                    (name if _re.fullmatch(r"F\d{1,2}", name) else None))
     return ("key", key) if key else ("bad", name)
 
 
-def capture_shortcut(win, which, title, kbd):
+def capture_shortcut(win, which, title, kbd, then=None, after=None):
     """Click the shortcut, then hold the new keys: the box shows exactly what's held, pulsing. Held for 3 seconds
-    unchanged, it asks before using them. Nothing held for 3 seconds (or Esc, or clicking it again): it stays as
+    unchanged, it asks before using them (then(keys) instead, if given; after(): once they're set). Nothing held for 3 seconds (or Esc, or clicking it again): it stays as
     it was."""
     if CAPTURE["cancel"]:
         same = CAPTURE.get("kbd") is kbd
@@ -1500,7 +1518,11 @@ def capture_shortcut(win, which, title, kbd):
         stop()
         ctx.add_class("picked")
         kbd.set_text(text)
-        confirm_shortcut(win, which, title, kbd, text, st["old"])
+        if then is not None:
+            ctx.remove_class("picked")
+            then(text)
+            return False
+        confirm_shortcut(win, which, title, kbd, text, st["old"], after)
         return False
 
     def show():
@@ -1557,7 +1579,7 @@ def capture_shortcut(win, which, title, kbd):
     win.say(f"{title}: hold the new shortcut for 3 seconds · Esc leaves it as it was")
 
 
-def confirm_shortcut(win, which, title, kbd, text, old):
+def confirm_shortcut(win, which, title, kbd, text, old, after=None):
     """The keys have settled: ask before using them, saying what else in Hyprland has them now."""
     ctx = kbd.get_style_context()
     done = {"applied": False}
@@ -1604,13 +1626,19 @@ def confirm_shortcut(win, which, title, kbd, text, old):
                     GLib.timeout_add(1500, lambda: (ctx.remove_class("picked"), False)[1])
                     win.say(f"Shortcut · {what}")
                     win.status.report()
+                    if after:
+                        after()
                 else:
                     note.set_text(what + ".")
                     go.set_sensitive(True)
             put = SHORTCUT_WAYS[which][1] if which in SHORTCUT_WAYS else O.set_shortcut
             P.in_background(lambda: put(which, text, override=bool(owners)), result)
         go.connect("clicked", lambda *_: apply())
-        if owners:
+        way = SHORTCUT_WAYS.get(which) or ()
+        if owners and len(way) > 2:                       # (what happens to the one that has them, in its own words)
+            box.pack_start(lead(way[2].format(owner=owners[0], title=title)), False, False, 0)
+            title_text = "Already in use"
+        elif owners:
             box.pack_start(lead(f"is already bound in your Hyprland config ({owners[0]}). Use it for {title} "
                                 f"too? Take the other bind out of your config, or both run."), False, False, 0)
             title_text = "Already in use"
