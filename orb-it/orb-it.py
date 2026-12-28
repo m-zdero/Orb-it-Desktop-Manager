@@ -136,7 +136,7 @@ FOCUS = P.Store(os.path.join(CFG, "focus-orb", "settings.json"), {
     "calendar": True, "work_start": "09:00", "work_end": "17:00", "buffer_min": 5, "min_focus": 10}, ["focus"])
 TIME = P.Store(os.path.join(CFG, "time-orb", "settings.json"), {
     "seconds": True, "clock_24h": True, "battery_low": 25, "week_numbers": False, "todays_events": False,
-    "hidden_tray": ["ulauncher"], "tray_icons": True, "quick_controls": True, "battery_moon": "dynamic",
+    "hidden_tray": ["ulauncher"], "pinned_tray": [], "tray_icons": True, "quick_controls": True, "battery_moon": "dynamic",
     "media": "dynamic", "calendar_app": "gnome-calendar", "orb_shows": "moon", "orb_switch_s": 60, "panel_moon": True, "panel_weather": False,
     "weather_source": "", "weather_place": {}, "weather_units": "c"}, ["time"])
 SYSTEM = P.Store(os.path.join(CFG, "system-orb", "settings.json"), {

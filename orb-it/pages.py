@@ -9,7 +9,7 @@ import subprocess
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 import parts as P
 import tray_names as TN                          # noqa: E402  (what tray icons are called)
@@ -5357,6 +5357,44 @@ def time_(win):
     tr = card("Tray")
     tr.pack_start(row("Show app tray icons", "In the dropdown",
                       P.switch(TIME, "tray_icons")), False, False, 0)
+
+    def app_name(did):
+        try:
+            return Gio.DesktopAppInfo.new(did).get_name()
+        except TypeError:
+            return did.removesuffix(".desktop") + " (not installed)"
+
+    def pick_app(add):
+        import launchpad_core as LCK
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        fe = Gtk.Entry()
+        fe.set_placeholder_text("Find an app")
+        fe.get_style_context().add_class("txt")
+        box.pack_start(fe, False, False, 0)
+        lst = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        sc = Gtk.ScrolledWindow()
+        sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        sc.set_size_request(-1, 280)
+        sc.add(lst)
+        box.pack_start(sc, False, False, 0)
+        found = {"apps": []}
+
+        def fill(*_):
+            for c in lst.get_children():
+                lst.remove(c)
+            q, have = fe.get_text().lower().strip(), TIME.get("pinned_tray") or []
+            for a in [a for a in found["apps"] if a["id"] not in have and q in a["name"].lower()][:120]:
+                line = Gtk.Box(spacing=8)
+                line.pack_start(label(a["name"]), True, True, 0)
+                line.pack_start(button("Add", lambda a=a: (win._close_sheet(), add(a["id"]))), False, False, 0)
+                lst.pack_start(line, False, False, 0)
+            lst.show_all()
+        fe.connect("changed", fill)
+        P.in_background(LCK.installed_apps, lambda r: (found.update(apps=[] if isinstance(r, Exception) else r), fill()))
+        win.sheet("Add an app to the tray", "Its icon sits in the Time orb's tray; a click opens it.", box)
+        fe.grab_focus()
+    tr.pack_start(row("Your apps", "In the tray all the time: click to open"), False, False, 0)
+    tr.pack_start(P.chips(TIME, "pinned_tray", names=app_name, picker=pick_app), False, False, 0)
     tr.pack_start(row("Hidden apps", "Their tray icons never show"), False, False, 0)
     tr.pack_start(P.chips(TIME, "hidden_tray", offer=TN.in_tray, offer_title="In your tray now:"), False, False, 0)
     tr.pack_start(row("Quick controls visible", "Volume, brightness, Wi-Fi, Bluetooth, airplane mode",

@@ -1104,9 +1104,10 @@ def clock_entry(store, key):
     return box
 
 
-def chips(store, key, what="app", offer=None, offer_title=""):
+def chips(store, key, what="app", offer=None, offer_title="", names=None, picker=None):
     """A list of names as removable chips, plus 'Add'. offer() → [(name to keep, words to show)]: ready choices
-    above the box for typing a name, looked up in the background each time it opens."""
+    above the box for typing a name, looked up in the background each time it opens. names(name kept) → the words to show. picker(add): opens a
+    chooser of its own instead of the box; it calls add(name)."""
     flow = Gtk.FlowBox()
     flow.set_selection_mode(Gtk.SelectionMode.NONE)
     flow.set_max_children_per_line(8)
@@ -1121,13 +1122,21 @@ def chips(store, key, what="app", offer=None, offer_title=""):
         for name in store.get(key) or []:
             chip = Gtk.Box(spacing=6)
             chip.get_style_context().add_class("chip")
-            chip.pack_start(label(shown.get(name, name)), False, False, 0)
+            chip.pack_start(label(names(name) if names else shown.get(name, name)), False, False, 0)
             x = Gtk.Button(label="×")
             x.get_style_context().add_class("chipx")
-            x.set_tooltip_text(f"Remove {name}")
+            x.set_tooltip_text(f"Remove {names(name) if names else name}")
             x.connect("clicked", lambda _b, n=name: (store.set(key, [v for v in store.get(key) if v != n]), fill()))
             chip.pack_start(x, False, False, 0)
             flow.add(chip)
+        if picker is not None:
+            def put(n):
+                if n not in (store.get(key) or []):
+                    store.set(key, list(store.get(key) or []) + [n])
+                fill()
+            flow.add(button(f"Add {what}", lambda: picker(put)))
+            room()
+            return
         add = Gtk.MenuButton(label=f"Add {what}")
         add.get_style_context().add_class("btn")
         pop = Gtk.Popover()
@@ -1179,6 +1188,9 @@ def chips(store, key, what="app", offer=None, offer_title=""):
             whole.show_all()
         add.set_popover(pop)
         flow.add(add)
+        room()
+
+    def room():
         for c in flow.get_children():          # each cell: room round it for the focus ring (a cell cuts off
             c.set_can_focus(False)             # what's past its edge), and not a stop of its own
             c.get_child().set_margin_top(3)

@@ -112,6 +112,7 @@ SET = TH.settings("time-orb", {
     "week_numbers": False,         # in the calendar
     "todays_events": False,        # the day's events under the calendar as soon as it opens
     "hidden_tray": ["ulauncher"],  # apps whose tray icons never show
+    "pinned_tray": [],             # apps you put in the tray (desktop ids): a click opens them
     "tray_icons": True,            # apps' tray icons in the dropdown (the battery stays either way)
     "quick_controls": True,        # volume, brightness, Wi-Fi, Bluetooth and airplane mode in the dropdown
     "battery_moon": "dynamic",     # beside the orb: "dynamic" (charging or low), "on" or "off"
@@ -125,7 +126,7 @@ SET = TH.settings("time-orb", {
     "weather_place": {},           # {"name", "lat", "lon"}: set in Orb-it
     "weather_units": "c",          # "c" or "f"
 }) if hasattr(TH, "settings") else {"seconds": True, "clock_24h": True, "battery_low": 25, "week_numbers": False,
-                                    "todays_events": False, "hidden_tray": ["ulauncher"], "tray_icons": True,
+                                    "todays_events": False, "hidden_tray": ["ulauncher"], "pinned_tray": [], "tray_icons": True,
                                     "quick_controls": True, "battery_moon": "dynamic", "media": "dynamic",
                                     "calendar_app": "gnome-calendar", "orb_shows": "moon", "orb_switch_s": 60, "panel_moon": True,
                                     "panel_weather": False, "weather_source": "", "weather_place": {}, "weather_units": "c"}
@@ -889,7 +890,19 @@ class CornerPill(Gtk.Window):
         for c in self.flow.get_children(): self.flow.remove(c)
         widgets = []
         self._bat_tray_btn = None   # the battery is always beside the open panel's clock, never in the tray grid
-        for info in (list(self.watcher.items.values()) if SET["tray_icons"] else []):
+        running = list(self.watcher.items.values()) if SET["tray_icons"] else []
+        for info in self._pinned_apps(running):                   # yours first: they keep their places
+            try:
+                img = self._make_icon_widget(info)
+            except Exception as e:
+                print(f"pill: icon for {info['id']!r} failed: {e}", file=sys.stderr)
+                img = Gtk.Image.new_from_icon_name("application-x-executable", Gtk.IconSize.LARGE_TOOLBAR)
+            btn = Gtk.EventBox(); btn.set_name("tray-item")
+            btn.set_tooltip_text(info["title"])
+            btn.add(img)
+            btn.connect("button-press-event", self._on_pinned_click, info["app"])
+            widgets.append(btn)
+        for info in running:
             try:
                 img = self._make_icon_widget(info)
             except Exception as e:      # one broken icon must not blank the whole tray
@@ -907,6 +920,48 @@ class CornerPill(Gtk.Window):
                 self.flow.add(w)
         self.flow.show_all()
         self.flow.set_visible(bool(widgets))
+
+    def _pinned_apps(self, running):
+        """The apps you put in the tray (Orb-it → Time → Tray), as tray items. One that has a tray icon of its own
+        showing is left out while it does, so it isn't there twice."""
+        P, out = tray_names.plain, []
+        own = {P(n) for i in running for n in (i["id"], i["title"], self.watcher._programs.get(i["bus"], "")) if n}
+        for did in SET["pinned_tray"]:
+            try:
+                app = Gio.DesktopAppInfo.new(str(did))
+            except TypeError:                                     # (not installed any more)
+                continue
+            exe = os.path.basename(app.get_executable() or "")
+            if {P(app.get_name()), P(exe), P(app.get_startup_wm_class())} & own:
+                continue
+            icon = app.get_icon()
+            out.append({"icon_name": icon.to_string() if icon else "", "id": str(did).removesuffix(".desktop"),
+                        "title": app.get_name(), "icon_theme_path": "", "icon_pixmap": None, "app": app})
+        return out
+
+    def _on_pinned_click(self, w, ev, app):
+        """Click: the app's window if it's open, else the app. Middle-click: the app again (a new window)."""
+        if ev.button not in (1, 2):
+            return True
+        if ev.button == 1:
+            try:
+                import orb_desktop
+                h, did = orb_desktop.hypr(), (app.get_id() or "").removesuffix(".desktop").lower()
+                known = {x for x in (did, did.split(".")[-1], (app.get_startup_wm_class() or "").lower()) if x}
+                wins = [c for c in (h.clients() if h else []) if c.get("mapped", True) and
+                        {str(c.get("class", "")).lower(), str(c.get("initialClass", "")).lower()} & known]
+                if wins:
+                    h.focus_window(min(wins, key=lambda c: c.get("focusHistoryID", 99))["address"])
+                    self.close_all_sections()
+                    return True
+            except Exception as e:                                # (can't tell: just open it)
+                print(f"pill: finding {app.get_id()}: {e}", file=sys.stderr)
+        try:
+            app.launch([], Gdk.Display.get_default().get_app_launch_context())
+        except GLib.Error as e:
+            print(f"pill: couldn't open {app.get_id()}: {e.message}", file=sys.stderr)
+        self.close_all_sections()
+        return True
 
     def _on_icon_click(self, w, ev, info):
         geo = self.place.monitor()[0].get_geometry()    # the screen it's open on
