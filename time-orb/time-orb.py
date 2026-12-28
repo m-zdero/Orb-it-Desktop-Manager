@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import atexit, datetime, glob, math, os, signal, sys, time, gi
+import atexit, datetime, glob, json, math, os, signal, sys, time, gi
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(1, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "orbs", "common"))
 try:                                     # shared with the other orbs: orb_link, layout, theme
@@ -20,7 +20,7 @@ from moon_helper import build_moon_box, get_moon, display_fraction as phase_frac
 from cal_helper import build_schedule_box, open_calendar
 from month_calendar import MonthCalendar
 from weather_helper import Weather, build_weather_box, SKY_NONE, draw_sky, sky_is_light
-from sysmenu_helper import popup_battery_menu, MENU_GUARD, is_menu_guarded
+from sysmenu_helper import popup_battery_menu, _style_menu, MENU_GUARD, is_menu_guarded
 try:
     from orb_link import OrbLink
 except ImportError:
@@ -939,29 +939,96 @@ class CornerPill(Gtk.Window):
                         "title": app.get_name(), "icon_theme_path": "", "icon_pixmap": None, "app": app})
         return out
 
-    def _on_pinned_click(self, w, ev, app):
-        """Click: the app's window if it's open, else the app. Middle-click: the app again (a new window)."""
-        if ev.button not in (1, 2):
-            return True
-        if ev.button == 1:
-            try:
-                import orb_desktop
-                h, did = orb_desktop.hypr(), (app.get_id() or "").removesuffix(".desktop").lower()
-                known = {x for x in (did, did.split(".")[-1], (app.get_startup_wm_class() or "").lower()) if x}
-                wins = [c for c in (h.clients() if h else []) if c.get("mapped", True) and
-                        {str(c.get("class", "")).lower(), str(c.get("initialClass", "")).lower()} & known]
-                if wins:
-                    h.focus_window(min(wins, key=lambda c: c.get("focusHistoryID", 99))["address"])
-                    self.close_all_sections()
-                    return True
-            except Exception as e:                                # (can't tell: just open it)
-                print(f"pill: finding {app.get_id()}: {e}", file=sys.stderr)
+    @staticmethod
+    def _pinned_windows(app):
+        """(Hyprland, the app's open windows, last used first)."""
         try:
-            app.launch([], Gdk.Display.get_default().get_app_launch_context())
+            import orb_desktop
+            h, did = orb_desktop.hypr(), (app.get_id() or "").removesuffix(".desktop").lower()
+            known = {x for x in (did, did.split(".")[-1], (app.get_startup_wm_class() or "").lower()) if x}
+            wins = [c for c in (h.clients() if h else []) if c.get("mapped", True) and
+                    {str(c.get("class", "")).lower(), str(c.get("initialClass", "")).lower()} & known]
+            return h, sorted(wins, key=lambda c: c.get("focusHistoryID", 99))
+        except Exception as e:                                    # (can't tell: as if none were open)
+            print(f"pill: finding {app.get_id()}: {e}", file=sys.stderr)
+            return None, []
+
+    def _pinned_open(self, app, action=None):
+        ctx = Gdk.Display.get_default().get_app_launch_context()
+        try:
+            app.launch_action(action, ctx) if action else app.launch([], ctx)
         except GLib.Error as e:
             print(f"pill: couldn't open {app.get_id()}: {e.message}", file=sys.stderr)
         self.close_all_sections()
+
+    def _on_pinned_click(self, w, ev, app):
+        """Click: the app's window if it's open, else the app. Middle-click: the app again (a new window).
+        Right-click: its menu."""
+        if ev.button == 3:
+            self._app_menu = self._pinned_menu(app)               # (kept while it's open)
+            self._app_menu.popup_at_pointer(ev)
+        elif ev.button == 2:
+            self._pinned_open(app)
+        elif ev.button == 1:
+            h, wins = self._pinned_windows(app)
+            if wins:
+                h.focus_window(wins[0]["address"])
+                self.close_all_sections()
+            else:
+                self._pinned_open(app)
         return True
+
+    def _pinned_menu(self, app):
+        """Its open windows, opening it, whatever else its launcher offers (a private window…), closing it, and
+        taking it out of the tray."""
+        menu = _style_menu(Gtk.Menu())
+
+        def add(words, fn):
+            mi = Gtk.MenuItem(label=words)
+            mi.connect("activate", lambda *_: fn())
+            menu.append(mi)
+        h, wins = self._pinned_windows(app)
+        for c in wins[:8]:
+            t = str(c.get("title") or app.get_name())
+            add(t if len(t) <= 44 else t[:43] + "…",
+                lambda a=c["address"]: (h.focus_window(a), self.close_all_sections()))
+        if wins:
+            menu.append(Gtk.SeparatorMenuItem())
+        actions = [(a, app.get_action_name(a)) for a in app.list_actions()]
+        if not wins:
+            add(f"Open {app.get_name()}", lambda: self._pinned_open(app))
+        elif not any(tray_names.plain(n) in ("newwindow", "opennewwindow") for a in actions for n in a):
+            add("New window", lambda: self._pinned_open(app))
+        for a, words in actions:
+            add(words, lambda a=a: self._pinned_open(app, a))
+        menu.append(Gtk.SeparatorMenuItem())
+        if wins:
+            def close():
+                for c in wins:
+                    a = c["address"]
+                    h.dispatch(f'hl.dsp.window.close({{ window = "address:{a}" }})', f"closewindow address:{a}")
+            add("Close" if len(wins) == 1 else f"Close all {len(wins)} windows", close)
+        add("Remove from tray", lambda: self._unpin(app.get_id()))
+        menu.show_all()
+        return menu
+
+    def _unpin(self, did):
+        """Out of the tray: in the settings file (Orb-it's list too), and here at once."""
+        path = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "time-orb",
+                            "settings.json")
+        try:
+            with open(path) as f:
+                d = json.load(f)
+            d["pinned_tray"] = [x for x in d.get("pinned_tray") or [] if x != did]
+            with open(path + ".tmp", "w") as f:
+                json.dump(d, f, indent=1)
+            os.replace(path + ".tmp", path)
+        except (OSError, ValueError, AttributeError) as e:
+            print(f"pill: couldn't save the tray: {e}", file=sys.stderr)
+            return
+        SET["pinned_tray"] = [x for x in SET["pinned_tray"] if x != did]
+        self._tray_sig = None
+        self.rebuild_tray()
 
     def _on_icon_click(self, w, ev, info):
         geo = self.place.monitor()[0].get_geometry()    # the screen it's open on
