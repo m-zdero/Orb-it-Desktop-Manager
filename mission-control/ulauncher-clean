@@ -196,7 +196,7 @@ def focus_lost(win):
             P.hold_keyboard()
             try:
                 win.present()
-                win.input.grab_focus()
+                win.input.grab_focus_without_selecting()       # (selected, the next key would replace what is typed)
             except Exception:
                 pass
         return False
@@ -663,6 +663,8 @@ def patch_window():
         self.connect_after("draw", lambda w, cr: draw_mini(w, cr))
         if entry:
             entry.connect("changed", lambda e: settle(self) if GROW["id"] else None)   # typing: straight to the pill
+            entry.connect("changed", lambda e: PLACE["p"].hold_keyboard()     # typing already: the keyboard stays here
+                          if e.get_text() and settling() and PLACE["p"] is not None else None)
         if ZPLACE is not None:
             try:
                 PLACE["p"] = ZPLACE.Place(self, settings)
@@ -683,6 +685,7 @@ def patch_window():
             HOVER["press"] = press
             if entry:
                 entry.connect("changed", lambda e: hover_used() if e.get_text() else None)
+            listen_for_shortcut(self)
             P.watch(lambda: (reorb(self), P.stop_if_off_map()), (ZCFG.PATH,) if ZCFG is not None else ())
             GLib.idle_add(lambda: reorb(self) and False)
 
@@ -740,17 +743,22 @@ def patch_window():
             return orig_show_window(self)
         if CLOSING["on"]:
             return                                             # (closing: the shortcut again opens it after)
+        if PLACE["collapsed"] and self.get_visible():
+            P.keyboard(True)                                   # (first of all: keys typed from now on are for the bar)
+            self.window.set_sensitive(True)
+            self.input.grab_focus_without_selecting()
 
         def go():
             apply_bar_style(self)
-            P.keyboard(True)
+            if not (PLACE["collapsed"] and self.get_visible()):
+                P.keyboard(True)
             if PLACE["collapsed"] and self.get_visible():
                 PLACE["collapsed"] = False
                 fade_update(self, instant=True)
                 P.input_rect(None)
                 self.window.set_sensitive(True)
                 self.present()
-                self.input.grab_focus()
+                self.input.grab_focus_without_selecting()
                 if MINI["on"]:                                 # the small orb grows, then into the pill
                     mini_run(self, 1.0, MINI_GROW_S, lambda: (mini_off(self), grow(self, 0.0)))
                 else:
@@ -760,6 +768,22 @@ def patch_window():
                 orig_show_window(self)
         apply_bar_style(self)                                  # (the size it will be, before placing it)
         P.open_at(go)
+
+    def listen_for_shortcut(win):
+        """Hyprland tells the bar itself that its shortcut was pressed (hl.dsp.event): it opens at once, with no
+        script to start first, so the first keys typed after it land here. The file says the bar is listening
+        (hyprland/toggle-mission-control.sh asks the slower way when it is not)."""
+        try:
+            import orb_desktop
+            h = orb_desktop.hypr()
+            if h is None:
+                return
+            h.listen(lambda ev, data: win.toggle_window() if (ev, data) == ("custom", "orbit-mission-control") else None)
+            run = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+            with open(os.path.join(run, "orbit-mission-control.listening"), "w") as f:
+                f.write(str(os.getpid()))
+        except Exception:
+            _warn("the quick shortcut (the slower one still works)")
 
     def placed_toggle_window(self, key=None):
         try:

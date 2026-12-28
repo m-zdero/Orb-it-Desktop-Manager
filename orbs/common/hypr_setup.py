@@ -42,6 +42,7 @@ BINDS = [
     ("mission", "Mission Control", "hyprland/toggle-mission-control.sh", "Meta"),
     ("dock", "Focus the dock", "hyprland/focus-dock.sh", "Meta+Space"),
 ]
+MISSION_EVENT = "orbit-mission-control"     # what Hyprland sends when Mission Control's shortcut is pressed
 DEFAULT_SETTINGS = {"dock": True, "titlebars": False, "hide_bars": [], "orbs_below_bar": False}
 # bar: Orb-it's own Waybar pills (off: the orbs take the place of a bar). hide_bars: other bars Orb-it hides at each
 # login. orbs_below_bar: a bar of yours is kept, and the orbs sit below it instead of over it.
@@ -193,11 +194,19 @@ def render(k=None):
         keys = keys_for(name)
         if keys:
             binds.append((label, DT.key_to_hypr(keys), _sh_quote(os.path.join(C, script)), keys.lower() == "meta"))
+    mission = next(b[1] for b in BINDS if b[0] == "mission")
     if k == "lua":
         out = ["-- Orb-it's part of your Hyprland config. Orb-it rewrites this file when its settings change:",
                "-- put your own lines in hyprland.lua, not here.", ""]
         for label, keys, cmd, alone in binds:
             flags = ", { release = true }" if alone else ""
+            if label == mission:                          # Hyprland tells the launcher itself (at once), then the
+                out += [f"hl.bind({_lua_str(keys)}, function()   -- {label}",           # script makes sure it's running
+                        "    local try = pcall or function(f) f() return true end",
+                        f'    local sent = try(function() hl.dispatch(hl.dsp.event("{MISSION_EVENT}")) end)',
+                        f'    hl.dispatch(hl.dsp.exec_cmd({_lua_str(cmd)} .. (sent and " --sent" or "")))',
+                        f"end{flags})"]
+                continue
             out.append(f"hl.bind({_lua_str(keys)}, hl.dsp.exec_cmd({_lua_str(cmd)}){flags})   -- {label}")
         if st.get("titlebars"):
             out += [""] + _titlebars_lua()
@@ -210,7 +219,11 @@ def render(k=None):
         for label, keys, cmd, alone in binds:
             parts = [p.strip() for p in keys.split("+")]
             mods, key = " ".join(parts[:-1]), parts[-1]
-            out.append(f"{'bindr' if alone else 'bind'} = {mods}, {key}, exec, {cmd}   # {label}")
+            how = "bindr" if alone else "bind"
+            if label == mission:
+                out.append(f"{how} = {mods}, {key}, event, {MISSION_EVENT}   # {label}")
+                cmd += " --sent"
+            out.append(f"{how} = {mods}, {key}, exec, {cmd}   # {label}")
         out.append("")
         if st.get("titlebars"):
             out += _titlebars_conf()
@@ -497,6 +510,8 @@ def conflicts(keys, mine=None):
     mods = sum(_MODBITS.get(p.upper(), 0) for p in parts[:-1])
     key = parts[-1].lower()
     out = []
+    # Mission Control's own bind is a Lua function: Hyprland lists it without saying what it runs
+    ours = 1 if keys.lower() == (keys_for("mission") or "").lower() and included() else 0
     for b in h.json("binds") or []:
         if not isinstance(b, dict) or b.get("submap"):
             continue
@@ -504,6 +519,11 @@ def conflicts(keys, mine=None):
             continue
         arg = str(b.get("arg", ""))
         if C in arg or (mine and mine in arg):
+            continue
+        if arg.strip() == MISSION_EVENT:
+            continue
+        if ours and "lua" in str(b.get("dispatcher", "")).lower():
+            ours -= 1
             continue
         out.append(f"{DT.key_to_hypr(keys)} → {b.get('dispatcher', '')} {arg}".strip())
     return out

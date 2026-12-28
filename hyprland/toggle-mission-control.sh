@@ -4,7 +4,14 @@
 #
 # Once only: the launcher is asked to open or close one time for each press, whatever it answers. (Asking again
 # when an answer didn't come back clean made it open and close over and over, a few times a second.)
+#
+# With --sent (the shortcut): Hyprland has already told the launcher itself, which is quicker. If it's listening,
+# there's nothing left to do here; if not (it isn't running, or is an older one), it's asked the usual way.
 C="${CUSTOMIZATIONS:-/customizations}"
+if [ "${1:-}" = "--sent" ]; then
+    pid=$(cat "${XDG_RUNTIME_DIR:-/tmp}/orbit-mission-control.listening" 2>/dev/null)
+    [ -n "$pid" ] && grep -qsa ulauncher "/proc/$pid/cmdline" && exit 0
+fi
 running() {
     gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
         --method org.freedesktop.DBus.NameHasOwner net.launchpad.ulauncher 2>/dev/null | grep -q true

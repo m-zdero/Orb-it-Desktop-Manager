@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-27 23:00
+fixed timing for typing into mission control
+
 ## 2026-12-27 22:40
 fix flowOS windows engine launcher
 
