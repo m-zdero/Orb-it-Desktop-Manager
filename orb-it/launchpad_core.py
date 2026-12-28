@@ -501,7 +501,8 @@ def set_dock_always(on):
     return dock_running()
 
 
-DEFAULT_RULES = {"sides": {}, "place": "shorter", "kind_sides": {}, "balance": True, "order": "edge"}
+DEFAULT_RULES = {"sides": {}, "place": "shorter", "kind_sides": {}, "balance": True, "order": "edge",
+                 "arranged": {}}                       # (the order you dragged them into, kept by the dock)
 
 
 def rules():

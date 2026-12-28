@@ -14,6 +14,7 @@ the right, or whichever side is shorter. The apps you pin are in ~/.config/orbs/
   middle-click   a new window of it
   right-click    its windows, New window, Pin / Unpin, Move to the other side, Close
   the rocket     the app grid (nwg-drawer if it's installed, else Mission Control)
+  drag an icon    moves it, past the rocket too; its place is kept (Shift+arrows with the keyboard)
   Super+Space     the dock opens with the keyboard (hyprland/focus-dock.sh): arrows, Enter, Esc
 
 Where it sits is where the Trajectory map puts the dock (bottom centre unless you moved it); its size and
@@ -49,7 +50,8 @@ CONF = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".co
 PINNED = os.path.join(CONF, "dock-pinned.json")
 RULES = os.path.join(CONF, "dock-rules.json")
 SETTINGS = os.path.join(CONF, "dock.json")
-DEFAULT_RULES = {"sides": {}, "place": "shorter", "kind_sides": {}, "balance": True, "order": "edge"}
+DEFAULT_RULES = {"sides": {}, "place": "shorter", "kind_sides": {}, "balance": True, "order": "edge",
+                 "arranged": {}}              # arranged: {"L": [apps], "R": [apps]}, from the rocket outwards, as you dragged them
 GAP = 6                     # between the icons
 PAD = 8                     # inside a half's pill
 MARGIN = TH.MARGIN          # from the screen's edge (as the orbs)
@@ -57,6 +59,7 @@ OPEN_MS = 260               # the orb opening out into the pill (and folding bac
 ORB_GROW_S = 0.14           # the orb growing from an orb's size to the pill's height first (and back after)
 RISE_S = 0.18               # the orb rising from the edge (and sinking back)
 HOVER_OPEN_MS = 150         # the pointer resting on the orb this long opens it
+DRAG_PX = 7                 # the pointer this far with the button down: the icon is being moved
 AWAY_MS = 600               # the pointer away this long folds it back
 # Launchpad's own icon (Orb-it → Launchpad): a rocket (Lucide), in its blue ring
 ROCKET = ('<path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/>'
@@ -114,7 +117,8 @@ class Item(Gtk.EventBox):
         self.set_visible_window(False)
         self.set_above_child(True)              # (over its picture: else the picture's own window takes the
         self.set_can_focus(True)                #  pointer and the click never reaches the app)
-        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.ENTER_NOTIFY_MASK |
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK |
+                        Gdk.EventMask.BUTTON1_MOTION_MASK | Gdk.EventMask.ENTER_NOTIFY_MASK |
                         Gdk.EventMask.LEAVE_NOTIFY_MASK)
         self.da = Gtk.DrawingArea()
         self.da.set_size_request(size + 8, size + 12)
@@ -123,7 +127,10 @@ class Item(Gtk.EventBox):
         self.hover = False
         self.connect("enter-notify-event", lambda *a: self.set_hover(True))
         self.connect("leave-notify-event", lambda *a: self.set_hover(False))
+        self.press = None                      # where the button went down: a click when it's let go, or a drag
         self.connect("button-press-event", self.pressed)
+        self.connect("motion-notify-event", self.moved)
+        self.connect("button-release-event", self.released)
         self.connect("key-press-event", self.key_pressed)
         self.connect("focus-in-event", lambda *a: self.da.queue_draw())
         self.connect("focus-out-event", lambda *a: self.da.queue_draw())
@@ -180,7 +187,8 @@ class Item(Gtk.EventBox):
             cr.translate(cx - self.size / 2, 4)
             cr.scale(1 / scale, 1 / scale)
             Gdk.cairo_set_source_pixbuf(cr, self.pix, 0, 0)
-            cr.paint_with_alpha(1.0 if (self.wins or self.hover) else 0.85)
+            cr.paint_with_alpha(0.25 if self.dock.drag and self.dock.drag["it"] is self else   # (it's being moved)
+                                1.0 if (self.wins or self.hover) else 0.85)
             cr.restore()
         n = min(len(self.wins), 3)                               # a dot for each window (up to three)
         if n:
@@ -212,11 +220,33 @@ class Item(Gtk.EventBox):
         if ev.type != Gdk.EventType.BUTTON_PRESS:
             return True
         if ev.button == 1:
-            self.activate()
+            self.press = (ev.x, ev.y)
         elif ev.button == 2:
             self.activate(new=True)
-        elif ev.button == 3:
+        elif ev.button == 3 and not self.dock.drag:
             self.menu(ev)
+        return True
+
+    def moved(self, w, ev):
+        """With the button down: a few px on, it's a drag."""
+        if self.press is None:
+            return False
+        if not self.dock.drag and math.hypot(ev.x - self.press[0], ev.y - self.press[1]) >= DRAG_PX:
+            self.dock.drag_start(self)
+        if self.dock.drag:
+            at = self.translate_coordinates(self.dock.outer, int(ev.x), int(ev.y))
+            if at:
+                self.dock.drag_to(*at)
+        return True
+
+    def released(self, w, ev):
+        if ev.button != 1 or self.press is None:
+            return True
+        self.press = None
+        if self.dock.drag:
+            self.dock.drag_end()
+        else:
+            self.activate()
         return True
 
     def key_pressed(self, w, ev):
@@ -254,6 +284,8 @@ class Item(Gtk.EventBox):
         pinned = self.key in self.dock.pinned
         item("Unpin" if pinned else "Pin to the dock", lambda: self.dock.pin(self.key, not pinned))
         item("Move to the other side", lambda: self.dock.move_side(self.key))
+        if self.dock.rules()["arranged"]:
+            item("Arrange the dock automatically", self.dock.arrange_auto)
         if self.wins:
             m.append(Gtk.SeparatorMenuItem())
             item("Close" if len(self.wins) == 1 else f"Close all {len(self.wins)}",
@@ -288,6 +320,7 @@ class Dock(Gtk.Window):
         self.pinned = self.load_pinned()
         self.items = {}
         self.menu_open = False
+        self.drag = None                # an icon being moved: {"it", "x", "y", "to": (side, place) or None}
         self.shown = True
         self.hide_id = 0
         self.refresh_id = 0
@@ -393,6 +426,7 @@ class Dock(Gtk.Window):
         self.box.pack_start(self.grid, False, False, 0)
         self.box.pack_start(self.rev_r, False, False, 0)
         self.outer.add(self.box)
+        self.outer.connect_after("draw", self.draw_drag)
         self.add(self.outer)
         self.connect("key-press-event", self.keys)
 
@@ -551,6 +585,8 @@ class Dock(Gtk.Window):
         d = read_json(RULES, {})
         r.update({k: v for k, v in d.items() if k in DEFAULT_RULES})
         r["sides"] = {str(k).lower(): v for k, v in (r.get("sides") or {}).items() if v in ("L", "R")}
+        a = r.get("arranged") if isinstance(r.get("arranged"), dict) else {}
+        r["arranged"] = {s: [str(k).lower() for k in a[s]] for s in ("L", "R") if isinstance(a.get(s), list) and a[s]}
         return r
 
     def wanted(self):
@@ -595,7 +631,10 @@ class Dock(Gtk.Window):
                 continue
             counts = {"L": sum(1 for v in side.values() if v == "L"), "R": sum(1 for v in side.values() if v == "R")}
             put(k, side_for(k, self.apps.by_key.get(k), rules, counts))
-        if rules.get("balance", True):                  # the halves within one icon of each other: the newest open
+        # evened out when an app comes or goes (or the rules change), not after you've moved one yourself
+        now = set(present), rules.get("balance", True), rules.get("place"), json.dumps(rules.get("kind_sides"))
+        news, self._evened = now != getattr(self, "_evened", None), now
+        if rules.get("balance", True) and news:         # the halves within one icon of each other: the newest open
             def across(frm, to):                        # app that may move goes across (pinned ones stay put)
                 for k in reversed(order):
                     if side[k] == frm and not fixed(k):
@@ -612,34 +651,39 @@ class Dock(Gtk.Window):
         # never reshuffles the dock
         return [(k, side[k]) for k in pinned + order], rules
 
+    @staticmethod
+    def in_order(side, keys, rules):
+        """A half's apps from the rocket outwards: as you arranged them, and the others as they came: the newest at the
+        outer end ("edge") or next to the rocket ("centre")."""
+        edge = rules.get("order", "edge") == "edge"
+        keys = keys if edge else keys[::-1]
+        yours = rules["arranged"].get(side, [])
+        placed = sorted((k for k in keys if k in yours), key=yours.index)
+        others = [k for k in keys if k not in yours]
+        return placed + others if edge else others + placed
+
     def build(self):
         want, rules = self.wanted()
-        sig = [(k, s) for k, s in want]
+        halves = {x: self.in_order(x, [k for k, y in want if y == x], rules) for x in ("L", "R")}
+        sig = [(k, x) for x in ("L", "R") for k in halves[x]]
         if getattr(self, "_sig", None) == sig:
             self.update_state()
             return
         self._sig = sig
+        focus = next((k for k, it in self.items.items() if it is self.get_focus()), None)
         for b in (self.left, self.right):
             for ch in b.get_children():
                 b.remove(ch)
         keep = {}
-        for k, side in want:
-            it = self.items.get(k) or Item(self, k, self.apps.by_key.get(k) or
-                                           {"key": k, "name": k, "icon": None, "info": None, "kind": "other"},
-                                           self.size)
-            keep[k] = it
-            box = self.left if side == "L" else self.right
-            box.pack_start(it, False, False, 0)
-        # "edge": the newest apps sit at the dock's outer ends; "centre": next to the app grid
-        if rules.get("order", "edge") == "edge":
-            kids = self.left.get_children()
-            for i, ch in enumerate(kids):                   # (left half: read from the middle outwards)
-                self.left.reorder_child(ch, len(kids) - 1 - i)
-        else:
-            kids = self.right.get_children()
-            for i, ch in enumerate(kids):
-                self.right.reorder_child(ch, len(kids) - 1 - i)
+        for side, box in (("L", self.left), ("R", self.right)):
+            for k in (reversed(halves[side]) if side == "L" else halves[side]):
+                keep[k] = self.items.get(k) or Item(self, k, self.apps.by_key.get(k) or
+                                                    {"key": k, "name": k, "icon": None, "info": None, "kind": "other"},
+                                                    self.size)
+                box.pack_start(keep[k], False, False, 0)
         self.items = keep
+        if focus in keep:                                   # (the keyboard stays on the same app)
+            keep[focus].grab_focus()
         self.update_state()
         self.box.show_all()
         self._sync_halves()
@@ -671,6 +715,8 @@ class Dock(Gtk.Window):
 
     def refresh(self):
         self.refresh_id = 0
+        if self.drag:                                       # (not under an icon you're holding: drag_end does it)
+            return False
         try:
             self.build()
         except Exception as e:                              # (never a reason for the dock to go away)
@@ -716,6 +762,141 @@ class Dock(Gtk.Window):
         d["sides"] = sides
         write_json(RULES, d)                                # (the same rules Launchpad's page shows)
         self._sig = None
+        self.refresh()
+
+    # ---------------- your own order: drag an icon (or, with the keyboard here, Shift and an arrow)
+    def half(self, side):
+        """A half's icons from the rocket outwards."""
+        kids = (self.left if side == "L" else self.right).get_children()
+        return kids[::-1] if side == "L" else kids
+
+    def along(self, w, x=0, y=0):
+        """Where a point of a widget is along the dock."""
+        at = w.translate_coordinates(self.outer, int(x), int(y)) or (0, 0)
+        return at[1] if self.vertical else at[0]
+
+    def middle(self, w):
+        a = w.get_allocation()
+        return self.along(w, a.width / 2, a.height / 2)
+
+    def drag_start(self, it):
+        if it.key not in self.items:
+            return
+        self.drag = {"it": it, "x": 0, "y": 0, "to": None}
+        it.set_has_tooltip(False)
+        it.da.queue_draw()
+
+    def drag_to(self, x, y):
+        d = self.drag
+        d["x"], d["y"] = x, y
+        room, across = self.outer.get_allocation(), (x if self.vertical else y)
+        thick = room.width if self.vertical else room.height
+        if -90 < across < thick + 90:
+            p = y if self.vertical else x
+            side = "L" if p < self.middle(self.grid) else "R"
+            far = (lambda w: self.middle(w) > p) if side == "L" else (lambda w: self.middle(w) < p)
+            d["to"] = side, sum(1 for w in self.half(side) if w is not d["it"] and far(w))
+        else:
+            d["to"] = None                                  # (well off the dock: let go there and it stays put)
+        self.outer.queue_draw()
+
+    def drag_end(self):
+        d, self.drag = self.drag, None
+        d["it"].set_has_tooltip(True)
+        self.outer.queue_draw()
+        if d["to"]:
+            self.place(d["it"].key, *d["to"])
+        self.later_rebuild() if not d["to"] else None
+        self.pointer(False)                                 # (it folds back once the pointer's away)
+
+    def draw_drag(self, w, cr):
+        """The icon under the pointer, and a mark where it will go."""
+        d = self.drag
+        if not d:
+            return False
+        if d["to"]:
+            side, n = d["to"]
+            others = [x for x in self.half(side) if x is not d["it"]]
+            out = -1 if side == "L" else 1
+            step = (self.size + 8 + GAP) / 2
+            if n < len(others):
+                p = self.middle(others[n]) - out * step
+            elif others:
+                p = self.middle(others[-1]) + out * step
+            else:
+                p = self.middle(self.grid) + out * (self.orb_full / 2 + 10 + PAD + 2)
+            mid = self.grid.translate_coordinates(self.outer, self.grid.get_allocated_width() // 2,
+                                                  self.grid.get_allocated_height() // 2) or (0, 0)
+            r, g, b = TH.rgb("blue")
+            cr.set_source_rgb(r, g, b)
+            h = self.size * 0.8
+            if self.vertical:
+                _round(cr, mid[0] - h / 2, p - 1.5, h, 3, 1.5)
+            else:
+                _round(cr, p - 1.5, mid[1] - h / 2, 3, h, 1.5)
+            cr.fill()
+        pix = d["it"].pix
+        if pix is not None:
+            k = self.get_scale_factor() or 1
+            cr.save()
+            cr.translate(d["x"] - self.size / 2, d["y"] - self.size / 2)
+            cr.scale(1 / k, 1 / k)
+            Gdk.cairo_set_source_pixbuf(cr, pix, 0, 0)
+            cr.paint_with_alpha(0.9 if d["to"] else 0.4)
+            cr.restore()
+        return False
+
+    def place(self, key, side, n):
+        """This app n-th from the rocket on this side, kept for the next time too. The pinned ones keep the sides they
+        have now; apps that aren't open keep their places among the others."""
+        now = {x: [w.key for w in self.half(x) if w.key != key] for x in ("L", "R")}
+        now[side].insert(n, key)
+        if [k for x in ("L", "R") for k in now[x]] == [w.key for x in ("L", "R") for w in self.half(x)] and \
+                key in [w.key for w in self.half(side)]:
+            return
+        d = read_json(RULES, {})
+        old = self.rules()["arranged"]
+        here = set(now["L"] + now["R"])
+        kept = {}
+        for x in ("L", "R"):
+            lst, last = list(now[x]), None
+            for k in old.get(x, []):
+                if k not in here:                           # (after the one it came after)
+                    lst.insert(lst.index(last) + 1 if last in lst else 0, k)
+                last = k
+            kept[x] = lst[:80]
+        d["arranged"] = kept
+        sides = dict(d.get("sides") or {})
+        for x in ("L", "R"):
+            for k in now[x]:
+                if k == key or k in self.pinned:
+                    sides[k] = x
+        d["sides"] = sides
+        write_json(RULES, d)
+        self.given[key] = side
+        self._sig = None
+        self.refresh()
+
+    def step(self, it, by):
+        """The icon one place along the dock (past the rocket too)."""
+        row = self.left.get_children() + [self.grid] + self.right.get_children()
+        i = row.index(it)
+        j = i + by
+        if not 0 <= j < len(row):
+            return
+        row.insert(j, row.pop(i))
+        mid = row.index(self.grid)
+        side = "L" if row.index(it) < mid else "R"
+        self.place(it.key, side, (mid - row.index(it) if side == "L" else row.index(it) - mid) - 1)
+        if it.key in self.items:
+            self.items[it.key].grab_focus()
+
+    def arrange_auto(self):
+        """Your own order and sides forgotten: the dock arranges itself again."""
+        d = read_json(RULES, {})
+        d["arranged"], d["sides"] = {}, {}
+        write_json(RULES, d)
+        self.given, self.placed, self._evened, self._sig = {}, [], None, None
         self.refresh()
 
     def close_window(self, address):
@@ -790,6 +971,9 @@ class Dock(Gtk.Window):
         if nxt is None:
             return False
         cur = next((i for i, x in enumerate(order) if x is self.get_focus()), None)
+        if ev.state & Gdk.ModifierType.SHIFT_MASK and cur is not None and order[cur] is not self.grid:
+            self.step(order[cur], nxt)                      # (Shift: the icon itself moves)
+            return True
         i = 0 if cur is None else max(0, min(len(order) - 1, cur + nxt))
         order[i].grab_focus()
         return True
@@ -989,7 +1173,7 @@ class Dock(Gtk.Window):
         if self.menu_open or not self.shown:
             self.hide_id = 0
             return False
-        if self.keys_on:                                    # (it has the keyboard: it stays)
+        if self.keys_on or self.drag:                       # (it has the keyboard, or an icon is held: it stays)
             self.away = 0
             return True
         here = self._here()

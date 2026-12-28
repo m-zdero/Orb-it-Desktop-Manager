@@ -184,7 +184,8 @@ def dock_cards(win, dleft, dright):
                       "app grid at the end", kind), False, False, 0)
     dc.pack_start(row("Icon size", None, P.number(st, "size", 24, 96, 2, "px")), False, False, 0)
     dc.pack_start(row("Hide until the pointer reaches it", None, P.switch(st, "autohide")), False, False, 0)
-    dc.pack_start(label("Right-click an app in the dock to pin it, unpin it or move it to the other side. The app "
+    dc.pack_start(label("Drag an app in the dock to move it, past the rocket too. Right-click it to pin it, unpin it or "
+                        "put the dock back in its own order. The app "
                         "grid in the middle is nwg-drawer if it's installed, else Mission Control.", "sub", wrap=True),
                   False, False, 0)
     dleft.pack_start(dc, False, False, 0)
