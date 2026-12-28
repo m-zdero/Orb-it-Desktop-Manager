@@ -217,8 +217,9 @@ def shortcuts(win):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         pick = {"app": None, "keys": None, "apps": []}
         do_ = Gtk.ComboBoxText()
+        ways = {k: [d for d in K.DIRECTIONS if K.taken(st["all"], k, d) is None] for k in ("move", "swap")}
         for k, words, _lua in K.ACTIONS:                  # (not what has a shortcut already: its row is on the page)
-            if k in ("app", "cmd", "go", "send") or K.taken(st["all"], k) is None:
+            if ways[k] if k in ways else k in ("app", "cmd", "go", "send") or K.taken(st["all"], k) is None:
                 do_.append(k, words)
         do_.set_active_id("app")
         box.pack_start(row("It should", None, do_), False, False, 0)
@@ -234,6 +235,9 @@ def shortcuts(win):
         box.pack_start(sc, False, False, 0)
         arg = _entry("")
         box.pack_start(arg, False, False, 0)
+        way = Gtk.ComboBoxText()
+        way_row = row("Which way", None, way)
+        box.pack_start(way_row, False, False, 0)
         had = label("", "sub", wrap=True)
         box.pack_start(had, False, False, 0)
         keys = label("Click, then hold the keys", "kbd")
@@ -271,6 +275,12 @@ def shortcuts(win):
             for w in (fe, sc):
                 w.set_visible(k == "app")
             arg.set_visible(k in ("cmd", "go", "send"))
+            way_row.set_visible(k in ways)
+            if k in ways:
+                way.remove_all()
+                for d in ways[k]:
+                    way.append(d, d.capitalize())
+                way.set_active(0)
             arg.set_placeholder_text("The command" if k == "cmd" else "Its number, or name:…")
             ready()
 
@@ -280,6 +290,9 @@ def shortcuts(win):
                 return f"Open {pick['app']['name']}" if pick["app"] else ""
             if k == "cmd":
                 return f"Run {a}" if a else ""
+            if k in ways:
+                d = way.get_active_id()
+                return "" if not d else f"Move the window {d}" if k == "move" else K.swap_words(d)
             if k in ("go", "send"):
                 return (f"Go to workspace {a}" if k == "go" else f"Move the window to workspace {a}") if a else ""
             return do_.get_active_text()
@@ -310,7 +323,7 @@ def shortcuts(win):
 
         def save():
             k = do_.get_active_id()
-            what = pick["app"]["id"] if k == "app" else arg.get_text().strip()
+            what = pick["app"]["id"] if k == "app" else way.get_active_id() if k in ways else arg.get_text().strip()
             args = (k, what, words(), pick["keys"], bool(pick.get("owners")))
             ok.set_sensitive(False)
             why.set_text("Adding it…")
@@ -325,6 +338,7 @@ def shortcuts(win):
                     ok.set_sensitive(True)
             P.in_background(lambda: K.add(*args), done)
         do_.connect("changed", shape)
+        way.connect("changed", lambda *_: ready())
         fe.connect("changed", fill_apps)
         arg.connect("changed", ready)
         lst.connect("row-selected", chosen)

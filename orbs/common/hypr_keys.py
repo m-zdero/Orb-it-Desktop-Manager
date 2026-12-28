@@ -123,12 +123,15 @@ ACTIONS = [
     ("float", "Float the window, or tile it", 'hl.dsp.window.float({ action = "toggle" })'),
     ("pin", "Pin the window on every workspace", "hl.dsp.window.pin()"),
     ("center", "Centre the window", "hl.dsp.window.center()"),
+    ("move", "Move the window in the layout", "hl.dsp.window.move({ direction = %s })"),
+    ("swap", "Swap the window with its neighbour", "hl.dsp.window.swap({ direction = %s })"),
     ("go", "Go to a workspace", "hl.dsp.focus({ workspace = %s })"),
     ("send", "Move the window to a workspace", "hl.dsp.window.move({ workspace = %s })"),
     ("next", "Next workspace", 'hl.dsp.focus({ workspace = "e+1" })'),
     ("prev", "Previous workspace", 'hl.dsp.focus({ workspace = "e-1" })'),
     ("reload", "Read Hyprland's config again", "hl.dsp.reload_config()"),
 ]
+DIRECTIONS = ["left", "right", "up", "down"]               # (what "move" and "swap" are given)
 XF86 = {"XF86AUDIORAISEVOLUME": "Volume up", "XF86AUDIOLOWERVOLUME": "Volume down", "XF86AUDIOMUTE": "Mute",
         "XF86AUDIOMICMUTE": "Mute the microphone", "XF86MONBRIGHTNESSUP": "Brighter screen",
         "XF86MONBRIGHTNESSDOWN": "Dimmer screen", "XF86AUDIONEXT": "Next track", "XF86AUDIOPREV": "Previous track",
@@ -298,6 +301,11 @@ def pausing(on):
 
 
 # ------------------------------------------------------------------ the list
+def swap_words(d):
+    where = {"left": "on its left", "right": "on its right", "up": "above", "down": "below"}
+    return f"Swap the window with the one {where.get(d, d)}"
+
+
 def _name(e):
     """What it does, in words."""
     a, act = e.get("args") or {}, e.get("act") or ""
@@ -338,7 +346,7 @@ def _name(e):
     if act == "window.resize":
         return "Resize the window with the mouse" if e.get("mouse") else "Resize the window"
     if act == "window.swap":
-        return f"Swap the window with the one {d}" if d else "Swap windows"
+        return swap_words(d) if d else "Swap windows"
     if act in simple:
         return simple[act]
     if act == "workspace.toggle_special":
@@ -387,6 +395,9 @@ def _does(e):
         return ("next" if n.group(1) == "+" else "prev", "") if n else ("go", str(ws))
     if act == "window.move" and ws is not None:
         return ("send", str(ws))
+    if act in ("window.move", "window.swap") and t.get("direction"):
+        d = str(t["direction"]).lower()
+        return (act[7:], next((x for x in DIRECTIONS if x[0] == d or x == d), d))
     if act in ("window.float", "window.pin", "window.fullscreen") and t.get("action", "toggle") != "toggle":
         return None
     if act == "window.fullscreen" and t.get("mode") not in (None, "fullscreen", 0):
