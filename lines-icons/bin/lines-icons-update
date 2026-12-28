@@ -290,7 +290,7 @@ class Engine:
                 df[t] = df.get(t, 0) + 1
         n = len(self.glyphs)
         self.idf = {t: math.log(n / c) for t, c in df.items()}
-        self.map = {}
+        self.map, self.yours = {}, set()                 # yours: the apps whose icon you chose
         for p in (os.path.join(SHARE, "map.tsv"), os.path.join(CFGDIR, "map.tsv")):
             if os.path.exists(p):
                 for ln in open(p, encoding="utf-8"):
@@ -300,6 +300,8 @@ class Engine:
                     parts = re.split(r"\t+|\s{2,}", ln.strip())
                     if len(parts) >= 2:
                         self.map[parts[0]] = parts[1]
+                        if p.startswith(CFGDIR):
+                            self.yours.add(parts[0])
         cfg = configparser.ConfigParser()
         cfg.read(os.path.join(CFGDIR, "config.ini"))
         self.color = cfg.get("style", "color", fallback="#e8e8ec")
@@ -515,6 +517,27 @@ def theme_index(eng):
             f"[scalable/apps]\nSize=48\nMinSize=8\nMaxSize=512\nType=Scalable\nContext=Applications\n")
 
 
+def icon_name_for(stem, d):
+    """(the name its icon has in Lines, whether its launcher has to be given that name)."""
+    orig = d.get("X-LineIcons-OriginalIcon") or d.get("Icon", "")
+    if orig and not orig.startswith("/") and is_app_specific(orig, stem, d):
+        return orig, False
+    return "lines-" + re.sub(r"[^A-Za-z0-9._+-]", "-", stem), True
+
+
+def chosen_by_you(eng):
+    """{icon name: the app you chose it for}: apps can share an icon's name, and then your choice is the one drawn."""
+    out = {}
+    for did, path, _base in scan() if eng.yours else ():
+        if did in eng.yours or did[:-8] in eng.yours:
+            d, _l = read_desktop(path)
+            if d and os.path.exists(d.get("X-LineIcons-Source") or path):
+                if d.get("X-LineIcons-Source"):
+                    d, _l = read_desktop(d["X-LineIcons-Source"])
+                out.setdefault(icon_name_for(did[:-8], d or {})[0], did)
+    return out
+
+
 def sync(args):
     import fnmatch
     eng = Engine()
@@ -524,6 +547,7 @@ def sync(args):
         # own icons back (and stay that way until Lines is the theme again); icons are still drawn, ready
         put_back(args.dry_run, quiet=True)
     log, rows, claimed, users = [], [], {}, {}
+    chosen = chosen_by_you(eng)
     write_if_changed(os.path.join(THEME, "index.theme"), theme_index(eng), args.dry_run, log, "theme")
     for did, path, base in scan():
         d, lines = read_desktop(path)
@@ -550,10 +574,7 @@ def sync(args):
                 rows.append((d.get("Name", stem), did, "", "", "skipped", kind_of(d), d.get("Icon", "")))
             continue
         orig = d.get("X-LineIcons-OriginalIcon") or d.get("Icon", "")
-        if orig and not orig.startswith("/") and is_app_specific(orig, stem, d):
-            icon_name, needs_edit = orig, False
-        else:
-            icon_name, needs_edit = "lines-" + re.sub(r"[^A-Za-z0-9._+-]", "-", stem), True
+        icon_name, needs_edit = icon_name_for(stem, d)
 
         glyph, how = eng.choose(stem, did, orig, d)
         out = os.path.join(APPS_OUT, icon_name + ".svg")
@@ -570,8 +591,8 @@ def sync(args):
         rows.append((d.get("Name", stem), did, icon_name, glyph or "monogram:" + initials(d.get("Name")), how,
                      kind_of(d), orig))
         users.setdefault(icon_name, d)
-        if icon_name in claimed:
-            pass  # shared icon name (several apps use one); first app decides
+        if icon_name in claimed or chosen.get(icon_name, did) != did:
+            pass  # shared icon name (several apps use one): the one you chose an icon for decides, else the first
         else:
             claimed[icon_name] = did
             existing = None

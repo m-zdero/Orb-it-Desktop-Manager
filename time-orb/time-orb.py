@@ -30,6 +30,7 @@ gi.require_version('GtkLayerShell', '0.1')
 from gi.repository import Gtk, Gdk, GdkPixbuf, Gio, GLib, GtkLayerShell
 import orb_keyboard  # noqa: E402  (orbs/common: the keyboard for an open orb)
 import winengine_menu  # noqa: E402  (FlowOS's Windows Engine: on or off, in its tray icon's menu)
+import app_icons  # noqa: E402  (orbs/common: word when an icon changes)
 import tray_names  # noqa: E402  (orbs/common: what tray icons are called)
 
 CSS = b"""
@@ -692,6 +693,7 @@ class CornerPill(Gtk.Window):
         if SET["orb_shows"] == "alternating":
             GLib.timeout_add_seconds(max(5, int(SET.get("orb_switch_s") or 60)), self._next_turn)
         GLib.timeout_add_seconds(3, self._ask_engine)
+        app_icons.watch(self._icons_changed)
         winengine_menu.watch()                       # (FlowOS's launcher for it, which only works on its own desktop)
         # media updates itself from D-Bus signals; controls poll (async) only while the tray is open
         GLib.timeout_add(1500, lambda: (self.refresh_controls() if self.tray_open else None, True)[1])
@@ -880,6 +882,12 @@ class CornerPill(Gtk.Window):
             self.bat_top.hide()
         self.rebuild_tray()
         return True
+
+    def _icons_changed(self):
+        """An icon was drawn or chosen: the tray's again."""
+        self._icon_cache.clear()
+        self._tray_sig = None
+        self.rebuild_tray()
 
     def rebuild_tray(self):
         if not hasattr(self, "watcher"): return

@@ -36,6 +36,7 @@ try:                                     # Hyprland's sockets (orb_desktop.py)
     import orb_desktop as DT  # noqa: E402
 except ImportError:
     DT = None
+import app_icons  # noqa: E402  (orbs/common: which app a window is, as the dock tells)
 try:                                     # newer PyGObject moved unix signals to GLibUnix
     gi.require_version("GLibUnix", "2.0")
     from gi.repository import GLibUnix
@@ -165,7 +166,12 @@ def draw_dots(cr, number, cx, cy, size, color, alpha=1.0):
 # ------------------------------------------------------------------ app icons for the previews
 class Icons:
     def __init__(self):
-        self.cache, self.desktop_icons, self.glyphs = {}, {}, None
+        self.glyphs = None
+        self.forget()
+
+    def forget(self):
+        """An app came or went, or an icon changed: looked up again."""
+        self.cache, self.desktop_icons, self.apps = {}, {}, app_icons.Apps()
 
     def _desktop_icon(self, app_id):
         if app_id in self.desktop_icons:
@@ -221,7 +227,7 @@ class Icons:
         key = (app, cls, size)
         if key in self.cache:
             return self.cache[key]
-        names = []
+        names = app_icons.icon_names(self.apps.for_window(cls) or self.apps.for_window(app))
         for cand in (app, cls, cls.lower()):
             if cand:
                 ic = self._desktop_icon(cand)
@@ -230,7 +236,7 @@ class Icons:
         names += [n for n in (f"lines-{app}" if app else "", app, cls, cls.lower()) if n]
         pb = None
         for n in (names if SET["lines_icons"] else []):   # your Lines icons first
-            p = os.path.join(LINES_APPS, n + ".svg")
+            p = os.path.join(LINES_APPS, n + ".svg")          # (n may be a file of the app's own: then it's that)
             if os.path.isfile(p):
                 try:
                     pb = self._svg(open(p).read().replace("currentColor", FG), size)
@@ -270,6 +276,7 @@ class WorkspaceOrb(Gtk.Window):
         self.sel = -1
         self.last_scroll = 0.0
         self.icons = Icons()
+        app_icons.watch(lambda: (self.icons.forget(), self._redraw_cards()))
         self.cards = []
         self.layout = None      # (columns, card width, card height)
 

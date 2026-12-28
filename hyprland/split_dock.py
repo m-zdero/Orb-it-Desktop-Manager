@@ -40,6 +40,7 @@ from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, GtkLayerShell  # noqa:
 C = os.environ.get("CUSTOMIZATIONS") or "/customizations"
 sys.path.insert(0, os.path.join(C, "orbs", "common"))
 import orb_desktop as DT  # noqa: E402
+from app_icons import Apps, key_of  # noqa: E402,F401
 import placement as PL  # noqa: E402
 import theme as TH  # noqa: E402
 
@@ -49,16 +50,6 @@ PINNED = os.path.join(CONF, "dock-pinned.json")
 RULES = os.path.join(CONF, "dock-rules.json")
 SETTINGS = os.path.join(CONF, "dock.json")
 DEFAULT_RULES = {"sides": {}, "place": "shorter", "kind_sides": {}, "balance": True, "order": "edge"}
-KIND_CATS = [                                    # (as Launchpad sorts apps into kinds: launchpad_core.py)
-    ("games", {"Game", "ArcadeGame", "BoardGame", "CardGame", "LogicGame", "Emulator"}),
-    ("code", {"Development", "IDE", "Debugger", "RevisionControl", "WebDevelopment", "TextEditor"}),
-    ("graphics", {"Graphics", "2DGraphics", "3DGraphics", "RasterGraphics", "VectorGraphics", "Photography"}),
-    ("media", {"AudioVideo", "Audio", "Video", "Music", "Player", "Recorder", "TV"}),
-    ("internet", {"Network", "WebBrowser", "Email", "Chat", "InstantMessaging", "Telephony", "VideoConference"}),
-    ("office", {"Office", "WordProcessor", "Spreadsheet", "Presentation", "Calendar", "Finance", "Viewer"}),
-    ("files", {"FileManager", "FileTools", "Archiving", "Compression", "Filesystem"}),
-    ("system", {"System", "Settings", "Monitor", "Security", "PackageManager", "TerminalEmulator"}),
-]
 GAP = 6                     # between the icons
 PAD = 8                     # inside a half's pill
 MARGIN = TH.MARGIN          # from the screen's edge (as the orbs)
@@ -98,45 +89,7 @@ def write_json(path, value):
     os.replace(path + ".tmp", path)
 
 
-def key_of(did):
-    """An app as the dock knows it: org.gnome.Nautilus.desktop -> org.gnome.nautilus."""
-    return (did[:-8] if did.endswith(".desktop") else did).lower()
-
-
-# ------------------------------------------------------------------ the apps
-class Apps:
-    """Every app a launcher shows, found by its dock key, and by the window class its windows have."""
-
-    def __init__(self):
-        self.load()
-
-    def load(self):
-        self.by_key, self.by_class = {}, {}
-        for info in Gio.AppInfo.get_all():
-            if not isinstance(info, Gio.DesktopAppInfo) or not info.should_show():
-                continue
-            did = info.get_id() or ""
-            k = key_of(did)
-            if k in self.by_key:
-                continue
-            cats = set((info.get_categories() or "").split(";"))
-            kind = next((kd for kd, names in KIND_CATS if cats & names), "other")
-            app = {"key": k, "id": did, "name": info.get_display_name() or k, "info": info,
-                   "icon": info.get_icon(), "kind": kind}
-            self.by_key[k] = app
-            for cls in (info.get_startup_wm_class(), k, k.split(".")[-1],
-                        (info.get_executable() or "").split("/")[-1]):
-                if cls:
-                    self.by_class.setdefault(cls.lower(), app)
-
-    def for_window(self, cls):
-        """The app a window belongs to, by its class ("firefox", "org.gnome.Nautilus", "kitty"…)."""
-        c = (cls or "").lower()
-        if not c:
-            return None
-        return self.by_class.get(c) or self.by_key.get(c) or self.by_class.get(c.split(".")[-1])
-
-
+# ------------------------------------------------------------------ the apps (app_icons.py finds them)
 def side_for(key, app, rules, counts):
     """"L" or "R": the side Launchpad's rules give this app."""
     if rules["sides"].get(key) in ("L", "R"):
