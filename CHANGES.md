@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-27 19:39
+finnessed launchpad expand animation
+
 ## 2026-12-27 19:34
 updated launchpad look and animation.
 

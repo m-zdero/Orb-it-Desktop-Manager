@@ -61,8 +61,9 @@ KIND_CATS = [                                    # (as Launchpad sorts apps into
 ]
 GAP = 6                     # between the icons
 PAD = 8                     # inside a half's pill
-MARGIN = 8                  # from the screen's edge
+MARGIN = TH.MARGIN          # from the screen's edge (as the orbs)
 OPEN_MS = 260               # the orb opening out into the pill (and folding back)
+ORB_GROW_S = 0.14           # the orb growing from an orb's size to the pill's height first (and back after)
 RISE_S = 0.18               # the orb rising from the edge (and sinking back)
 HOVER_OPEN_MS = 150         # the pointer resting on the orb this long opens it
 AWAY_MS = 600               # the pointer away this long folds it back
@@ -345,6 +346,11 @@ class Dock(Gtk.Window):
         self.anim_end = 0
         self.rise = 1.0                 # the orb risen from the edge (1) or sunk into it (0)
         self.rise_id = 0
+        self.orb_full = size + 12 + PAD                 # as tall as the pill
+        self.orb_small = min(TH.ORB, self.orb_full)     # at rest: the size of the other orbs
+        self.orb_px = self.orb_small
+        self.orb_id = 0
+        self.fold_id = 0
 
         GtkLayerShell.init_for_window(self)
         GtkLayerShell.set_namespace(self, "orbit-dock")
@@ -414,7 +420,7 @@ class Dock(Gtk.Window):
         self.grid.set_above_child(True)                   # (over its picture, so clicks reach it)
         self.grid.set_can_focus(True)
         gd = Gtk.DrawingArea()
-        gd.set_size_request(size + 12 + PAD, size + 12 + PAD)   # (as tall as the pill: the pill closed up)
+        gd.set_size_request(self.orb_px, self.orb_px)    # (an orb's size at rest; the pill's height as it opens)
         gd.connect("draw", self.draw_rocket)
         self.grid_da = gd
         self.grid.add(gd)
@@ -439,6 +445,7 @@ class Dock(Gtk.Window):
 
         self.build()
         self.show_all()
+        self._sync_halves()
         self.set_zone()
         self.connect("size-allocate", lambda *a: self._input_later())
         h = DT.hypr()
@@ -653,6 +660,7 @@ class Dock(Gtk.Window):
         self.items = keep
         self.update_state()
         self.box.show_all()
+        self._sync_halves()
         self.even_halves()
         if not self.shown:                                  # (hiding: it stays a strip until the pointer comes)
             self.box.hide()
@@ -758,11 +766,17 @@ class Dock(Gtk.Window):
             self.expand()
         GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)
         self.present()
-        order = self.left.get_children() + [self.grid] + self.right.get_children()
-        target = next((x for x in order if getattr(x, "active", False)), order[0] if order else None)
-        if target is not None:
-            target.grab_focus()
+        self.grid.grab_focus()
+        GLib.timeout_add(int((RISE_S + ORB_GROW_S) * 1000) + 120, self._focus_current)   # (once the apps are out)
         self._keys_later()
+
+    def _focus_current(self):
+        if not self.keys_on:
+            return False
+        order = self.left.get_children() + [self.grid] + self.right.get_children()
+        target = next((x for x in order if getattr(x, "active", False)), None)
+        (target or self.grid).grab_focus()
+        return False
 
     def give_keys(self):
         if not self.keys_on:
@@ -852,28 +866,89 @@ class Dock(Gtk.Window):
                 return True
             self.anim_id = self.add_tick_callback(tick)
 
-    def expand(self):
-        if self.expanded or not self.shown or not self.halves():   # (no apps at all: nothing to open out to)
-            return
-        self.expanded = True
-        self.even_halves()
-        self.rev_l.set_reveal_child(True)
-        self.rev_r.set_reveal_child(True)
-        self.grid_da.queue_draw()
-        self._follow(OPEN_MS + 60)
+    def _sync_halves(self):
+        """The halves take no room while the dock is just the orb (so the orb sits at an orb's distance from the
+        edge, as the others do)."""
+        for rv in (self.rev_l, self.rev_r):
+            rv.set_visible(self.expanded or rv.get_child_revealed() or rv.get_reveal_child())
 
-    def collapse(self, then=None):
-        if not self.expanded:
+    def _orb_to(self, goal, then=None):
+        """The orb grows or shrinks to goal px (an orb's size, or the pill's height), then then()."""
+        if self.orb_id:
+            self.remove_tick_callback(self.orb_id)
+            self.orb_id = 0
+        start, t0 = self.orb_px, GLib.get_monotonic_time() / 1e6
+        if abs(goal - start) < 1:
+            self.orb_px = goal
+            self.grid_da.set_size_request(goal, goal)
             if then:
                 then()
             return
+        self._follow(int(ORB_GROW_S * 1000) + 40)
+
+        def tick(w, clock):
+            k = min(1.0, (GLib.get_monotonic_time() / 1e6 - t0) / ORB_GROW_S)
+            e = k * k * (3 - 2 * k)
+            self.orb_px = int(round(start + (goal - start) * e))
+            self.grid_da.set_size_request(self.orb_px, self.orb_px)
+            self.resize(1, 1)
+            if k >= 1.0:
+                self.orb_id = 0
+                if then:
+                    then()
+                return False
+            return True
+        self.orb_id = self.add_tick_callback(tick)
+
+    def expand(self):
+        """The orb grows to the pill's height, then the apps slide out of it either side."""
+        if self.expanded or not self.shown or not self.halves():   # (no apps at all: nothing to open out to)
+            return
+        self.expanded = True
+        if self.fold_id:
+            GLib.source_remove(self.fold_id)
+            self.fold_id = 0
+        self.even_halves()
+        self.grid_da.queue_draw()
+
+        def slide_out():
+            if not self.expanded:
+                return
+            for rv in (self.rev_l, self.rev_r):
+                rv.set_visible(True)
+                rv.set_reveal_child(True)
+            self._follow(OPEN_MS + 60)
+        self._orb_to(self.orb_full, slide_out)
+
+    def collapse(self, then=None):
+        """The apps slide back into the orb, then it shrinks back to an orb's size."""
+        if not self.expanded:
+            if self.orb_px != self.orb_small and not self.orb_id:
+                self._orb_to(self.orb_small, then)
+            elif then:
+                then()
+            return
         self.expanded = False
-        self.rev_l.set_reveal_child(False)
-        self.rev_r.set_reveal_child(False)
+        if self.orb_id:                                 # (still growing: shrink back from here)
+            self.remove_tick_callback(self.orb_id)
+            self.orb_id = 0
+        for rv in (self.rev_l, self.rev_r):
+            rv.set_reveal_child(False)
         self.grid_da.queue_draw()
         self._follow(OPEN_MS + 60)
-        if then:
-            GLib.timeout_add(OPEN_MS + 40, lambda: (then(), False)[1])
+        folded = any(rv.get_child_revealed() for rv in (self.rev_l, self.rev_r))
+
+        def shrink():
+            self.fold_id = 0
+            if self.expanded:
+                return False
+            self._sync_halves()
+            self._orb_to(self.orb_small, then)
+            return False
+        if folded:
+            self.fold_id = GLib.timeout_add(OPEN_MS + 30, shrink)
+        else:
+            shrink()
 
     # ---------------- rising from the edge and sinking into it
     def _rise_to(self, goal, then=None):
@@ -983,7 +1058,7 @@ class Dock(Gtk.Window):
 
     def _input_update(self):
         self._input_id = 0
-        if self.anim_id or self.rise_id or not self.shown:
+        if self.anim_id or self.rise_id or self.orb_id or not self.shown:
             return False
         win = self.get_allocation()
         span = self.pill_span()
