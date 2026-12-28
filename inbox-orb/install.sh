@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install the inbox orb: checks dependencies, starts it now (Hyprland starts it at login: hyprland/install.sh), adds
-# its hooks to Claude Code and Codex (asks first; keeps backups), and adds it to backup-all. Its shortcut (Meta+F8)
+# its hooks to Claude Code and Codex (asks first; keeps backups), and adds it to backup-all. Its shortcut (Super+F8)
 # is in Orb-it's Hyprland file.
 set -euo pipefail
 HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"

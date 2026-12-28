@@ -10,7 +10,7 @@
 - During a focus session (if the focus orb is running one) only approvals get through;
   the rest waits for the break.
 
-Left click: open/close  ·  Esc: close  ·  toggle-inbox-orb.sh (Meta+F8) opens/closes it."""
+Left click: open/close  ·  Esc: close  ·  toggle-inbox-orb.sh (Super+F8) opens/closes it."""
 import atexit, json, math, os, shutil, signal, subprocess, sys, time
 import gi
 gi.require_version("Gtk", "3.0")

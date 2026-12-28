@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install the workspace orb: checks dependencies and starts it now (Hyprland starts it at login, and its shortcut,
-# Meta+F10, is in Orb-it's Hyprland file: hyprland/install.sh). Safe to run again.
+# Super+F10, is in Orb-it's Hyprland file: hyprland/install.sh). Safe to run again.
 set -euo pipefail
 SRC="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 HERE="/customizations/workspace-orb"
@@ -36,4 +36,4 @@ fi
 setsid -f "$HERE/start-workspace-orb.sh" >/dev/null 2>&1
 echo
 echo "Workspace orb installed and running (top centre)."
-echo "  Meta+F10: workspace previews"
+echo "  Super+F10: workspace previews"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install the focus orb: checks dependencies, starts it now (Hyprland starts it at login, and its shortcut,
-# Meta+F12, is in Orb-it's Hyprland file: hyprland/install.sh), and adds the timer to backup-all.
+# Super+F12, is in Orb-it's Hyprland file: hyprland/install.sh), and adds the timer to backup-all.
 set -euo pipefail
 HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 # ---- dependency check (orbs/common/check_deps.sh: dnf or pacman) -----------------

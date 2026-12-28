@@ -4,13 +4,13 @@ Small round panels ("orbs") that sit at the edges of a Hyprland desktop, plus Or
 
 This is the `hyprland` branch: Orb-it made for Hyprland, built on Hyprland's own sockets and binds.
 
-- **Inbox orb:** your notifications, and your coding agents (Claude Code and Codex): what they're doing, and when one is waiting for you. Meta+F8.
-- **System orb:** rings for CPU, memory, GPU and disk, the temperature, and your virtual machines. Meta+F9.
-- **Workspace orb:** which workspace you're on, with previews of every workspace. Meta+F10.
-- **Time orb:** the clock, with a calendar, weather, the moon, what's playing and the tray. Meta+F11.
-- **Focus orb:** a focus timer with breaks. Meta+F12.
+- **Inbox orb:** your notifications, and your coding agents (Claude Code and Codex): what they're doing, and when one is waiting for you. Super+F8.
+- **System orb:** rings for CPU, memory, GPU and disk, the temperature, and your virtual machines. Super+F9.
+- **Workspace orb:** which workspace you're on, with previews of every workspace. Super+F10.
+- **Time orb:** the clock, with a calendar, weather, the moon, what's playing and the tray. Super+F11.
+- **Focus orb:** a focus timer with breaks. Super+F12.
 - **Orb-it:** where the orbs go on each screen (the Trajectory map), their colours, rings and shortcuts, your Hyprland setup, and the Doctor, which checks everything and fixes what it safely can.
-- **Mission Control:** one box for everything (apps, files, folders, settings, sums and `$` commands), built on Ulauncher. Meta.
+- **Mission Control:** one box for everything (apps, files, folders, settings, sums and `$` commands), built on Ulauncher. Super.
 - **Launchpad:** a dock that rests as Launchpad's rocket orb and opens out when you point at it: your apps either side of the rocket (the rocket opens the app grid).
 - **Lines:** a line icon theme that draws a matching icon for every app you install.
 

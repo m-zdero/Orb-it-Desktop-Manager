@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Meta+Space: the keyboard to Launchpad's dock (split_dock.py takes it on SIGUSR1: arrows move, Enter opens,
-# Esc, Meta+Space again or 10 s without a key give it back). nwg-dock-hyprland, if you chose it, can't take it.
+# Super+Space: the keyboard to Launchpad's dock (split_dock.py takes it on SIGUSR1: arrows move, Enter opens,
+# Esc, Super+Space again or 10 s without a key give it back). nwg-dock-hyprland, if you chose it, can't take it.
 C="${CUSTOMIZATIONS:-/customizations}"
 grep -qs '"kind": *"nwg"' "${XDG_CONFIG_HOME:-$HOME/.config}/orbs/dock.json" && exit 0
 pkill -USR1 -u "$(id -u)" -f "hyprland/split_dock.py" && exit 0

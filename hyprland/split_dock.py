@@ -14,7 +14,7 @@ the right, or whichever side is shorter. The apps you pin are in ~/.config/orbs/
   middle-click   a new window of it
   right-click    its windows, New window, Pin / Unpin, Move to the other side, Close
   the rocket     the app grid (nwg-drawer if it's installed, else Mission Control)
-  Meta+Space     the dock opens with the keyboard (hyprland/focus-dock.sh): arrows, Enter, Esc
+  Super+Space     the dock opens with the keyboard (hyprland/focus-dock.sh): arrows, Enter, Esc
 
 Where it sits is where the Trajectory map puts the dock (bottom centre unless you moved it); its size and
 hiding come from ~/.config/orbs/dock.json (Orb-it → Launchpad). Windows come from Hyprland's own sockets
@@ -338,7 +338,7 @@ class Dock(Gtk.Window):
         self.shown = True
         self.hide_id = 0
         self.refresh_id = 0
-        self.keys_on = False            # the dock has the keyboard (Meta+Space)
+        self.keys_on = False            # the dock has the keyboard (Super+Space)
         self.keys_idle = 0
         self.expanded = False           # the pill (else just the orb)
         self.open_id = 0                # the pointer resting on the orb: opens it
@@ -778,12 +778,12 @@ class Dock(Gtk.Window):
             subprocess.Popen([os.path.join(C, "hyprland", "toggle-mission-control.sh")], start_new_session=True,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    # ---------------- the keyboard: Meta+Space (hyprland/focus-dock.sh sends SIGUSR1)
+    # ---------------- the keyboard: Super+Space (hyprland/focus-dock.sh sends SIGUSR1)
     KEYS_IDLE_MS = 10000
 
     def take_keys(self):
         """The dock takes the keyboard: shown (even when it hides), the rocket ready, arrows to move,
-        Enter to open, Esc to leave. Meta+Space again, opening an app, or 10 s without a key gives it back."""
+        Enter to open, Esc to leave. Super+Space again, opening an app, or 10 s without a key gives it back."""
         if self.keys_on:
             self.give_keys()
             return
@@ -1114,7 +1114,7 @@ def main(argv):
     for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, s, lambda: (Gtk.main_quit(), False)[1])
     dock = Dock(spot, max(24, min(96, size)), autohide)
-    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda: (dock.take_keys(), True)[1])   # Meta+Space
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda: (dock.take_keys(), True)[1])   # Super+Space
     Gtk.main()
     return 0
 

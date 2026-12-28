@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install the system orb: checks dependencies and starts it now (Hyprland starts it at login, and its shortcut,
-# Meta+F9, is in Orb-it's Hyprland file: hyprland/install.sh).
+# Super+F9, is in Orb-it's Hyprland file: hyprland/install.sh).
 set -euo pipefail
 HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 

@@ -18,7 +18,7 @@ mkdir -p "$BACKUP_DIR" "$STAGING/inbox-orb"
 cat << 'RESTORE' > "$STAGING/restore.sh"
 #!/usr/bin/env bash
 # Put the inbox back and run its install.sh, which checks dependencies, sets up
-# autostart and the Meta+F8 shortcut, and starts it. Your inbox settings come back too.
+# autostart and the Super+F8 shortcut, and starts it. Your inbox settings come back too.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEST="/customizations/inbox-orb"

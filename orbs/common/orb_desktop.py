@@ -256,7 +256,7 @@ def hypr():
 
 
 def key_to_hypr(text):
-    """'Meta+F8' (how Orb-it writes a shortcut) → 'SUPER + F8' (Hyprland's). '' stays ''."""
+    """'Super+F8' (how Orb-it writes a shortcut) → 'SUPER + F8' (Hyprland's). '' stays ''."""
     if not text:
         return ""
     names = {"meta": "SUPER", "super": "SUPER", "ctrl": "CTRL", "control": "CTRL", "alt": "ALT", "shift": "SHIFT",

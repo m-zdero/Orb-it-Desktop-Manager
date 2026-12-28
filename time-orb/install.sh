@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install the time orb: checks dependencies and starts it now (Hyprland starts it at login, and its shortcut,
-# Meta+F11, is in Orb-it's Hyprland file: hyprland/install.sh).
+# Super+F11, is in Orb-it's Hyprland file: hyprland/install.sh).
 set -e
 HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 

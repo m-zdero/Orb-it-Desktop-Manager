@@ -244,7 +244,7 @@ def _hs():
 
 
 def shortcut():
-    """The keys that open Mission Control ("Meta", "Meta+Space"…), "" for none, or None if it can't say."""
+    """The keys that open Mission Control ("Super", "Super+Space"…), "" for none, or None if it can't say."""
     try:
         return _hs().keys_for("mission")
     except Exception:
@@ -252,7 +252,7 @@ def shortcut():
 
 
 def set_shortcut(keys):
-    """keys ("Meta+Space", or "" for none) open Mission Control: a bind in Orb-it's Hyprland file. (ok, what happened)."""
+    """keys ("Super+Space", or "" for none) open Mission Control: a bind in Orb-it's Hyprland file. (ok, what happened)."""
     try:
         hs = _hs()
     except Exception as e:

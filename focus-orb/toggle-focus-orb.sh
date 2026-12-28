@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Keyboard shortcut (Meta+F12): open/close the focus orb.
+# Keyboard shortcut (Super+F12): open/close the focus orb.
 #   toggle-focus-orb.sh --start-pause   starts, pauses or resumes it without opening it.
 SIG=USR1
 [ "${1:-}" = "--start-pause" ] && SIG=USR2

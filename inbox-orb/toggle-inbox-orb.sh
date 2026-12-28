@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Keyboard shortcut (Meta+F8): open/close the inbox.
+# Keyboard shortcut (Super+F8): open/close the inbox.
 PIDFILE="${XDG_RUNTIME_DIR:-/tmp/$(id -u)}/inbox-orb.pid"
 pid="$(cat "$PIDFILE" 2>/dev/null)"
 if [ -n "$pid" ] && grep -qa "inbox-orb.py" "/proc/$pid/cmdline" 2>/dev/null; then

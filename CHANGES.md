@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-27 23:37
+added option to remove shortcuts
+
 ## 2026-12-27 23:32
 added system-wide shortcut manager
 

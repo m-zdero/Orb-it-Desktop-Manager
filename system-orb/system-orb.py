@@ -5,7 +5,7 @@ Click it for a pill with a CPU gauge, details, top processes and, beside them, y
 virtual machines (vms.py): each one's state, the expanded one's use, and its controls.
 
 Left click: open/close  ·  right click: System Monitor  ·  Esc: close
-toggle-system-orb.sh (e.g. Meta+F9) opens/closes it from the keyboard."""
+toggle-system-orb.sh (e.g. Super+F9) opens/closes it from the keyboard."""
 import atexit, json, math, os, shutil, signal, subprocess, sys, threading, time
 import cairo
 import gi

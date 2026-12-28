@@ -114,7 +114,7 @@ fi
 "$HOME/.local/bin/orbs" doctor || true
 echo
 echo "Open Orb-it from your app launcher (\"Orb-it\") to place the orbs, pick their shortcuts and more."
-echo "Shortcuts: Meta+F8 inbox, Meta+F9 system, Meta+F10 workspace, Meta+F11 time, Meta+F12 focus."
+echo "Shortcuts: Super+F8 inbox, Super+F9 system, Super+F10 workspace, Super+F11 time, Super+F12 focus."
 echo "Orb-it, Universe-all → Hyprland: your config, other bars, title bars. Launchpad: the dock."
 echo "Anything looks wrong? Orb-it's Doctor, or: orbs doctor"
 echo "Updates: Orb-it checks once a day and asks first (Universe-all → Updates: or automatic). Or: orbs update"

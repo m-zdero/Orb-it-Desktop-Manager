@@ -20,8 +20,8 @@ looked at, and pulses three times when one arrives. It collects every desktop no
   left, when it refreshes, a bar), what it's doing underneath. Click it to bring its terminal
   forward. While one agent is running, the other keeps a one-line card with just its usage;
   when neither is running, the Agents section is hidden.
-- **Esc, or clicking elsewhere:** closes it. **Meta+F8** (`toggle-inbox-orb.sh`): opens and closes it.
-- **Meta+Del** (`close-all-orbs.sh`): closes every open orb panel at once: system, workspaces,
+- **Esc, or clicking elsewhere:** closes it. **Super+F8** (`toggle-inbox-orb.sh`): opens and closes it.
+- **Super+Del** (`close-all-orbs.sh`): closes every open orb panel at once: system, workspaces,
   time orb, focus orb and inbox.
 - The bell button in the panel turns on Do Not Disturb (the notification service holds its popups;
   the inbox still collects them). Click it again to turn it off.
@@ -136,7 +136,7 @@ Notifications go away by themselves when they no longer apply:
     /customizations/inbox-orb/install.sh
 
 It checks for missing packages, starts the inbox now, offers to add the agent hooks, and adds the inbox
-to `backup-all`. Orb-it's Hyprland file starts it at login and binds Meta+F8 (Orb-it → Universe-all → Hyprland).
+to `backup-all`. Orb-it's Hyprland file starts it at login and binds Super+F8 (Orb-it → Universe-all → Hyprland).
 
 ## Files
 - `inbox-orb.py`: the widget
@@ -150,7 +150,7 @@ to `backup-all`. Orb-it's Hyprland file starts it at login and binds Meta+F8 (Or
 - shared with the other orbs, in /customizations/orbs/common: `layout.py`, `orb_link.py`, `theme.py`,
   `calendar_source.py` (for the meeting heads-ups)
 - `start-inbox-orb.sh`, `toggle-inbox-orb.sh`, `backup-inbox-orb`: as for the other orbs
-- `close-all-orbs.sh`: for Meta+Del; sends orb_link's close-all, which every orb listens for
+- `close-all-orbs.sh`: for Super+Del; sends orb_link's close-all, which every orb listens for
 
 Settings: `~/.config/inbox-orb/settings.json` (`hold_during_focus`, `ignore_apps` (app names
 not to collect), `keep` (50 notifications), `note_hours`, `flash`, `stale_hours`; for the alerts

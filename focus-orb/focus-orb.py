@@ -5,13 +5,13 @@ Click it for the full timer: big ring, start / pause, skip, reset, session lengt
 Do Not Disturb and chime switches, and today's count.
 
 When time is up the orb pulses until you click it, plays a chime and sends a notification.
-Clicking it then (or Meta+F12) starts what comes next: the break after focus, focus after a break.
+Clicking it then (or Super+F12) starts what comes next: the break after focus, focus after a break.
 The panel opens tall, or wide and short if the tall shape would run into another orb
 (it reads their positions over orb_link).
 
 Left click: open/close  ·  right click: start/pause without opening  ·  Esc: close
 Space (while open): start/pause
-toggle-focus-orb.sh (e.g. Meta+F12) opens/closes it from the keyboard;
+toggle-focus-orb.sh (e.g. Super+F12) opens/closes it from the keyboard;
 toggle-focus-orb.sh --start-pause starts or pauses it."""
 import atexit, datetime, json, math, os, shutil, signal, subprocess, sys, threading, time
 import gi
@@ -540,7 +540,7 @@ class Pomodoro(Gtk.Window):
         self._place_corner()
         if value:
             self.opened_at = time.monotonic()
-            if self.timer.status == T.DONE:       # time's up: opening it (click or Meta+F12) starts what's next
+            if self.timer.status == T.DONE:       # time's up: opening it (click or Super+F12) starts what's next
                 self.timer.primary()
                 self._close_notification()
                 self._sync_dnd()

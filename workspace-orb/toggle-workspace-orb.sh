@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Keyboard shortcut (Meta+F10): open/close the workspace previews.
+# Keyboard shortcut (Super+F10): open/close the workspace previews.
 PIDFILE="${XDG_RUNTIME_DIR:-/tmp/$(id -u)}/workspace-orb.pid"
 pid="$(cat "$PIDFILE" 2>/dev/null)"
 if [ -n "$pid" ] && grep -qa "workspace-orb.py" "/proc/$pid/cmdline" 2>/dev/null; then

@@ -1451,7 +1451,7 @@ PAUSE = {"id": 0}
 
 
 def key_part(win, ev):
-    """One key of a shortcut: ("mod", "Meta"|"Ctrl"|"Alt"|"Shift"), ("key", "T"), or ("bad", its name)."""
+    """One key of a shortcut: ("mod", "Super"|"Ctrl"|"Alt"|"Shift"), ("key", "T"), or ("bad", its name)."""
     import re as _re
     keyval = ev.keyval
     km = Gdk.Keymap.get_for_display(win.get_display())
@@ -1459,7 +1459,7 @@ def key_part(win, ev):
     if ok:
         keyval = plain
     name = Gdk.keyval_name(keyval) or ""
-    mod = {"Super": "Meta", "Meta": "Meta", "Hyper": "Meta", "Control": "Ctrl", "Alt": "Alt",
+    mod = {"Super": "Super", "Meta": "Super", "Hyper": "Super", "Control": "Ctrl", "Alt": "Alt",
            "Shift": "Shift", "ISO": "Alt"}.get(name.split("_")[0])
     if name in MODIFIER_KEYS or mod:
         return ("mod", mod) if mod else ("ignore", name)
@@ -1484,7 +1484,7 @@ def capture_shortcut(win, which, title, kbd, then=None, after=None):
             return
     ctx = kbd.get_style_context()
     st = {"old": kbd.get_text(), "mods": set(), "main": None, "combo": None, "hold": 0, "idle": 0}
-    order = ("Meta", "Ctrl", "Alt", "Shift")
+    order = ("Super", "Ctrl", "Alt", "Shift")
 
     def timer(name, ms=None, fn=None):
         if st[name]:
@@ -1543,7 +1543,7 @@ def capture_shortcut(win, which, title, kbd, then=None, after=None):
             timer("idle", 3000, gave_up)                # nothing held for 3 s: no change
 
     def from_state(ev):                                 # what's down, as the event sees it (a release can be missed)
-        held = {m for m, mask in (("Meta", Gdk.ModifierType.SUPER_MASK | Gdk.ModifierType.MOD4_MASK),
+        held = {m for m, mask in (("Super", Gdk.ModifierType.SUPER_MASK | Gdk.ModifierType.MOD4_MASK),
                                   ("Ctrl", Gdk.ModifierType.CONTROL_MASK), ("Alt", Gdk.ModifierType.MOD1_MASK),
                                   ("Shift", Gdk.ModifierType.SHIFT_MASK)) if ev.state & mask}
         return held

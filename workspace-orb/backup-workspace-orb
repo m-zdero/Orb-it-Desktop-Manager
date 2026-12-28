@@ -16,7 +16,7 @@ mkdir -p "$BACKUP_DIR" "$STAGING/workspace-orb"
 cat << 'RESTORE' > "$STAGING/restore.sh"
 #!/usr/bin/env bash
 # Put the orb back and run its install.sh, which checks dependencies and starts it (Orb-it's Hyprland file
-# starts it at login and gives it Meta+F10).
+# starts it at login and gives it Super+F10).
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEST="/customizations/workspace-orb"

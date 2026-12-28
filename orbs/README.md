@@ -5,7 +5,7 @@ of everything in `/customizations`.
 
 ## Looking after the orbs
 - `orbs status`: for each orb, whether it's running (exactly once), starts at login, and has its
-  shortcut (Meta+F8 inbox, F9 system, F10 workspace, F11 time, F12 focus, Meta+Del close all);
+  shortcut (Super+F8 inbox, F9 system, F10 workspace, F11 time, F12 focus, Super+Del close all);
   the Claude Code and Codex hooks; the `backup-all` command and when it last ran; unsaved changes.
 - Each orb has a watchdog (`common/orb_watchdog.py`): if its main loop stops responding for a
   minute (it won't open, its shortcut does nothing), it writes where it was stuck to

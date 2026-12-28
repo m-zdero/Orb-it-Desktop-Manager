@@ -3,7 +3,7 @@
 A circle at the top centre of the screen showing which Hyprland workspace you're on, as your
 dot icons (1–9), each workspace in its own colour.
 
-- **Click** the orb, or press **Meta+F10** (`toggle-workspace-orb.sh`), to open previews of every
+- **Click** the orb, or press **Super+F10** (`toggle-workspace-orb.sh`), to open previews of every
   workspace along the top of the screen. Click one to switch to it.
 - While the previews are open: **←/→** choose, **Enter** switch, **1–9** jump, **Esc** close.
 - **Scroll** on the orb to step through workspaces.
@@ -20,7 +20,7 @@ dot icons (1–9), each workspace in its own colour.
 
 ## Install
 `bash install.sh` checks for missing packages and offers to install them, then starts the orb. Orb-it's Hyprland
-file starts it at login and binds **Meta+F10** (Orb-it → Universe-all → Hyprland; change the keys on Orb-it's Workspace page).
+file starts it at login and binds **Super+F10** (Orb-it → Universe-all → Hyprland; change the keys on Orb-it's Workspace page).
 
 ## Colours
 1 blue · 2 green · 3 amber · 4 red · 5 violet · 6 teal · 7 orange · 8 lime · 9 pink

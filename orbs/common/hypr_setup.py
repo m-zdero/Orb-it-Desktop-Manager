@@ -19,6 +19,7 @@ the config is copied beside itself as hyprland.lua.before-orbit-DATE. Nothing el
 
 import json
 import os
+import re
 import shutil
 import time
 
@@ -33,14 +34,14 @@ MARK_CONF = "# Orb-it: loads Orb-it's shortcuts and startup (remove this line to
 
 # what gets a key: (name, label, script under /customizations, default keys)
 BINDS = [
-    ("inbox", "Inbox orb", "inbox-orb/toggle-inbox-orb.sh", "Meta+F8"),
-    ("system", "System orb", "system-orb/toggle-system-orb.sh", "Meta+F9"),
-    ("workspace", "Workspace orb", "workspace-orb/toggle-workspace-orb.sh", "Meta+F10"),
-    ("time", "Time orb", "time-orb/toggle-time-orb.sh", "Meta+F11"),
-    ("focus", "Focus orb", "focus-orb/toggle-focus-orb.sh", "Meta+F12"),
-    ("close", "Close all orbs", "inbox-orb/close-all-orbs.sh", "Meta+Del"),
-    ("mission", "Mission Control", "hyprland/toggle-mission-control.sh", "Meta"),
-    ("dock", "Focus the dock", "hyprland/focus-dock.sh", "Meta+Space"),
+    ("inbox", "Inbox orb", "inbox-orb/toggle-inbox-orb.sh", "Super+F8"),
+    ("system", "System orb", "system-orb/toggle-system-orb.sh", "Super+F9"),
+    ("workspace", "Workspace orb", "workspace-orb/toggle-workspace-orb.sh", "Super+F10"),
+    ("time", "Time orb", "time-orb/toggle-time-orb.sh", "Super+F11"),
+    ("focus", "Focus orb", "focus-orb/toggle-focus-orb.sh", "Super+F12"),
+    ("close", "Close all orbs", "inbox-orb/close-all-orbs.sh", "Super+Del"),
+    ("mission", "Mission Control", "hyprland/toggle-mission-control.sh", "Super"),
+    ("dock", "Focus the dock", "hyprland/focus-dock.sh", "Super+Space"),
 ]
 MISSION_EVENT = "orbit-mission-control"     # what Hyprland sends when Mission Control's shortcut is pressed
 DEFAULT_SETTINGS = {"dock": True, "titlebars": False, "hide_bars": [], "orbs_below_bar": False}
@@ -72,13 +73,13 @@ def keys_for(name):
     try:
         with open(SHORTCUTS) as f:
             v = json.load(f).get(name)
-        return v if isinstance(v, str) else default
+        return re.sub(r"(?i)\bmeta\b", "Super", v) if isinstance(v, str) else default   # (kept as Meta by older ones)
     except (OSError, ValueError, AttributeError):
         return default
 
 
 def save_keys(name, keys):
-    """Keep name's keys ("Meta+Space", "" for none) in Orb-it's shortcuts file, then rewrite Orb-it's Hyprland file."""
+    """Keep name's keys ("Super+Space", "" for none) in Orb-it's shortcuts file, then rewrite Orb-it's Hyprland file."""
     try:
         with open(SHORTCUTS) as f:
             d = json.load(f)
@@ -193,7 +194,7 @@ def render(k=None):
     for name, label, script, _d in BINDS:
         keys = keys_for(name)
         if keys:
-            binds.append((label, DT.key_to_hypr(keys), _sh_quote(os.path.join(C, script)), keys.lower() == "meta"))
+            binds.append((label, DT.key_to_hypr(keys), _sh_quote(os.path.join(C, script)), keys.lower() in ("super", "meta")))
     mission = next(b[1] for b in BINDS if b[0] == "mission")
     if k == "lua":
         out = ["-- Orb-it's part of your Hyprland config. Orb-it rewrites this file when its settings change:",

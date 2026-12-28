@@ -7,7 +7,7 @@ A circle in the bottom-right corner, the same size and style as the other orbs:
 
 When time is up the whole orb **pulses** to the phase colour and back once a second until you
 click it, plays a chime (if that's on) and sends a notification with a button to start what
-comes next. **Clicking the orb then, or Meta+F12, starts what comes next straight away**: the
+comes next. **Clicking the orb then, or Super+F12, starts what comes next straight away**: the
 break after a focus session, the next focus session after a break. Right-click does the same
 without opening the panel. The orb draws the pulse itself, so it works whatever your animation
 settings are; set `"flash": false` in the settings file for a thick steady ring instead.
@@ -18,7 +18,7 @@ settings are; set `"flash": false` in the settings file for a thick steady ring 
   and today's plan beside it.
 - **Right-click:** starts, pauses or resumes without opening it.
 - **Space** (while open): start / pause. **Esc, or clicking elsewhere:** closes it.
-- **Meta+F12** (`toggle-focus-orb.sh`): opens and closes it from the keyboard.
+- **Super+F12** (`toggle-focus-orb.sh`): opens and closes it from the keyboard.
   `toggle-focus-orb.sh --start-pause` starts or pauses it; bind that to a key too if you like.
 
 ## Tall or wide
@@ -81,7 +81,7 @@ through again when it ends, before the timer's own notification. Breaks never tu
     /customizations/focus-orb/install.sh
 
 It checks for missing packages and offers to install them, starts the orb at login and now,
-binds Meta+F12 if that shortcut is free,
+binds Super+F12 if that shortcut is free,
 and adds the timer to `backup-all`. The shortcut takes effect after you log out and back in.
 
 ## Files

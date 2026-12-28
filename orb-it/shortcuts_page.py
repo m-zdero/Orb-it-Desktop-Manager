@@ -45,7 +45,7 @@ def shortcuts(win):
     # ---------------- the list
     whole = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
     top = Gtk.Box(spacing=12)
-    find = _entry("Find a shortcut (what it does, or its keys: Meta+Q)")
+    find = _entry("Find a shortcut (what it does, or its keys: Super+Q)")
     count = label("", "sub")
     top.pack_start(find, True, True, 0)
     top.pack_start(count, False, False, 0)
@@ -113,8 +113,6 @@ def shortcuts(win):
             r.pack_start(b, False, False, 0)
         if e["changed"]:
             small("↺", f"Back to {K.shown(e['was'])}", lambda: do(K.reset, e["id"]))
-        if e["id"].startswith("add:"):
-            small("×", "Remove it", lambda: do(K.delete, e["id"]))
         kbd = label(K.shown(e["keys"]), "kbd")
         kbd.set_valign(Gtk.Align.CENTER)
         if e["mouse"]:
@@ -139,9 +137,22 @@ def shortcuts(win):
         sw.set_tooltip_text("On or off")
         sw.connect("notify::active", lambda w, _: do(K.turn, e["id"], w.get_active()))
         r.pack_start(sw, False, False, 0)
+        small("×", "Delete it" if e["id"].startswith("add:") else "Remove it (you can bring it back, below the list)",
+              lambda: do(K.remove, e["id"]))
         if not e["on"]:
             left.set_opacity(0.55)
             kbd.set_opacity(0.55)
+        return r
+
+    def gone_line(e):
+        r = Gtk.Box(spacing=10)
+        r.get_style_context().add_class("row")
+        nm = label(e["name"], "rowlabel")
+        nm.set_ellipsize(Pango.EllipsizeMode.END)
+        nm.set_tooltip_text("\n".join(x for x in (e["name"], e["detail"], e["where"]) if x))
+        r.pack_start(nm, True, True, 0)
+        r.pack_start(label(K.shown(e["keys"]), "sub"), False, False, 0)
+        r.pack_start(button("Restore", lambda: do(K.restore, e["id"])), False, False, 0)
         return r
 
     def fits(e, q):
@@ -155,7 +166,9 @@ def shortcuts(win):
         for ch in cards.get_children():
             cards.remove(ch)
         q = find.get_text().strip()
-        hits = [e for e in st["all"] if fits(e, q)]
+        here = [e for e in st["all"] if not e["removed"]]
+        gone = [e for e in st["all"] if e["removed"] and fits(e, q)]
+        hits = [e for e in here if fits(e, q)]
         for g in ["Orb-it"] + K.GROUPS:
             mine = [e for e in hits if e["group"] == g]
             if not mine:
@@ -166,9 +179,15 @@ def shortcuts(win):
                 box.pack_start(line(e), False, False, 0)
             box.show_all()
             cards.add(box)
-        on, clash = sum(e["on"] for e in st["all"]), sum(1 for e in st["all"] if e["clash"])
+        if gone:
+            box = card("Removed")
+            box.set_spacing(6)
+            for e in gone:
+                box.pack_start(gone_line(e), False, False, 0)
+            cards.add(box)
+        on, clash = sum(e["on"] for e in here), sum(1 for e in here if e["clash"])
         count.set_text((f"{len(hits)} found" if q else f"{on} on") +
-                       (f" · {len(st['all']) - on} off" if not q and on < len(st["all"]) else "") +
+                       (f" · {len(here) - on} off" if not q and on < len(here) else "") +
                        (f" · {clash} share keys" if clash else ""))
         cards.show_all()
         if adj is not None and at:

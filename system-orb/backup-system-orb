@@ -16,7 +16,7 @@ mkdir -p "$BACKUP_DIR" "$STAGING/system-orb"
 cat << 'RESTORE' > "$STAGING/restore.sh"
 #!/usr/bin/env bash
 # Put the orb back and run its install.sh, which checks dependencies, sets up
-# autostart and the Meta+F9 shortcut, and starts it.
+# autostart and the Super+F9 shortcut, and starts it.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEST="/customizations/system-orb"

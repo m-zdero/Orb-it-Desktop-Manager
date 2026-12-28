@@ -2,7 +2,7 @@
 """Workspace orb: a circle at the top centre showing the current workspace as a
 pattern of dots (1-9), each workspace in its own colour.
 
-Click it (or Meta+F10 via toggle-workspace-orb.sh) to open a row of previews of every workspace
+Click it (or Super+F10 via toggle-workspace-orb.sh) to open a row of previews of every workspace
 along the top of the screen. Click a preview to switch to that workspace.
 
 Open:   arrows choose  ·  Enter switch  ·  1-9 jump  ·  Esc close

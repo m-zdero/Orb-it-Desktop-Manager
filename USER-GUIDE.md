@@ -52,13 +52,13 @@ Each orb is a small circle at its spot on the screen. Click it, or press its sho
 
 | Orb | Shortcut | Opens to show |
 | --- | --- | --- |
-| Inbox | Meta+F8 | Notifications, alerts, and your agents' sessions and requests |
-| System | Meta+F9 | Usage rings, temperature, and virtual machines |
-| Workspace | Meta+F10 | Previews of each workspace |
-| Time | Meta+F11 | Clock, calendar, weather, moon, media, battery and tray |
-| Focus | Meta+F12 | The focus timer and the day's plan |
-| Mission Control | Meta | The launcher bar |
-| Close all orbs | Meta+Del | Closes every open orb |
+| Inbox | Super+F8 | Notifications, alerts, and your agents' sessions and requests |
+| System | Super+F9 | Usage rings, temperature, and virtual machines |
+| Workspace | Super+F10 | Previews of each workspace |
+| Time | Super+F11 | Clock, calendar, weather, moon, media, battery and tray |
+| Focus | Super+F12 | The focus timer and the day's plan |
+| Mission Control | Super | The launcher bar |
+| Close all orbs | Super+Del | Closes every open orb |
 
 Each orb's page in Orb-it shows whether it's running, lets you change its shortcut, and holds its own settings. The shortcuts are binds in Orb-it's own Hyprland file (see Hyprland), so a change works at once.
 
@@ -129,7 +129,7 @@ The dock takes three spots in a row. It can sit at the top or bottom (left, cent
 
 ## Launchpad
 
-Launchpad looks after your app icons and the dock. The dock is Orb-it's split dock. At rest it is just Launchpad's orb, the rocket; rest the pointer on it and it opens out into a pill, your pinned and open apps in two halves either side of the rocket. Move away and it folds back into the orb. If the dock hides, the orb sinks into the screen's edge, and rises out of it (then opens) when the pointer comes to that edge. Clicking the rocket opens the app grid (nwg-drawer, or Mission Control without it); Meta+Space opens the dock with the keyboard (it starts on the rocket: Enter for the app grid, arrows for your apps, Esc to leave). Where it sits is set on the Trajectory map. The line under the page title shows whether the dock is running and hiding, and where it is.
+Launchpad looks after your app icons and the dock. The dock is Orb-it's split dock. At rest it is just Launchpad's orb, the rocket; rest the pointer on it and it opens out into a pill, your pinned and open apps in two halves either side of the rocket. Move away and it folds back into the orb. If the dock hides, the orb sinks into the screen's edge, and rises out of it (then opens) when the pointer comes to that edge. Clicking the rocket opens the app grid (nwg-drawer, or Mission Control without it); Super+Space opens the dock with the keyboard (it starts on the rocket: Enter for the app grid, arrows for your apps, Esc to leave). Where it sits is set on the Trajectory map. The line under the page title shows whether the dock is running and hiding, and where it is.
 
 ### Shortcuts
 
@@ -137,6 +137,7 @@ Every keyboard shortcut in Hyprland on one page: Orb-it's own and your config's,
 
 - **Change one:** click its keys, hold the new ones for 3 seconds, and confirm. If something else has them, it says what, and switches that off if you go ahead. While you hold them, Hyprland's own shortcuts wait.
 - **Switch one off** with its switch; ↺ gives it back the keys your config has.
+- **Remove one** with its ×. It goes from Hyprland and from the list; the ones you added are deleted for good, and the rest wait under Removed, where Restore brings them back (your config's own line for it stays as it is).
 - **Add shortcut:** open an app, run a command, or do something with windows or workspaces.
 - Shortcuts that share keys are marked, since both run. Ones that use the mouse can be switched off here, but their buttons are changed in your config.
 - If Hyprland doesn't accept a change, it's undone at once and the page says why.
@@ -165,7 +166,7 @@ Mission Control is the launcher: one box where you type what you want, press Ent
 
 ### Using the launcher
 
-1. Press Meta, or click its orb if it stays on screen. The shortcut is at the top of the Mission Control page, beside Open, Restart and Stop.
+1. Press Super, or click its orb if it stays on screen. The shortcut is at the top of the Mission Control page, beside Open, Restart and Stop.
 2. The orb at Mission Control's spot, showing a knowledge deity's symbol, grows to the bar's height and then stretches into a pill that reads "Ask *deity*."
 3. Type and press Enter. Press Esc, or click elsewhere, to close it; it shrinks back into the orb.
 
@@ -327,7 +328,7 @@ The same tools are available in a terminal:
 | `orbs start\|stop\|restart [ORB…]` | All orbs, or the ones named: inbox, system, workspace, time, focus |
 | `orbs toggle ORB` | Opens or closes one orb, like its shortcut |
 | `orbs shortcuts` | Each orb's shortcut, and anything else in Hyprland on the same keys |
-| `orbs shortcut ORB KEYS [--override]` | Gives an orb (or `close`, for Close all orbs) a new shortcut, e.g. `orbs shortcut time Meta+T` |
+| `orbs shortcut ORB KEYS [--override]` | Gives an orb (or `close`, for Close all orbs) a new shortcut, e.g. `orbs shortcut time Super+T` |
 | `orbs vms` | Virtual machine software found, each machine, and what's in the System orb's panel |
 | `orbs save [MESSAGE]` | Records the current state in the history |
 | `orbs changes` | What changed since the last save |

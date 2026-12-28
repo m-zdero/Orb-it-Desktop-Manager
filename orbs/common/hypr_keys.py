@@ -21,8 +21,8 @@ HOME = os.path.expanduser("~")
 CHOICES = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "orbs", "hypr-shortcuts.json")
 MARK = "-- Orb-it's Shortcuts page (take this line out to turn its changes off)"
 MODS = ("SUPER", "CTRL", "ALT", "SHIFT")
-MOD_NAMES = {"SUPER": "Meta", "CTRL": "Ctrl", "CONTROL": "Ctrl", "ALT": "Alt", "SHIFT": "Shift", "MOD4": "Meta",
-             "WIN": "Meta", "LOGO": "Meta", "MOD1": "Alt", "SUPER_L": "Meta", "SUPER_R": "Meta"}
+MOD_NAMES = {"SUPER": "Super", "CTRL": "Ctrl", "CONTROL": "Ctrl", "ALT": "Alt", "SHIFT": "Shift", "MOD4": "Super",
+             "WIN": "Super", "LOGO": "Super", "MOD1": "Alt", "SUPER_L": "Super", "SUPER_R": "Super"}
 CANON = {"CONTROL": "CTRL", "MOD4": "SUPER", "WIN": "SUPER", "LOGO": "SUPER", "MOD1": "ALT", "PRIOR": "PAGE_UP",
          "NEXT": "PAGE_DOWN", "ENTER": "RETURN"}
 
@@ -30,6 +30,8 @@ LUA = r'''-- Orb-it's Shortcuts page. Orb-it rewrites this file; your own shortc
 -- It stands in front of hl.bind: it notes each shortcut for the page, and gives it the keys you chose there.
 local CHANGED = {
 @CHANGED@}
+local REMOVED = {
+@REMOVED@}
 local real_bind, real_unbind, real_submap = hl.bind, hl.unbind, hl.define_submap
 local what, seen, submap = setmetatable({}, { __mode = "k" }), {}, ""
 local out = io.open((os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/orbit-shortcuts.jsonl", "w")
@@ -81,7 +83,7 @@ pcall(watch, hl.dsp, "")
 local function describe(id, keys, now, d, opts, src, line)
     local w = what[d]
     opts = type(opts) == "table" and opts or {}
-    note({ id = id, keys = keys, now = now or keys, on = now ~= false, submap = submap, src = src, line = line,
+    note({ id = id, keys = keys, now = now or keys, on = now ~= false and not REMOVED[id], removed = REMOVED[id] or false, submap = submap, src = src, line = line,
            act = w and w[1] or type(d), args = w and w[2] or {}, desc = opts.description or opts.desc or "",
            mouse = opts.mouse and true or false, release = opts.release and true or false,
            ["repeat"] = opts.repeating and true or false })
@@ -94,7 +96,11 @@ hl.bind = function(keys, d, ...)
     local id = k .. "#" .. seen[k]
     local now = CHANGED[id]
     local b = real_bind(type(now) == "string" and now or keys, d, ...)
-    if now == false and b then pcall(function() b:set_enabled(false) end) end
+    if REMOVED[id] and b then
+        pcall(function() b:remove() end)
+    elseif now == false and b then
+        pcall(function() b:set_enabled(false) end)
+    end
     local src, line = from(2)
     pcall(describe, id, keys, now, d, (...), src, line)
     return b
@@ -173,8 +179,9 @@ def choices():
     except (OSError, ValueError):
         d = {}
     d = d if isinstance(d, dict) else {}
-    ch, ad = d.get("changed"), d.get("added")
+    ch, ad, rm = d.get("changed"), d.get("added"), d.get("removed")
     return {"changed": {k: v for k, v in (ch if isinstance(ch, dict) else {}).items() if v is False or isinstance(v, str)},
+            "removed": [x for x in (rm if isinstance(rm, list) else []) if isinstance(x, str)],
             "added": [a for a in (ad if isinstance(ad, list) else [])
                       if isinstance(a, dict) and a.get("id") and a.get("keys") and a.get("do")]}
 
@@ -207,7 +214,8 @@ def render(ch=None):
         lua = action_lua(a)
         if lua and a.get("on", True):
             added += f"add({HS._lua_str('add:' + a['id'])}, {HS._lua_str(a.get('name') or '')}, {HS._lua_str(a['keys'])}, {lua})\n"
-    return LUA.replace("@CHANGED@", changed).replace("@ADDED@", added)
+    gone = "".join(f"    [{HS._lua_str(k)}] = true,\n" for k in sorted(ch["removed"]) if not k.startswith("own:"))
+    return LUA.replace("@REMOVED@", gone).replace("@CHANGED@", changed).replace("@ADDED@", added)
 
 
 def errors():
@@ -306,10 +314,10 @@ def plain(keys):
 
 
 def shown(keys):
-    """As Orb-it writes keys: "SUPER + SHIFT + Q" → "Meta+Shift+Q"."""
+    """As Orb-it writes keys: "SUPER + SHIFT + Q" → "Super+Shift+Q"."""
     p = [x.strip() for x in str(keys).split("+") if x.strip()]
     if {x.upper() for x in p} <= {"SUPER", "SUPER_L", "SUPER_R"}:
-        return "Meta"
+        return "Super"
     names = {"MOUSE:272": "left button", "MOUSE:273": "right button", "MOUSE:274": "middle button",
              "MOUSE_UP": "scroll up", "MOUSE_DOWN": "scroll down", "RETURN": "Return", "SPACE": "Space",
              "DELETE": "Del", "INSERT": "Ins", "PRIOR": "PgUp", "PAGE_UP": "PgUp", "NEXT": "PgDown",
@@ -319,7 +327,7 @@ def shown(keys):
     mods = [MOD_NAMES[x.upper()] for x in p if x.upper() in MOD_NAMES]
     rest = [names.get(x.upper()) or (x.upper() if len(x) == 1 else re.sub(r"^XF86", "", x)) for x in p
             if x.upper() not in MOD_NAMES]
-    return "+".join([m for m in ("Meta", "Ctrl", "Alt", "Shift") if m in mods] + rest)
+    return "+".join([m for m in ("Super", "Ctrl", "Alt", "Shift") if m in mods] + rest)
 
 
 def pausing(on):
@@ -406,14 +414,15 @@ def _group(e):
 
 
 def entries():
-    """[{"id", "name", "group", "keys" (now), "was" (your config's), "on", "changed", "where", "detail", "clash": [names]}]
+    """[{"id", "name", "group", "keys" (now), "was" (your config's), "on", "changed", "removed", "where", "detail", "clash": [names]}]
     Orb-it's own come from its settings, the rest from what Hyprland noted as it read the config."""
-    out = []
+    out, ch = [], choices()
     for name, words, _s, default in HS.BINDS:
         keys = HS.keys_for(name)
         out.append({"id": "own:" + name, "name": words, "group": "Orb-it", "keys": DT.key_to_hypr(keys or default),
                     "was": DT.key_to_hypr(default), "on": bool(keys), "changed": bool(keys) and keys != default,
-                    "where": "", "detail": "", "submap": "", "mouse": False})
+                    "where": "", "detail": "", "submap": "", "mouse": False,
+                    "removed": not keys and "own:" + name in ch["removed"]})
     try:
         with open(list_path()) as f:
             lines = f.read().splitlines()
@@ -430,7 +439,7 @@ def entries():
             got = [] if e["gone"] == "all" else [g for g in got if plain(g["now"]) != k]
         elif e.get("id"):
             got.append(e)
-    added = {("add:" + a["id"]): a for a in choices()["added"]}
+    added = {("add:" + a["id"]): a for a in ch["added"]}
     for e in got:
         src = os.path.basename(str(e.get("src") or ""))
         if src in ("orbit.lua", "orbit"):
@@ -440,13 +449,14 @@ def entries():
                     "on": bool(e.get("on", True)), "changed": e["now"] != e["keys"],
                     "where": f"{src}, line {e['line']}" if src and e.get("line") else "",
                     "detail": args if e.get("act") in ("exec_cmd", "exec_raw") and isinstance(args, str) else "",
-                    "submap": e.get("submap") or "", "mouse": "MOUSE" in e["keys"].upper()})
+                    "submap": e.get("submap") or "", "mouse": "MOUSE" in e["keys"].upper(),
+                    "removed": bool(e.get("removed"))})
     there = {x["id"] for x in out}
     for i, a in added.items():                            # (yours that are off aren't bound at all)
         if i not in there:
             out.append({"id": i, "name": a.get("name") or "Yours", "group": "Added here", "keys": a["keys"], "was": a["keys"],
                         "on": bool(a.get("on", True)), "changed": False, "where": "", "detail": a.get("arg") or "",
-                        "submap": "", "mouse": False})
+                        "submap": "", "mouse": False, "removed": False})
     by = {}
     for x in out:
         if x["on"]:
@@ -457,16 +467,18 @@ def entries():
 
 
 def check(id_, text, submap=""):
-    """Before using keys ("Meta+T") for an entry: (why not, or None; the names of what has them now)."""
+    """Before using keys ("Super+T") for an entry: (why not, or None; the names of what has them now)."""
     p = [x for x in text.split("+") if x]
-    alone = p and p[-1] not in ("Meta", "Ctrl", "Alt", "Shift") and not {"Meta", "Ctrl", "Alt"} & set(p)
+    alone = p and p[-1] not in ("Super", "Ctrl", "Alt", "Shift") and not {"Super", "Ctrl", "Alt"} & set(p)
     if alone and not re.fullmatch(r"F\d{1,2}|Print|Pause|XF86\w+", p[-1]):
-        return f"{text} on its own would stop that key typing: hold Meta, Ctrl or Alt with it", []
+        return f"{text} on its own would stop that key typing: hold Super, Ctrl or Alt with it", []
     k = plain(DT.key_to_hypr(text))
     return None, [x["name"] for x in entries() if x["id"] != id_ and x["on"] and x["submap"] == submap and plain(x["keys"]) == k]
 
 
 def _turn(ch, own, e, on):
+    if on and e["id"] in ch["removed"]:
+        ch["removed"].remove(e["id"])
     if e["id"].startswith("own:"):
         name = e["id"][4:]
         own[name] = (HS.keys_for(name) or next(b[3] for b in HS.BINDS if b[0] == name)) if on else ""
@@ -515,6 +527,7 @@ def set_keys(id_, text, override=False):
         ch["changed"].pop(id_, None)
     else:
         ch["changed"][id_] = keys
+    ch["removed"] = [x for x in ch["removed"] if x != id_]
     ok, words = _save(ch, own)
     return ok, (f"{me['name']}: {text}" + (f" ({others[0]['name']} is off now)" if others else "")) if ok else words
 
@@ -551,6 +564,32 @@ def add(do, arg, name, text, override=False):
     ch["added"].append({"id": f"{int(time.time() * 1000):x}", "keys": keys, "do": do, "arg": arg, "name": name})
     ok, words = _save(ch, own)
     return ok, f"Added {text}: {name}" if ok else words
+
+
+def remove(id_):
+    """Gone from Hyprland and from the list. One you added is deleted; one of your config's (its line stays there) or
+    of Orb-it's can be brought back: restore. (ok, what happened)."""
+    if id_.startswith("add:"):
+        return delete(id_)
+    me = next((x for x in entries() if x["id"] == id_), None)
+    if me is None:
+        return False, "That shortcut isn't in your config any more"
+    ch, own = choices(), {}
+    ch["removed"] = sorted({*ch["removed"], id_})
+    if id_.startswith("own:"):
+        own[id_[4:]] = ""
+    ok, words = _save(ch, own)
+    return ok, f"Removed: {me['name']}" if ok else words
+
+
+def restore(id_):
+    """A removed one again, with the keys it had (Orb-it's own: the keys Orb-it gives it)."""
+    ch, own = choices(), {}
+    ch["removed"] = [x for x in ch["removed"] if x != id_]
+    if id_.startswith("own:"):
+        own[id_[4:]] = next(b[3] for b in HS.BINDS if b[0] == id_[4:])
+    ok, words = _save(ch, own)
+    return ok, "It's back" if ok else words
 
 
 def delete(id_):

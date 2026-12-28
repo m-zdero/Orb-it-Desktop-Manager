@@ -8,7 +8,7 @@
   orbs shortcuts           each orb's shortcut in Hyprland, and anything else with the same keys
   orbs vms                 virtual machine software found, each machine, and what's in the System orb's panel
   orbs shortcut ORB KEYS [--override]   give an orb (or "close": Close all orbs) a new shortcut,
-                           e.g. orbs shortcut time Meta+T (--override: take it from what has it now)
+                           e.g. orbs shortcut time Super+T (--override: take it from what has it now)
   orbs save [MESSAGE]      record the current state of /customizations in its history (git)
   orbs changes             what changed since the last save
   orbs history [N]         the last N saves (default 15)
@@ -27,13 +27,13 @@ BIN = os.path.join(HOME, ".local/bin")
 
 # key, label, folder, shortcut, autostart name (left to right on the F keys)
 ORBS = [
-    ("inbox", "Inbox orb", "inbox-orb", "Meta+F8", "Inbox Orb"),
-    ("system", "System orb", "system-orb", "Meta+F9", "System Orb"),
-    ("workspace", "Workspace orb", "workspace-orb", "Meta+F10", "Workspace Orb"),
-    ("time", "Time orb", "time-orb", "Meta+F11", "Time Orb"),
-    ("focus", "Focus orb", "focus-orb", "Meta+F12", "Focus Orb"),
+    ("inbox", "Inbox orb", "inbox-orb", "Super+F8", "Inbox Orb"),
+    ("system", "System orb", "system-orb", "Super+F9", "System Orb"),
+    ("workspace", "Workspace orb", "workspace-orb", "Super+F10", "Workspace Orb"),
+    ("time", "Time orb", "time-orb", "Super+F11", "Time Orb"),
+    ("focus", "Focus orb", "focus-orb", "Super+F12", "Focus Orb"),
 ]
-CLOSE_ALL = ("close", "Close all orbs", "inbox-orb/close-all-orbs.sh", "Meta+Del")
+CLOSE_ALL = ("close", "Close all orbs", "inbox-orb/close-all-orbs.sh", "Super+Del")
 BACKUP_ALL = [os.path.join(C, "backups", "backup-all"), os.path.join(C, "workspace-orb", "backup-all")]
 
 TTY = sys.stdout.isatty()
@@ -187,14 +187,14 @@ NAMED_KEYS = {"del", "delete", "ins", "insert", "pause", "print", "home", "end",
 
 
 def check_keys(text):
-    """"Meta+F11" is a shortcut Orb-it can bind: True, or ValueError saying why not."""
+    """"Super+F11" is a shortcut Orb-it can bind: True, or ValueError saying why not."""
     *mods, k = (text or "").split("+")
     for m in mods:
         if m.strip().lower() not in MODS:
             raise ValueError(f"not a modifier: {m}")
     k = k.strip()
     if k.lower() in NAMED_KEYS or (k.upper().startswith("F") and k[1:].isdigit() and 1 <= int(k[1:]) <= 35) or \
-            (len(k) == 1 and 32 < ord(k.upper()) < 127) or (not mods and k.lower() == "meta"):
+            (len(k) == 1 and 32 < ord(k.upper()) < 127) or (not mods and k.lower() in ("meta", "super")):
         return True
     raise ValueError(f"not a key Orb-it knows: {k}")
 
@@ -252,7 +252,7 @@ def _problem(which, text):
     except ValueError as e:
         return str(e)
     if not any(m in text.lower() for m in ("meta", "super", "ctrl", "control", "alt")):
-        return f"{text} has no Meta, Ctrl or Alt: on its own it would stop that key working everywhere else"
+        return f"{text} has no Super, Ctrl or Alt: on its own it would stop that key working everywhere else"
     for k, other in [(o[0], o[1]) for o in ORBS] + [("close", CLOSE_ALL[1])]:
         if k != which and _same(shortcut_for(k), text):
             return f"{text} is already the shortcut for {other}"
@@ -282,7 +282,7 @@ def shortcuts_report():
 
 
 def set_shortcut(which, text, override=False):
-    """Give an orb ("time", ...) or Close all orbs ("close") a new shortcut, like "Meta+T": a bind in Orb-it's
+    """Give an orb ("time", ...) or Close all orbs ("close") a new shortcut, like "Super+T": a bind in Orb-it's
     Hyprland file, which Hyprland reads again at once. override: use it even if your own config binds those keys
     too. (ok, what happened)."""
     problem = _problem(which, text)
@@ -953,7 +953,7 @@ def main(argv):
     if cmd == "shortcut":
         args = [a for a in rest if a != "--override"]
         if len(args) != 2:
-            sys.exit("usage: orbs shortcut ORB|close KEYS [--override]   (e.g. orbs shortcut time Meta+T)")
+            sys.exit("usage: orbs shortcut ORB|close KEYS [--override]   (e.g. orbs shortcut time Super+T)")
         ok, what = set_shortcut(args[0] if args[0] == "close" else orb(args[0])[0], args[1],
                                 override="--override" in rest)
         if not ok and "already the shortcut for" in what and "--override" not in rest and " (" in what:

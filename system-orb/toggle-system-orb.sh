@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Keyboard shortcut (Meta+F9): open/close the system orb.
+# Keyboard shortcut (Super+F9): open/close the system orb.
 PIDFILE="${XDG_RUNTIME_DIR:-/tmp/$(id -u)}/system-orb.pid"
 pid="$(cat "$PIDFILE" 2>/dev/null)"
 if [ -n "$pid" ] && grep -qa "system-orb.py" "/proc/$pid/cmdline" 2>/dev/null; then

@@ -137,7 +137,7 @@ FADE_S = 1.5                                             # with "alternating": h
 IGNORE_APPS = [str(a) for a in SET["hidden_tray"]]       # (matched by tray_names: also by program and known names)
 CLOCK_FMT = ("%H:%M" if SET["clock_24h"] else "%I:%M") + (":%S" if SET["seconds"] else "") + ("" if SET["clock_24h"] else " %p")
 
-# toggle-time-orb.sh (Meta+F11) reads this to send SIGUSR1 to the right process.
+# toggle-time-orb.sh (Super+F11) reads this to send SIGUSR1 to the right process.
 PIDFILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/{os.getuid()}", "time-orb.pid")
 LINES_APPS = os.path.expanduser("~/.local/share/icons/Lines/scalable/apps")
 MAP_FILES = [os.path.expanduser("~/.config/lines-icons/map.tsv"),
@@ -1433,7 +1433,7 @@ class CornerPill(Gtk.Window):
         return False
 
     def _shortcut(self):
-        """Meta+F11: open on the screen the mouse is on (or close it there)."""
+        """Super+F11: open on the screen the mouse is on (or close it there)."""
         if getattr(self, "copies", None):
             self.copies.shortcut()
         else:

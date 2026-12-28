@@ -14,7 +14,7 @@ temperature ring turns red at "Hot at".
 - **Click:** opens the panel, which shows a CPU gauge, CPU, memory, GPU, disk and CPU temperature, network speed, system load and the top processes.
 - **Right-click:** opens System Monitor.
 - **Esc, or clicking elsewhere:** closes it.
-- **Meta+F9** (`toggle-system-orb.sh`): opens and closes it from the keyboard.
+- **Super+F9** (`toggle-system-orb.sh`): opens and closes it from the keyboard.
 
 ## Virtual machines
 The panel has a second column for your virtual machines (`vms.py`): WinBoat, virt-manager, GNOME Boxes (from your distribution or Flathub), VirtualBox, VMware and Proxmox servers.
@@ -31,7 +31,7 @@ The orb updates every 2 s while closed and every 1 s while open. Virtual machine
 ## Install
     /customizations/system-orb/install.sh
 
-It checks for missing packages and offers to install them, starts the orb at login and now, and binds Meta+F9 if that shortcut is free. The shortcut takes effect after you log out and back in.
+It checks for missing packages and offers to install them, starts the orb at login and now, and binds Super+F9 if that shortcut is free. The shortcut takes effect after you log out and back in.
 
 ## Files
 - `system-orb.py`: the widget

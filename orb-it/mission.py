@@ -19,7 +19,7 @@ import mission_core as K  # noqa: E402
 import mission_control_icons as ZI  # noqa: E402  (/customizations/mission-control, on the path through mission_core)
 
 STEP_NAMES = {}
-MODS = (("Meta", ("Super_L", "Super_R", "Meta_L", "Meta_R")), ("Ctrl", ("Control_L", "Control_R")),
+MODS = (("Super", ("Super_L", "Super_R", "Meta_L", "Meta_R")), ("Ctrl", ("Control_L", "Control_R")),
         ("Alt", ("Alt_L", "Alt_R", "ISO_Level3_Shift")), ("Shift", ("Shift_L", "Shift_R")))
 KEY_NAMES = {"space": "Space", "Return": "Return", "Tab": "Tab", "BackSpace": "Backspace", "Delete": "Del",
              "Insert": "Ins", "Home": "Home", "End": "End", "Page_Up": "PgUp", "Page_Down": "PgDown",
@@ -93,7 +93,7 @@ def focus_soon(w):
 
 def launcher_strip(win, change):
     """Running · memory · up · shortcut, as on the orbs' pages, for the launcher. Click the shortcut to change it
-    (change() opens Mission Control's own shortcut sheet: Meta on its own works there, unlike the orbs')."""
+    (change() opens Mission Control's own shortcut sheet: Super on its own works there, unlike the orbs')."""
     import pages as PG
     box = Gtk.FlowBox()
     box.set_selection_mode(Gtk.SelectionMode.NONE)
@@ -997,10 +997,10 @@ def mission(win):
 
     def shortcut_sheet():
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        box.pack_start(label("Press the keys here, or type them (Meta+Space, Ctrl+Alt+Z, Meta on its own…). "
+        box.pack_start(label("Press the keys here, or type them (Super+Space, Ctrl+Alt+Z, Super on its own…). "
                              "Your current shortcut may open the launcher instead of reaching this: type it then.", "sub",
                              wrap=True), False, False, 0)
-        keys = _entry("Meta+Space")
+        keys = _entry("Super+Space")
         keys.set_text(sh_now.get_text() if sh_now.get_text() not in ("None", "Can't tell", "Looking…") else "")
         box.pack_start(keys, False, False, 0)
         held = {"mods": set(), "other": False}
@@ -1017,7 +1017,7 @@ def mission(win):
             if k is None:
                 return True
             st_ = ev.state
-            mods = [m for m, flag in (("Meta", Gdk.ModifierType.SUPER_MASK | Gdk.ModifierType.META_MASK),
+            mods = [m for m, flag in (("Super", Gdk.ModifierType.SUPER_MASK | Gdk.ModifierType.META_MASK),
                                       ("Ctrl", Gdk.ModifierType.CONTROL_MASK), ("Alt", Gdk.ModifierType.MOD1_MASK),
                                       ("Shift", Gdk.ModifierType.SHIFT_MASK)) if st_ & flag]
             keys.set_text("+".join(mods + [k]))
@@ -1051,7 +1051,7 @@ def mission(win):
             k = keys.get_text().strip()
             parts_ = k.split("+") if k else []
             if k and (not all(parts_) or any(" " in x for x in parts_)):
-                note.set_text("Write keys joined with + (Meta+Space)")
+                note.set_text("Write keys joined with + (Super+Space)")
                 return
             win._close_sheet()
             P.in_background(lambda: K.set_shortcut(k), lambda r: (
