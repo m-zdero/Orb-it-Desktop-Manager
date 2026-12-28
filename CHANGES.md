@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-27 20:14
+fixed keeping the dock sides even
+
 ## 2026-12-27 19:39
 finnessed launchpad expand animation
 

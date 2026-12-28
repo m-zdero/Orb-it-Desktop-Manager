@@ -616,19 +616,47 @@ class Dock(Gtk.Window):
             self.windows.setdefault(k, []).append(c)
         aw = h.active_window().get("address") if h is not None else None
         self.active_key = next((k for k, ws in self.windows.items() for c in ws if c.get("address") == aw), None)
-        keys = list(dict.fromkeys(self.pinned + list(self.windows)))
         rules = self.rules()
-        given = getattr(self, "given", {})              # (an app keeps the side it got while the dock runs)
-        counts, out = {"L": 0, "R": 0}, []
-        for k in keys:
-            if k in given and k not in rules["sides"]:
-                side = given[k]
-            else:
-                side = side_for(k, self.apps.by_key.get(k), rules, counts)
-            counts[side] += 1
-            out.append((k, side))
-        self.given = {k: s for k, s in out}
-        return out, rules
+        pinned = list(dict.fromkeys(self.pinned))
+        # open apps oldest first (Hyprland lists the most recently used first): the order new ones get placed in
+        opened = [k for k in reversed(list(self.windows)) if k not in pinned]
+        present = pinned + opened
+        side = {k: v for k, v in getattr(self, "given", {}).items() if k in present}   # (an app keeps its side)
+        order = [k for k in getattr(self, "placed", []) if k in side and k not in pinned]   # open apps, as placed
+
+        def put(k, v):
+            side[k] = v
+            if k not in pinned:
+                if k in order:
+                    order.remove(k)
+                order.append(k)
+
+        def fixed(k):                                   # an app given a side of its own: always there
+            return rules["sides"].get(k)
+        for k in present:                               # given a side (in Orb-it) while it was already there
+            if fixed(k) and side.get(k) != fixed(k):
+                put(k, fixed(k))
+        for k in present:                               # new: its own side, else where the rules say
+            if k in side:
+                continue
+            counts = {"L": sum(1 for v in side.values() if v == "L"), "R": sum(1 for v in side.values() if v == "R")}
+            put(k, side_for(k, self.apps.by_key.get(k), rules, counts))
+        if rules.get("balance", True):                  # the halves within one icon of each other: the newest open
+            def across(frm, to):                        # app that may move goes across (pinned ones stay put)
+                for k in reversed(order):
+                    if side[k] == frm and not fixed(k):
+                        put(k, to)
+                        return True
+                return False
+            for _ in range(len(present)):
+                nl = sum(1 for v in side.values() if v == "L")
+                nr = len(side) - nl
+                if not ((nl - nr >= 2 and across("L", "R")) or (nr - nl >= 2 and across("R", "L"))):
+                    break
+        self.given, self.placed = dict(side), list(order)
+        # pinned apps first (as pinned), then the open ones in the order they were placed: switching windows
+        # never reshuffles the dock
+        return [(k, side[k]) for k in pinned + order], rules
 
     def build(self):
         want, rules = self.wanted()
