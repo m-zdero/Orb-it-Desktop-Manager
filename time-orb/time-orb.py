@@ -691,6 +691,7 @@ class CornerPill(Gtk.Window):
         self.turn, self.fade_from, self.fade_t0 = "moon", None, 0.0
         if SET["orb_shows"] == "alternating":
             GLib.timeout_add_seconds(max(5, int(SET.get("orb_switch_s") or 60)), self._next_turn)
+        GLib.timeout_add_seconds(3, self._ask_engine)
         # media updates itself from D-Bus signals; controls poll (async) only while the tray is open
         GLib.timeout_add(1500, lambda: (self.refresh_controls() if self.tray_open else None, True)[1])
         GLib.timeout_add_seconds(5, self.update_battery)
@@ -962,6 +963,12 @@ class CornerPill(Gtk.Window):
             print(f"pill: couldn't open {app.get_id()}: {e.message}", file=sys.stderr)
         self.close_all_sections()
 
+    def _ask_engine(self):
+        """While the panel is open: FlowOS's Windows Engine's state, for its icon's menu."""
+        if self.tray_open and winengine_menu.LAUNCHER in SET["pinned_tray"]:
+            winengine_menu.refresh()
+        return True
+
     def _on_pinned_click(self, w, ev, app):
         """Click: the app's window if it's open, else the app. Middle-click: the app again (a new window).
         Right-click: its menu."""
@@ -987,17 +994,18 @@ class CornerPill(Gtk.Window):
         """Its open windows, opening it, whatever else its launcher offers (a private window…), closing it, and
         taking it out of the tray."""
         menu = _style_menu(Gtk.Menu())
+        menu.set_reserve_toggle_size(False)                       # (no empty room for tick marks)
 
         def add(words, fn):
             mi = Gtk.MenuItem(label=words)
+            winengine_menu.short(mi)
             mi.connect("activate", lambda *_: fn())
             menu.append(mi)
         if winengine_menu.is_engine(app):
             winengine_menu.add_items(menu, _style_menu, self._pinned_open)
         h, wins = self._pinned_windows(app)
         for c in wins[:8]:
-            t = str(c.get("title") or app.get_name())
-            add(t if len(t) <= 44 else t[:43] + "…",
+            add(str(c.get("title") or app.get_name()),
                 lambda a=c["address"]: (h.focus_window(a), self.close_all_sections()))
         if wins:
             menu.append(Gtk.SeparatorMenuItem())
@@ -1494,6 +1502,7 @@ class CornerPill(Gtk.Window):
         self.tray_open = not self.tray_open
         ctx = self.chev_lbl.get_style_context()
         if self.tray_open:
+            self._ask_engine()
             self.watcher.refresh_all(); self.refresh_controls(); self.refresh_media(True); self.chev_lbl.set_text("⌃"); ctx.add_class("open"); self.revealer.set_reveal_child(True)
         else:
             self.chev_lbl.set_text("⌄"); ctx.remove_class("open"); self.revealer.set_reveal_child(False); self.refresh_media(False)

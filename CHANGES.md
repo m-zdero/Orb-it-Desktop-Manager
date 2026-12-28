@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-27 22:18
+fixed the dropdown for windows engine
+
 ## 2026-12-27 22:12
 added support for flowOS windows engine in system tray
 

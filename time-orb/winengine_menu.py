@@ -8,12 +8,13 @@ and all. If one stays open, Windows Engine is left on: nothing is ever forced.""
 import glob
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
 import time
 
-from gi.repository import Gio, GLib, Gtk
+from gi.repository import Gio, GLib, Gtk, Pango
 
 LAUNCHER = "flowengine-home.desktop"
 CLOSE_WAIT_S = 90
@@ -59,6 +60,8 @@ def windows_apps():
             app = Gio.DesktopAppInfo.new_from_filename(path)
         except TypeError:
             continue
+        if re.match(r"(?i)windows driver package\b", app.get_name() or ""):
+            continue                                        # (a driver's installer, not an app)
         if app.should_show() and "flow-winengine run" in (app.get_commandline() or ""):
             out.append(app)
     return sorted(out, key=lambda a: a.get_name().lower())
@@ -123,37 +126,57 @@ def turn_off():
     threading.Thread(target=look, daemon=True).start()
 
 
-def add_items(menu, style, opened):
-    """Its part of the menu, at the top. The status is asked for in the background: the menu opens at once."""
-    head = Gtk.MenuItem(label=BUSY["what"] or "Windows Engine: checking…")
-    head.set_sensitive(False)
-    on = Gtk.MenuItem(label="Turn on with")
-    off = Gtk.MenuItem(label="Turn off")
-    off.connect("activate", lambda *_: turn_off())
-    sub, apps = style(Gtk.Menu()), windows_apps()
-    for app in apps:
-        mi = Gtk.MenuItem(label=app.get_name())
-        mi.connect("activate", lambda _m, a=app: opened(a))
-        sub.append(mi)
-    on.set_submenu(sub)
-    sub.show_all()
-    for w in (head, on, off, Gtk.SeparatorMenuItem()):
-        menu.append(w)
-        w.show()
-    for w in (on, off):
-        w.set_no_show_all(True)
-        w.hide()
+STATUS = {"at": 0.0, "st": {}, "thread": None}
+
+
+def refresh():
+    """Asks for the status in the background (the Time orb does while its panel is open), so the menu knows it as it
+    opens: a menu can't grow once it's open, it would only cut its rows off."""
+    t = STATUS["thread"]
+    if tool() is None or (t is not None and t.is_alive()):
+        return
 
     def look():
         st = _json("status")
+        STATUS.update(st=st, at=time.monotonic())
+    STATUS["thread"] = threading.Thread(target=look, daemon=True)
+    STATUS["thread"].start()
 
-        def show():
-            head.set_label(words(st))
-            if not BUSY["what"]:
-                state = str(st.get("state") or "")
-                on.set_visible(state == "off" and bool(apps))
-                off.set_visible(state not in ("", "off"))
-            menu.reposition()
-            return False
-        GLib.idle_add(show)
-    threading.Thread(target=look, daemon=True).start()
+
+def add_items(menu, style, opened):
+    """Its part of the menu, at the top: the state as last heard (asked for now, briefly, if that's old)."""
+    if time.monotonic() - STATUS["at"] > 8 or not STATUS["at"]:
+        refresh()
+        if STATUS["thread"] is not None:
+            STATUS["thread"].join(1.5)
+    st = STATUS["st"]
+    head = Gtk.MenuItem(label=words(st))
+    head.set_sensitive(False)
+    menu.append(head)
+    state, apps = str(st.get("state") or ""), windows_apps()
+    if not BUSY["what"] and state == "off" and apps:
+        on = Gtk.MenuItem(label="Turn on with")
+        sub = style(Gtk.Menu())
+        sub.set_reserve_toggle_size(False)
+        for app in apps:
+            mi = Gtk.MenuItem(label=app.get_name())
+            short(mi)
+            mi.connect("activate", lambda _m, a=app: opened(a))
+            sub.append(mi)
+        on.set_submenu(sub)
+        menu.append(on)
+    elif not BUSY["what"] and state not in ("", "off"):
+        off = Gtk.MenuItem(label="Turn off")
+        off.connect("activate", lambda *_: turn_off())
+        menu.append(off)
+    menu.append(Gtk.SeparatorMenuItem())
+
+
+def short(item, chars=30):
+    """A long name ends in "…" instead of widening the whole menu (the whole name: its tooltip)."""
+    lb = item.get_child()
+    lb.set_ellipsize(Pango.EllipsizeMode.END)
+    lb.set_max_width_chars(chars)
+    lb.set_width_chars(min(chars, len(lb.get_text())))
+    if len(lb.get_text()) > chars:
+        item.set_tooltip_text(lb.get_text())
