@@ -5393,8 +5393,8 @@ def time_(win):
         P.in_background(LCK.installed_apps, lambda r: (found.update(apps=[] if isinstance(r, Exception) else r), fill()))
         win.sheet("Add an app to the tray", "Its icon sits in the Time orb's tray; a click opens it.", box)
         fe.grab_focus()
-    tr.pack_start(row("Your apps", "In the tray all the time: click to open"), False, False, 0)
-    tr.pack_start(P.chips(TIME, "pinned_tray", names=app_name, picker=pick_app), False, False, 0)
+    tr.pack_start(row("Your apps", "In the tray all the time, in this order: drag one, or use its arrows, to move it"), False, False, 0)
+    tr.pack_start(P.chips(TIME, "pinned_tray", names=app_name, picker=pick_app, order=True), False, False, 0)
     tr.pack_start(row("Hidden apps", "Their tray icons never show"), False, False, 0)
     tr.pack_start(P.chips(TIME, "hidden_tray", offer=TN.in_tray, offer_title="In your tray now:"), False, False, 0)
     tr.pack_start(row("Quick controls visible", "Volume, brightness, Wi-Fi, Bluetooth, airplane mode",

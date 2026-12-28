@@ -263,6 +263,8 @@ switch:checked slider { background-color: #0b1013; }
 .kbd.reading { color: @teal; animation: kbdpulse 1.1s ease-in-out infinite; }
 .kbd.picked { background-color: @teal; border-color: @teal; color: #0b1013; }
 .chip { background-color: @bg; border: 1px solid @line; border-radius: 999px; padding: 2px 4px 2px 12px; }
+.chip.ordered { padding-left: 4px; }
+.chipx:disabled { opacity: 0.3; }
 .chipx { min-width: 18px; min-height: 18px; padding: 0; border-radius: 9px; background-image: none;
          background-color: @control; border: none; box-shadow: none; }
 .pill { background-color: @bg; border-radius: 999px; padding: 4px 10px; font-size: 13px; }

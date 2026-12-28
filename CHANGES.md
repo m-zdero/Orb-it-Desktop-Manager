@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-27 22:28
+added ability to re-organize apps in system tray
+
 ## 2026-12-27 22:25
 Meta+Space defaults to the app launcher on the task bar
 

@@ -893,7 +893,9 @@ class CornerPill(Gtk.Window):
         widgets = []
         self._bat_tray_btn = None   # the battery is always beside the open panel's clock, never in the tray grid
         running = list(self.watcher.items.values()) if SET["tray_icons"] else []
-        for info in self._pinned_apps(running):                   # yours first: they keep their places
+        yours = self._pinned_apps(running)                        # yours first: they keep their places
+        # (rows fill from the right: each five turned round, so yours read left to right in the order you gave)
+        for info in [i for n in range(0, len(yours), 5) for i in reversed(yours[n:n + 5])]:
             try:
                 img = self._make_icon_widget(info)
             except Exception as e:
