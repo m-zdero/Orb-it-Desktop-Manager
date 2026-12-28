@@ -13,7 +13,7 @@
   orbs changes             what changed since the last save
   orbs history [N]         the last N saves (default 15)
   orbs backup              save, then run backup-all
-  orbs github [NAME]       copy the history to a private GitHub repository (NAME: Orb-it-Desktop-Manager-private)
+  orbs github [NAME]       copy the history to a private GitHub repository (NAME: Orb-it-Hyprland-private)
   orbs push                copy the latest saves to GitHub now (save and backup do this too)
   orbs update [--yes]      a newer version of Orb-it? shows what's new and asks (--yes: don't ask). Keeps
                            files you've changed; restarts the orbs it updates. (Not where it's published from.)
@@ -633,7 +633,7 @@ def push(quiet=False, combine_first=False):
     if pushes_to_public():
         print("GitHub copy: not copied: /customizations points at your public repository, which is for others to\n"
               "   install from. Your history belongs in the private one: run publish once, or\n"
-              f"   git -C {C} remote set-url {REMOTE} https://github.com/OWNER/Orb-it-Desktop-Manager-private.git")
+              f"   git -C {C} remote set-url {REMOTE} https://github.com/OWNER/{GITHUB_NAME}.git")
         return 1
     b = branch()
     tracked = git("rev-parse", "--verify", "-q", f"{REMOTE}/{b}").returncode == 0
@@ -693,6 +693,26 @@ def _stamp():
         pass
 
 
+GITHUB_NAME = "Orb-it-Hyprland-private"   # (its own: Orb-it-Desktop-Manager-private is the KDE version's history)
+
+
+def _github_login():
+    r = subprocess.run(["gh", "api", "user", "--jq", ".login"], capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def _repo_holds_this(owner, name):
+    """A repository of yours that already exists: True if it is this history (empty, or it starts where this
+    one does: Orb-it set up again here), False if it holds something else (another computer's history)."""
+    url = f"https://github.com/{owner}/{name}.git"
+    r = git("fetch", "-q", url, "HEAD")
+    if r.returncode != 0:
+        return "empty" in (r.stderr or "").lower() or "couldn't find remote ref" in (r.stderr or "").lower()
+    theirs = set(git("rev-list", "--max-parents=0", "FETCH_HEAD").stdout.split())
+    ours = set(git("rev-list", "--max-parents=0", "HEAD").stdout.split())
+    return bool(theirs & ours)
+
+
 def github_setup(name, combine_first=False):
     if not os.path.isdir(os.path.join(C, ".git")):
         sys.exit("orbs: history isn't set up yet; run /customizations/orbs/install.sh")
@@ -724,15 +744,34 @@ def github_setup(name, combine_first=False):
         return 1
     n = git("rev-list", "--count", "HEAD").stdout.strip()
     print(f"Nothing found in {n} saves.\nMaking a private repository {name!r} on your GitHub account…")
-    r = subprocess.run(["gh", "repo", "create", name, "--private", "--source", C, "--remote", REMOTE,
-                        "--description", "Orb-it: Desktop Manager"],
-                       capture_output=True, text=True)
-    if r.returncode != 0:
+    base, url = name, ""
+    for n in range(1, 10):
+        r = subprocess.run(["gh", "repo", "create", name, "--private", "--source", C, "--remote", REMOTE,
+                            "--description", "Orb-it: Desktop Manager (Hyprland)"],
+                           capture_output=True, text=True)
+        if r.returncode == 0:
+            url = (r.stdout.strip().splitlines() or [""])[-1]
+            break
         msg = (r.stderr or r.stdout).strip()
-        if "already exists" in msg:
-            sys.exit(f"You already have a repository called {name!r}. Use another name: orbs github NAME")
-        sys.exit(f"GitHub said: {msg}")
-    url = (r.stdout.strip().splitlines() or [""])[-1]
+        if "already exists" not in msg:
+            sys.exit(f"GitHub said: {msg}")
+        owner = _github_login()
+        if owner and _repo_holds_this(owner, name):     # (this history, set up here before: carry on with it)
+            print(f"{name!r} on GitHub is this computer's history already: copying to it again.")
+            url = f"https://github.com/{owner}/{name}"
+            break
+        nxt = f"{base}-{n + 1}"
+        print(f"You already have a repository called {name!r}, with another history in it (another computer's,"
+              f" or the KDE version's). It's left as it is.")
+        try:
+            ans = input(f"Make {nxt!r} for this computer instead? [Y/n] ").strip().lower()
+        except EOFError:
+            ans = "n"
+        if ans not in ("", "y", "yes"):
+            sys.exit(f"Nothing was changed. To use a name of your own: orbs github NAME")
+        name = nxt
+    if not url:
+        sys.exit("Couldn't find a free name: orbs github NAME")
     if not has_remote() and url.startswith("http"):
         git("remote", "add", REMOTE, url + ".git")
     if push() == 0:
@@ -940,7 +979,7 @@ def main(argv):
         return push(quiet="--quiet" in rest, combine_first="--combine" in rest)
     if cmd == "github":
         names = [a for a in rest if not a.startswith("-")]
-        return github_setup(names[0] if names else "Orb-it-Desktop-Manager-private", combine_first="--combine" in rest)
+        return github_setup(names[0] if names else GITHUB_NAME, combine_first="--combine" in rest)
     if cmd == "update":
         return update_cmd(yes="--yes" in rest, quiet="--quiet" in rest)
     if cmd == "changes":
