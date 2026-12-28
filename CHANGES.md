@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-28 10:45
+fixed mouse icon getting stuck in windows apps
+
 ## 2026-12-28 09:53
 fixed an issue where orb-it was not finding icons for newly installed programs
 

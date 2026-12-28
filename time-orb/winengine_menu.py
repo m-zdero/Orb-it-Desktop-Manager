@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 
@@ -63,6 +64,28 @@ def repair():
         return False
 
 
+def _pointer(started=[False]):
+    """With a Windows app open: winengine_pointer, for the resize arrows FlowOS's viewer leaves on the pointer. It ends by
+    itself after the last one closes."""
+    helper = os.path.join(os.path.dirname(os.path.realpath(__file__)), "winengine_pointer.py")
+
+    def start():
+        proc = started[0]
+        if os.environ.get("DISPLAY") and (not proc or proc.poll() is not None):
+            started[0] = subprocess.Popen([sys.executable, helper], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+    try:
+        import orb_desktop
+        h = orb_desktop.hypr()
+        if h is None:
+            return
+        h.listen(lambda ev, data: start() if ev == "openwindow" and
+                 (data.split(",") + [""] * 3)[2].lower().startswith("flowengine") else None)
+        if any(str(c.get("class") or "").lower().startswith("flowengine") for c in h.clients()):
+            start()
+    except Exception as e:
+        print(f"pill: Windows apps' pointer: {e}", file=sys.stderr)
+
+
 def watch():
     """Puts the launcher right now, and again whenever FlowOS writes it (it stops if the two would only go back and
     forth: more than 10 times in a minute)."""
@@ -81,6 +104,7 @@ def watch():
         if LAUNCHER in {x.get_basename() for x in (f, other) if x} and not WATCH["id"]:
             WATCH["id"] = GLib.timeout_add(300, fix)
     repair()
+    _pointer()
     try:
         WATCH["mon"] = Gio.File.new_for_path(os.path.dirname(launcher_path())).monitor_directory(
             Gio.FileMonitorFlags.WATCH_MOVES, None)
