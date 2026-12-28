@@ -187,6 +187,27 @@ GEOCLUE_CONF = "/etc/geoclue/conf.d/90-orbs-time-orb.conf"
 GEOCLUE_CONF_TEXT = f"[{DESKTOP_ID}]\nallowed=true\nsystem=true\nusers=\n"
 
 
+AGENTS = ("/usr/lib/geoclue-2.0/demos/agent", "/usr/libexec/geoclue-2.0/demos/agent")
+
+
+def ensure_agent():
+    """GeoClue answers nobody until a location agent runs in your session. GNOME and KDE have their own; Hyprland
+    has none, so the one that comes with GeoClue is started (once; it stays until you log out).
+    True if one is running or was started."""
+    import subprocess
+    try:
+        if subprocess.run(["pgrep", "-u", str(os.getuid()), "-f", r"geoclue-2\.0/demos/agent"],
+                          capture_output=True, timeout=5).returncode == 0:
+            return True
+        path = next((a for a in AGENTS if os.access(a, os.X_OK)), None)
+        if path is None:
+            return False
+        return subprocess.run(["setsid", "-f", path], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=5).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 class Locator:
     """Asks the system's location service (GeoClue) where this computer is, once, at city accuracy (enough for
     the weather). done(place, why): place {"name", "lat", "lon", "where", "accuracy"} or None, and why not:
@@ -201,6 +222,7 @@ class Locator:
             msg = f"No system bus: {e.message}"
             GLib.idle_add(lambda: (self._end(None, ("error", msg)), False)[1])
             return
+        self.agent = ensure_agent()
         self.timer = GLib.timeout_add_seconds(timeout, self._timeout)
         self.bus.call(GEOCLUE, "/org/freedesktop/GeoClue2/Manager", GEOCLUE + ".Manager", "CreateClient", None,
                       GLib.VariantType("(o)"), Gio.DBusCallFlags.NONE, 8000, None, self._client)
@@ -219,7 +241,10 @@ class Locator:
         try:
             self.client = bus.call_finish(res).unpack()[0]
         except GLib.Error as e:
-            self._end(None, self._why(e))
+            why = self._why(e)
+            if why[0] == "error" and not self.agent:
+                why = ("error", "The location service needs its location agent, which isn't on this computer")
+            self._end(None, why)
             return
         for name, value in (("DesktopId", GLib.Variant("s", DESKTOP_ID)),
                             ("RequestedAccuracyLevel", GLib.Variant("u", 4))):      # 4: city
@@ -239,7 +264,10 @@ class Locator:
         try:
             bus.call_finish(res)
         except GLib.Error as e:
-            self._end(None, self._why(e))
+            why = self._why(e)
+            if why[0] == "error" and "timeout" in e.message.lower() and not os.path.exists(GEOCLUE_CONF):
+                why = ("denied", "The location service hasn't allowed the orbs yet")   # (the agent asked; no answer)
+            self._end(None, why)
 
     def _updated(self, bus, sender, path, iface, signal, params, *_):
         new = params.unpack()[1]

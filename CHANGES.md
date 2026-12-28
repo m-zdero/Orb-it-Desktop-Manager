@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-27 20:39
+fixed location information for weather
+
 ## 2026-12-27 20:17
 fixed github backup link when backing up multiple systems to the same github account.
 
