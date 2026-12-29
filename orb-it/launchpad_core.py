@@ -514,7 +514,7 @@ def rules():
     out = dict(DEFAULT_RULES)
     if isinstance(d, dict):
         out.update({k: v for k, v in d.items() if k in DEFAULT_RULES})
-    out["sides"] = {k: v for k, v in (out.get("sides") or {}).items() if v in ("L", "R")}
+    out["sides"] = {app_key(k): v for k, v in (out.get("sides") or {}).items() if v in ("L", "R")}
     out["kind_sides"] = {k: v for k, v in (out.get("kind_sides") or {}).items() if v in ("L", "R")}
     if out["place"] not in ("shorter", "left", "right", "kind"):
         out["place"] = "shorter"

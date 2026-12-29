@@ -443,6 +443,9 @@ class Dock(Gtk.Window):
             mon = Gio.File.new_for_path(path).monitor_file(Gio.FileMonitorFlags.NONE, None)
             mon.connect("changed", lambda *a: self.later_rebuild())
             setattr(self, "_mon_" + os.path.basename(path), mon)
+        self._mon_style = Gio.File.new_for_path(TH.CONFIG).monitor_file(Gio.FileMonitorFlags.NONE, None)
+        self._mon_style.connect("changed", self.style_changed)
+        self.style_was, self.style_id = self.style_now(), 0
         theme = Gtk.IconTheme.get_default()               # Lines turned on (or off): the icons again
         theme.connect("changed", lambda *a: self.later_rebuild())
         self.away = 0
@@ -450,6 +453,25 @@ class Dock(Gtk.Window):
             GLib.timeout_add(1500, lambda: (self.pointer(False), False)[1])
 
     # ---------------- the look
+    @staticmethod
+    def style_now():
+        try:
+            with open(TH.CONFIG, "rb") as f:
+                return f.read()
+        except OSError:
+            return b""
+
+    def style_changed(self, *_):
+        """Another style chosen in Orb-it: the dock starts afresh in it (the same process, so nothing else notices)."""
+        def now():
+            self.style_id = 0
+            if self.style_now() != self.style_was and not (self.drag or self.menu_open):
+                os.execv(sys.executable, [sys.executable, os.path.abspath(__file__)] + sys.argv[1:])
+            return False
+        if self.style_id:
+            GLib.source_remove(self.style_id)
+        self.style_id = GLib.timeout_add(900, now)
+
     def halves(self):
         return [b for b in (self.left, self.right) if b.get_children()]
 
@@ -584,7 +606,7 @@ class Dock(Gtk.Window):
         r = dict(DEFAULT_RULES)
         d = read_json(RULES, {})
         r.update({k: v for k, v in d.items() if k in DEFAULT_RULES})
-        r["sides"] = {str(k).lower(): v for k, v in (r.get("sides") or {}).items() if v in ("L", "R")}
+        r["sides"] = {key_of(str(k)): v for k, v in (r.get("sides") or {}).items() if v in ("L", "R")}
         a = r.get("arranged") if isinstance(r.get("arranged"), dict) else {}
         r["arranged"] = {s: [str(k).lower() for k in a[s]] for s in ("L", "R") if isinstance(a.get(s), list) and a[s]}
         return r
@@ -613,6 +635,7 @@ class Dock(Gtk.Window):
         present = pinned + opened
         side = {k: v for k, v in getattr(self, "given", {}).items() if k in present}   # (an app keeps its side)
         order = [k for k in getattr(self, "placed", []) if k in side and k not in pinned]   # open apps, as placed
+        order += [k for k in opened if k in side and k not in order]     # (just unpinned, and still open)
 
         def put(k, v):
             side[k] = v
@@ -756,7 +779,7 @@ class Dock(Gtk.Window):
 
     def move_side(self, key):
         d = read_json(RULES, {})
-        sides = dict(d.get("sides") or {})
+        sides = {key_of(str(k)): v for k, v in (d.get("sides") or {}).items()}
         now = next((s for k, s in (self._sig or []) if k == key), "L")
         sides[key] = "R" if now == "L" else "L"
         d["sides"] = sides
@@ -866,7 +889,7 @@ class Dock(Gtk.Window):
                 last = k
             kept[x] = lst[:80]
         d["arranged"] = kept
-        sides = dict(d.get("sides") or {})
+        sides = {key_of(str(k)): v for k, v in (d.get("sides") or {}).items()}
         for x in ("L", "R"):
             for k in now[x]:
                 if k == key or k in self.pinned:

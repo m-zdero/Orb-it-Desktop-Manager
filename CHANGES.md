@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-29 17:53
+Fixes: Give an app a side in Orb-it had no effect. Unpinning an app while it was open made it vanish from the dock. The dock kept its old colours after you changed style.
+
 ## 2026-12-29 17:27
 improved calendar integration.
 

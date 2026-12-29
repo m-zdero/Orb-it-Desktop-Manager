@@ -665,6 +665,11 @@ def launchpad(win):
     dl.pack_start(label("Which half of the dock each app goes to: the split dock follows these as you change them.",
                         "sub", wrap=True), False, False, 0)
     r = K.rules()
+
+    def fresh():
+        """The rules as they are now: the dock changes them too, when you drag an icon."""
+        r.clear()
+        r.update(K.rules())
     place = Gtk.ComboBoxText()
     for v, text in (("shorter", "The half with fewer icons"), ("left", "Always the left"),
                     ("right", "Always the right"), ("kind", "By kind of app")):
@@ -718,6 +723,7 @@ def launchpad(win):
         kinds_box.show_all()
 
     def set_kind(k, v):
+        fresh()
         if v:
             r["kind_sides"][k] = v
         else:
@@ -727,7 +733,7 @@ def launchpad(win):
     def fill_sides():
         for c in sides_box.get_children():
             sides_box.remove(c)
-        names = {a["id"]: a["name"] for a in (st.get("all") or [])}
+        names = {a["key"]: a["name"] for a in (st.get("all") or [])}
         if not r["sides"]:
             sides_box.pack_start(label("None", "sub"), False, False, 0)
         for did, side in sorted(r["sides"].items(), key=lambda kv: names.get(kv[0], kv[0]).lower()):
@@ -749,6 +755,7 @@ def launchpad(win):
         sides_box.show_all()
 
     def set_side(did, v):
+        fresh()
         if v:
             r["sides"][did] = v
         else:
@@ -771,7 +778,7 @@ def launchpad(win):
                 line = Gtk.Box(spacing=8)
                 line.pack_start(label(a["name"]), True, True, 0)
                 for v, t in SIDE:
-                    line.pack_start(button(t, lambda a=a, v=v: (win._close_sheet(), set_side(a["id"], v))),
+                    line.pack_start(button(t, lambda a=a, v=v: (win._close_sheet(), set_side(a["key"], v))),
                                     False, False, 0)
                 lst.pack_start(line, False, False, 0)
             lst.show_all()
@@ -780,9 +787,9 @@ def launchpad(win):
         win.sheet("Give an app a side", "It always goes to that half of the dock while it runs.", box)
         fe.grab_focus()
 
-    place.connect("changed", lambda w: (r.update(place=w.get_active_id()), fill_kinds(), push()))
-    balance.connect("notify::active", lambda w, _: (r.update(balance=w.get_active()), push()))
-    order.connect("changed", lambda w: (r.update(order=w.get_active_id()), push()))
+    place.connect("changed", lambda w: (fresh(), r.update(place=w.get_active_id()), fill_kinds(), push()))
+    balance.connect("notify::active", lambda w, _: (fresh(), r.update(balance=w.get_active()), push()))
+    order.connect("changed", lambda w: (fresh(), r.update(order=w.get_active_id()), push()))
 
     def load_everything():
         def done(apps):
