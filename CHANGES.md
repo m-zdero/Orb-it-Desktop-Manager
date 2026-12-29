@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-29 17:27
+improved calendar integration.
+
 ## 2026-12-29 17:17
 fixed calendar to work with thunderbird
 

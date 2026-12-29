@@ -49,7 +49,7 @@ def profile():
 
 
 def shown_calendars(prof):
-    """The ids of the calendars Thunderbird shows."""
+    """{id: settings} of the calendars Thunderbird shows."""
     cals = {}
     pref = re.compile(r'^user_pref\("calendar\.registry\.([^."]+)\.([^"]+)",\s*(.*)\);\s*$')
     with open(os.path.join(prof, "prefs.js"), encoding="utf-8", errors="replace") as f:
@@ -61,8 +61,8 @@ def shown_calendars(prof):
                 except ValueError:
                     pass
     on = {i: c for i, c in cals.items() if c.get("type") and c.get("disabled") is not True}
-    ticked = {i for i, c in on.items() if c.get("calendar-main-in-composite") is True}
-    return ticked or set(on)                         # (unticking removes that setting, so it's missing, not false)
+    ticked = {i: c for i, c in on.items() if c.get("calendar-main-in-composite") is True}
+    return ticked or on                              # (unticking removes that setting, so it's missing, not false)
 
 
 def _date(prop, native, tz, all_day):
@@ -171,7 +171,7 @@ def blobs():
     """The events of the calendars Thunderbird shows, as iCalendar text: [] when there are none."""
     try:
         prof = profile()
-        cals = shown_calendars(prof) if prof else set()
+        cals = set(shown_calendars(prof)) if prof else set()
     except OSError:
         return []
     out = []
@@ -191,6 +191,19 @@ def blobs():
     return out
 
 
+def not_saved():
+    """Names of the online calendars Thunderbird shows but keeps only in memory (Offline Support is off), so their
+    events can't be read from here."""
+    try:
+        prof = profile()
+        cals = shown_calendars(prof) if prof else {}
+    except OSError:
+        return []
+    off = {i: c for i, c in cals.items() if c["type"] not in ("storage", "memory") and c.get("cache.enabled") is not True}
+    text = "\n".join(blobs()) if off else ""          # (some kinds are always saved, whatever the setting says)
+    return sorted(str(c.get("name") or "a calendar") for i, c in off.items() if f"\nUID:{i}/" not in text)
+
+
 if __name__ == "__main__":
     p = profile()
     if not p:
@@ -199,6 +212,9 @@ if __name__ == "__main__":
         text = "\n".join(blobs())
         print(f"Thunderbird: {len(shown_calendars(p))} calendars shown, {text.count('BEGIN:VEVENT')} events"
               f" ({text.count('RRULE:')} repeating)")
+        if not_saved():
+            print(f"{len(not_saved())} can't be read: right-click each one in Thunderbird, choose Properties and tick "
+                  "Offline Support")
     try:
         import dateutil                              # noqa: F401
     except ImportError:
