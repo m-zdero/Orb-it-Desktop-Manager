@@ -86,7 +86,7 @@ The Workspace orb previews each workspace from 1 to the highest one in use, plus
 - **Clock:** seconds, 24-hour time, and what shows on the orb (the time, or the weather filling it with the sky's colours).
 - **Battery:** a moon beside the orb while charging or low, and the low level.
 - **Sky report:** moon phase and weather (from Open-Meteo; only the place's coordinates are sent).
-- **Media, Calendar and Tray:** play controls while something plays, today's events (from .ics calendars: GNOME Calendar, Evolution or Thunderbird's), week numbers, app tray icons (pick any to hide, and add apps of your own that open with a click), and quick controls for volume, brightness (brightnessctl), Wi-Fi, Bluetooth and airplane mode. Their settings buttons open pavucontrol, nm-connection-editor, Blueman and nwg-displays.
+- **Media, Calendar and Tray:** play controls while something plays, today's events (from Thunderbird's calendars, or .ics ones: GNOME Calendar and Evolution), week numbers, app tray icons (pick any to hide, and add apps of your own that open with a click), and quick controls for volume, brightness (brightnessctl), Wi-Fi, Bluetooth and airplane mode. Their settings buttons open pavucontrol, nm-connection-editor, Blueman and nwg-displays.
 
 ### Focus
 

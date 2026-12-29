@@ -4,6 +4,10 @@ gi.require_version('Gtk', '3.0')
 from gi.repository import Gtk, GLib, Pango
 
 try:
+    import thunderbird_calendar                      # shared: /customizations/orbs/common
+except Exception:
+    thunderbird_calendar = None
+try:
     from dateutil.rrule import rrulestr
 except Exception:
     rrulestr = None
@@ -55,7 +59,13 @@ def open_calendar(key="gnome-calendar"):
 
 # ------------------------------------------------------------------ reading
 def _read_all_vcal_blobs():
+    """The .ics files, and Thunderbird's own calendars (it doesn't keep those as .ics)."""
     blobs = []
+    if thunderbird_calendar is not None:
+        try:
+            blobs += thunderbird_calendar.blobs()
+        except Exception:
+            pass
     for r in CAL_DIRS:
         if os.path.isdir(r):
             for dp, _, files in os.walk(r):

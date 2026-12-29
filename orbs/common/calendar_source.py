@@ -2,7 +2,7 @@
 
 Reads the calendar the same way the time orb's agenda does (cal_helper.py): the .ics files under
 ~/.local/share/calendars, ~/.calendars and Evolution's calendar folder (where vdirsyncer and most calendar tools
-keep them). Only timed events count as busy: all-day entries, events marked Free (TRANSP:TRANSPARENT) and
+keep them), and Thunderbird's own calendars (thunderbird_calendar.py). Only timed events count as busy: all-day entries, events marked Free (TRANSP:TRANSPARENT) and
 cancelled ones are left out. Repeating events need python-dateutil; without it only their first occurrence is
 seen."""
 import datetime
@@ -12,6 +12,10 @@ import re
 import shutil
 import subprocess
 
+try:
+    import thunderbird_calendar
+except Exception:
+    thunderbird_calendar = None
 try:
     from dateutil.rrule import rrulestr
 except Exception:
@@ -27,6 +31,11 @@ ICS_DIRS = [os.path.expanduser(p) for p in ("~/.local/share/calendars", "~/.cale
 
 def read_blobs():
     blobs = []
+    if thunderbird_calendar is not None:
+        try:
+            blobs += thunderbird_calendar.blobs()
+        except Exception:
+            pass
     for r in ICS_DIRS:
         if os.path.isdir(r):
             for dp, _, files in os.walk(r):

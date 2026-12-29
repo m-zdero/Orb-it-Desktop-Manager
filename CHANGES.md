@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-29 17:17
+fixed calendar to work with thunderbird
+
 ## 2026-12-28 12:02
 added icon re-organizing for the dock
 
