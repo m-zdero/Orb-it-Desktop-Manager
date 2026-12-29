@@ -1,8 +1,12 @@
-import datetime, glob, os, re, shutil, subprocess, threading, time
+import datetime, glob, os, re, shutil, subprocess, textwrap, threading, time
 import gi
 gi.require_version('Gtk', '3.0')
 from gi.repository import Gtk, GLib, Pango
 
+try:
+    import thunderbird_calendar                      # shared: /customizations/orbs/common
+except Exception:
+    thunderbird_calendar = None
 try:
     from dateutil.rrule import rrulestr
 except Exception:
@@ -13,7 +17,7 @@ except Exception:
     ZoneInfo = None
 
 AKONADI_FILES = os.path.expanduser("~/.local/share/akonadi/file_db_data")
-_CACHE = {"at": 0.0, "events": None}
+_CACHE = {"at": 0.0, "events": None, "unread": []}   # unread: calendars that can't be read
 CACHE_SECONDS = 60
 
 
@@ -123,6 +127,11 @@ def _read_akonadi():
 
 def _read_all_vcal_blobs():
     blobs = _read_akonadi()
+    if thunderbird_calendar is not None:
+        try:
+            blobs += thunderbird_calendar.blobs()
+        except Exception:
+            pass
     for r in (os.path.expanduser("~/.local/share/korganizer"),
               os.path.expanduser("~/.local/share/merkuro"),
               os.path.expanduser("~/.local/share/calendars")):
@@ -237,7 +246,13 @@ def _load_events():
                 else:
                     ev["end"] = ev["start"]
             events.append(ev)
-    _CACHE.update(at=time.monotonic(), events=events)
+    unread = []
+    if thunderbird_calendar is not None:
+        try:
+            unread = thunderbird_calendar.not_saved()
+        except Exception:
+            pass
+    _CACHE.update(at=time.monotonic(), events=events, unread=unread)
     return events
 
 
@@ -291,6 +306,11 @@ def get_events_for_date(target_date):
 
 
 # ------------------------------------------------------------------ widget
+def _names(names):
+    """['A', 'B', 'C'] -> 'A, B and C'."""
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
 def build_schedule_box():
     state = {"shown": None}
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -331,7 +351,8 @@ def build_schedule_box():
             return
         state["shown"] = target
         evs = get_events_for_date(target)
-        if not evs:
+        unread = _CACHE["unread"]
+        if not evs and not unread:
             empty = Gtk.Label(label="No events scheduled")
             empty.set_halign(Gtk.Align.START)
             empty.set_name("sched-empty")
@@ -348,6 +369,14 @@ def build_schedule_box():
                 row.pack_start(tl, False, False, 0)
                 row.pack_start(sl, True, True, 0)
                 box.pack_start(row, False, False, 0)
+        if unread:                                    # rather than looking like a free day
+            # (its own line breaks: GTK counted a line too few for a wrapped one, and cut the last off)
+            note = Gtk.Label(label=textwrap.fill(
+                f"Can't show {_names(unread)}: in Thunderbird, right-click "
+                f"{'it' if len(unread) == 1 else 'each one'}, choose Properties and tick Offline Support.", 32, break_on_hyphens=False))
+            note.set_name("sched-empty")
+            note.set_xalign(0)
+            box.pack_start(note, False, False, 2)
 
         box.show_all()
         top = box.get_toplevel()

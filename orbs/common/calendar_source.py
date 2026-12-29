@@ -1,4 +1,4 @@
-"""Today's busy time from your Merkuro calendar. No GTK here, so it can be tested alone.
+"""Today's busy time from your Merkuro and Thunderbird calendars. No GTK here, so it can be tested alone.
 
 Reads the calendar the same way the time orb's agenda does (cal_helper.py): straight from
 Akonadi's database, which is where Merkuro keeps its events, plus any .ics files under
@@ -12,6 +12,10 @@ import re
 import shutil
 import subprocess
 
+try:
+    import thunderbird_calendar
+except Exception:
+    thunderbird_calendar = None
 try:
     from dateutil.rrule import rrulestr
 except Exception:
@@ -87,6 +91,11 @@ def _read_akonadi():
 
 def read_blobs():
     blobs = _read_akonadi()
+    if thunderbird_calendar is not None:
+        try:
+            blobs += thunderbird_calendar.blobs()
+        except Exception:
+            pass
     for r in ICS_DIRS:
         if os.path.isdir(r):
             for dp, _, files in os.walk(r):

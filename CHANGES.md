@@ -1,5 +1,8 @@
 # What's new in Orb-it
 
+## 2026-12-29 17:31
+Thunderbird's calendars show in the time orb
+
 ## 2026-12-28 10:08
 Icons of newly installed apps are found
 

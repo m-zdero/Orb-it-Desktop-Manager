@@ -20,7 +20,7 @@ of everything in `/customizations`.
 ## Shared code and the look
 `common/` holds what every orb uses: `orb_link.py` (the orbs telling each other where they are),
 `layout.py` (tall or wide), `theme.py` (colours, sizes, font) and `calendar_source.py` (today's
-events from Merkuro, for the focus orb's plan and the inbox's heads-ups). To change the look of all of
+events from Merkuro and Thunderbird, for the focus orb's plan and the inbox's heads-ups). To change the look of all of
 them at once, put the changes in `~/.config/orbs/theme.json`, then `orbs restart`:
 
     {"colors": {"blue": "#5aa0ff", "heading": "#9fd0ff"}, "margin": 12}

@@ -87,7 +87,7 @@ The Workspace orb previews each virtual desktop. You set the preview width, a st
 - **Clock:** seconds, 24-hour time, and what shows on the orb (the time, or the weather filling it with the sky's colours).
 - **Battery:** a moon beside the orb while charging or low, and the low level.
 - **Sky report:** moon phase and weather (from Open-Meteo; only the place's coordinates are sent).
-- **Media, Calendar and Tray:** play controls while something plays, today's events, week numbers, app tray icons, and quick controls for volume, brightness, Wi-Fi, Bluetooth and airplane mode.
+- **Media, Calendar and Tray:** play controls while something plays, today's events (from Merkuro, and from Thunderbird: its online calendars need Offline Support ticked in their Properties), week numbers, app tray icons, and quick controls for volume, brightness, Wi-Fi, Bluetooth and airplane mode.
 
 ### Focus
 

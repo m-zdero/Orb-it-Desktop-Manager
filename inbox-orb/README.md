@@ -66,7 +66,7 @@ and comes back.
   event they're about has ended, matched by title against today's events. One that doesn't match
   any event goes after 24 hours like other notifications.
 - **A calendar event coming up**: 5 minutes before it starts (`meeting_heads_up_min`), from
-  your Merkuro calendar. This one gets through a focus session's hold. (The focus orb already
+  your Merkuro or Thunderbird calendar. This one gets through a focus session's hold. (The focus orb already
   ends a running focus session a few minutes before an event.)
 
 ## The agents

@@ -32,7 +32,7 @@ into their folders, or run `update-orb-link.sh` yourself. Until they have it, th
 opens wide whenever the time orb is open.
 
 ## Following your calendar
-With **Follow my calendar** on (the default), the timer reads today's events from Merkuro
+With **Follow my calendar** on (the default), the timer reads today's events from Merkuro and Thunderbird
 (the same way the time orb's agenda does) and plans focus sessions and breaks in the free
 time between 9:00 and 17:00. The plan is listed in the panel under **Today's plan**.
 
