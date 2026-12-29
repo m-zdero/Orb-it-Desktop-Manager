@@ -142,10 +142,41 @@ def check_trajectory(rep):
 
 
 # ================================================================== Launchpad
+def check_own_dock(rep, W):
+    """Orb-it's own dock: running, at login, its shortcut, and that it's on the map."""
+    D = LC._dock()
+    if not D.is_on():
+        rep.add(None, W + "dock", "off (Launchpad → Show the dock)")
+        return
+    spot, _screen = D.spot()
+    if not spot:
+        rep.add(True, W + "running", "not on the Trajectory map, so it doesn't run")
+    elif D.pids():
+        rep.add(True, W + "running", PL.DOCK_NAMES.get(spot, spot))
+    else:
+        rep.add(False, W + "running", "the dock isn't running", fix=("start the dock", D.start))
+    try:
+        with open(D.AUTO) as f:
+            right = os.path.join(D.HERE, "start-dock.sh") in f.read()
+    except OSError:
+        right = False
+    rep.add(right, W + "starts at login", "" if right else "its login entry points elsewhere",
+            fix=None if right else ("rewrite the dock's login entry", D.setup))
+    try:
+        O = D.orbs()
+        O.check_shortcut("Launchpad", os.path.join(C, O.DOCK_KEY[2]), O.shortcut_for("dock"), O.accel(), rep,
+                         default_id="orbs-launchpad-dock.desktop", name="Launchpad Dock")
+    except Exception as e:
+        rep.add(None, W + "shortcut", f"couldn't check ({e})")
+
+
 def check_launchpad(rep):
     W = "Launchpad: "
     if LC is None:
         rep.add(None, W + "checks", "Orb-it's Launchpad part couldn't be loaded")
+        return
+    if LC.own_dock():
+        check_own_dock(rep, W)
         return
     v, has_rules = LC.dock_version()
     if v is None:

@@ -20,6 +20,7 @@ the bottom row, right from the left half, left from the right half. Its window i
 grows away from, so the orb itself never moves when the panel opens. No GTK needed except in screens()."""
 import json
 import os
+import sys
 import time
 
 import theme as TH
@@ -35,7 +36,7 @@ ORBS = ("inbox", "system", "workspace", "time", "focus")
 MISSION = "mission"                 # Mission Control: where the launcher opens (from an orb), not an orb program
 PLACEABLE = ORBS + (MISSION,)
 CENTRE_ANY = True                   # any orb may take the centre; False: only Mission Control (the fallback)
-DOCK = "dock"                       # the split dock (a Plasma panel): three spots wide, kept at its middle spot
+DOCK = "dock"                       # Launchpad's dock: three spots wide, kept at its middle spot
 DOCK_SPOTS = ("t2", "t3", "t4", "b2", "b3", "b4", "l2", "r2")
 DEFAULT = {"b1": "inbox", "t1": "system", "t3": "workspace", "t5": "time", "b5": "focus",
            "b3": DOCK, CENTRE: MISSION}                                       # as they were
@@ -351,9 +352,32 @@ def _dock_panels_js(body):
             "if (!has) continue; " + body + " }")
 
 
+def own_dock():
+    """launchpad-dock/dock.py when Orb-it's own dock is the one used, else None (it's in a Plasma panel)."""
+    here = os.path.join(os.environ.get("CUSTOMIZATIONS") or "/customizations", "launchpad-dock")
+    if here not in sys.path:
+        sys.path.append(here)
+    try:
+        import dock
+        return dock if dock.kind() == "orbit" else None
+    except Exception:
+        return None
+
+
 def dock_panel():
-    """{"spot", "x", "y", "w", "h"}: where the split dock's panel is (the screen it's on, as x, y, w, h), or None
+    """{"spot", "x", "y", "w", "h"}: where the dock is (the screen it's on, as x, y, w, h), or None
     (no dock, or Plasma can't be asked)."""
+    own = own_dock()
+    if own is not None:
+        if not own.pids():
+            return None
+        spot, key = own.spot()
+        try:
+            found = screens()
+        except Exception:
+            found = []
+        s = next((x for x in found if x["key"] == key), None) or (found[0] if found else None)
+        return {"spot": spot, **({k: s[k] for k in ("x", "y", "w", "h")} if s else {})} if spot else None
     got = _plasma(_dock_panels_js(
         "var g=screenGeometry(p.screen); out.push(JSON.stringify({location: String(p.location), "
         "alignment: String(p.alignment), x: g.x, y: g.y, w: g.width, h: g.height}));") + " print(out[0] || 'none');")
@@ -376,6 +400,10 @@ def move_dock(spot):
     the pointer (otherwise it keeps watching the old one until the pointer has been there once)."""
     if spot not in DOCK_PLACES:
         return False
+    own = own_dock()
+    if own is not None:                                    # (it goes where the map now has it)
+        own.sync()
+        return own.spot()[0] == spot
     loc, al = DOCK_PLACES[spot]
     got = _plasma(_dock_panels_js(
         f"var h=String(p.hiding); p.location='{loc}'; p.alignment='{al}'; "
@@ -406,6 +434,9 @@ def dock_screen(info, found):
 def sync_dock(d, found=None):
     """Move the dock's panel to where the layout of its screen puts it (if that layout has it, and it isn't
     there already). True if it moved."""
+    own = own_dock()
+    if own is not None:                                    # (moved, started, or stopped, as the map has it)
+        return own.is_on() and own.sync() in ("started", "stopped")
     info = dock_panel()
     if info is None:
         return False

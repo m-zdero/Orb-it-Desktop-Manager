@@ -9,14 +9,14 @@ Small round panels ("orbs") that sit at the edges of a KDE Plasma desktop, plus 
 - **Focus orb:** a focus timer with breaks. Meta+F12.
 - **Orb-it:** where the orbs go on each screen (the Trajectory map), their colours, rings and shortcuts, and the Doctor, which checks everything and fixes what it safely can.
 - **Mission Control:** one box for everything (apps, files, folders, settings, sums and `$` commands), built on Ulauncher.
-- **Launchpad:** a dock split around an app grid, built on Fancy Tasks NG.
+- **Launchpad:** a dock of Orb-it's own: a rocket that opens out into your apps, either side of it.
 - **Lines:** a line icon theme that draws a matching icon for every app you install.
 
 ## What it needs
 
 - KDE Plasma 6 on Wayland. Made and tested on Fedora (Nobara); other distributions with Plasma 6 should work if you install the packages yourself.
 - Python 3 with GTK 3 (PyGObject), cairo and gtk-layer-shell. The installer checks for these and offers to install anything missing with dnf.
-- For Mission Control: Ulauncher 5. For Launchpad: the Fancy Tasks NG 2.3.0 widget (Get New Widgets in Plasma).
+- For Mission Control: Ulauncher 5. Launchpad's dock needs nothing more.
 
 ## Install
 

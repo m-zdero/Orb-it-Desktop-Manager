@@ -112,11 +112,11 @@ window {{ background-color: transparent; }}
 #title {{ font-size: 15px; font-weight: 500; }}
 #sub {{ font-size: 11px; color: rgba(230,238,243,0.55); }}
 #row-name {{ font-size: 13px; }}
-#row-val {{ font-size: 12px; color: rgba(230,238,243,0.7); }}
-#small {{ font-size: 12px; color: rgba(230,238,243,0.8); }}
+#row-val {{ font-size: 12px; color: rgba(230,238,243,0.7); font-feature-settings: "tnum"; }}
+#small {{ font-size: 12px; color: rgba(230,238,243,0.8); font-feature-settings: "tnum"; }}
 #section {{ font-size: 12px; color: #8ec5fc; font-weight: 500; }}
-#proc-cpu {{ font-size: 12px; color: #8ec5fc; }}
-#proc-mem {{ font-size: 12px; color: rgba(230,238,243,0.6); }}
+#proc-cpu {{ font-size: 12px; color: #8ec5fc; font-feature-settings: "tnum"; }}
+#proc-mem {{ font-size: 12px; color: rgba(230,238,243,0.6); font-feature-settings: "tnum"; }}
 #sep {{ background-color: rgba(255,255,255,0.1); min-height: 1px; min-width: 1px; }}
 #link {{ font-size: 12px; color: rgba(230,238,243,0.7); padding: 4px 8px; border-radius: 8px; }}
 #link:hover {{ background-color: rgba(255,255,255,0.1); color: #e6eef3; }}
@@ -411,6 +411,17 @@ def make_bar(eased, key, color_fn):
     return da
 
 
+class FixedWidth(Gtk.Box):
+    """A column exactly `width` wide, whatever it holds: the numbers in it change every second, and a longer one
+    (a rate in MB/s, a high load) would otherwise widen the whole orb and shrink it back a moment later."""
+    def __init__(self, width, **kw):
+        super().__init__(**kw)
+        self._width = width
+
+    def do_get_preferred_width(self):
+        return self._width, self._width
+
+
 class Row(Gtk.Box):
     def __init__(self, glyph, name, eased=None, key=None, color=None, body=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
@@ -419,7 +430,7 @@ class Row(Gtk.Box):
         top.pack_start(icon(glyph, 16, body=body), False, False, 0)
         self.name_lbl = label(name, "row-name")
         top.pack_start(self.name_lbl, True, True, 0)
-        self.val = label("", "row-val", 1.0)
+        self.val = label("", "row-val", 1.0, ellipsize=True)   # (a long value never widens the orb)
         top.pack_start(self.val, False, False, 0)
         self.pack_start(top, False, False, 0)
         if eased is not None:
@@ -496,9 +507,8 @@ class Orb(Gtk.Window):
         self.header_l.pack_start(self.titles_l, False, False, 0)
         left.pack_start(self.header_l, False, False, 0)
 
-        self.body_l = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.body_l = FixedWidth(268, orientation=Gtk.Orientation.VERTICAL)
         self.body_l.set_margin_start(12 - TH.ORB_INSET)     # the panel's left padding is small for the orb
-        self.body_l.set_size_request(268, -1)
         self.body_l.pack_start(sep(), False, False, 0)
         self.gauge_l = self._gauge("cpu_g", lambda: self.data.get("gauge_l", ("", "")))
         self.body_l.pack_start(self.gauge_l, False, False, 0)
@@ -511,7 +521,12 @@ class Orb(Gtk.Window):
             self.body_l.pack_start(r, False, False, 0)
         line = Gtk.Box(spacing=12)
         line.set_margin_top(8); line.set_margin_bottom(4)
-        self.net_down, self.net_up, self.load_lbl = label("", "small"), label("", "small"), label("", "small")
+        # the numbers change every second: none of them may widen the orb (they shorten with … at the very most),
+        # and the two rates keep a fixed slot, so the line doesn't shift as they change
+        self.net_down, self.net_up = label("", "small", ellipsize=True), label("", "small", ellipsize=True)
+        self.load_lbl = label("", "small", 1.0, ellipsize=True)
+        for l in (self.net_down, self.net_up):
+            l.set_width_chars(8)
         for g, l in (("arrow-down", self.net_down), ("arrow-up", self.net_up)):
             b = Gtk.Box(spacing=4); b.pack_start(icon(g, 14), False, False, 0); b.pack_start(l, False, False, 0)
             line.pack_start(b, False, False, 0)
@@ -526,7 +541,8 @@ class Orb(Gtk.Window):
         for _ in range(3):
             r = Gtk.Box(spacing=0)
             r.set_margin_top(3); r.set_margin_bottom(3)
-            n, c, m = label("", "row-name", ellipsize=True), label("", "proc-cpu", 1.0), label("", "proc-mem", 1.0)
+            n, c, m = (label("", "row-name", ellipsize=True), label("", "proc-cpu", 1.0, ellipsize=True),
+                       label("", "proc-mem", 1.0, ellipsize=True))
             n.set_name("small")
             c.set_size_request(52, -1); m.set_size_request(70, -1)
             r.pack_start(n, True, True, 0); r.pack_start(c, False, False, 0); r.pack_start(m, False, False, 0)
@@ -536,8 +552,7 @@ class Orb(Gtk.Window):
 
         # ---------------- right column: virtual machines (vms.py). Every machine you've added is a row;
         # one is expanded (its gauge, use and buttons), and clicking another row expands that one instead.
-        self.right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.right.set_size_request(268, -1)
+        self.right = FixedWidth(268, orientation=Gtk.Orientation.VERTICAL)
         header_r = Gtk.Box(spacing=10)
         header_r.set_size_request(-1, 36)
         slot = Gtk.Box()
@@ -1069,7 +1084,7 @@ class Orb(Gtk.Window):
         down, up = self.net.rates()
         self.net_down.set_text(S.fmt_rate(down))
         self.net_up.set_text(S.fmt_rate(up))
-        self.load_lbl.set_text(" ".join(f"{x:.2f}" for x in os.getloadavg()))
+        self.load_lbl.set_text(" ".join(f"{x:.2f}" if x < 10 else f"{x:.1f}" for x in os.getloadavg()))
         for (n, c, m), row in zip(self.proc_rows, self.procs.top(3) + [("", 0, 0)] * 3):
             n.set_text(row[0]); c.set_text(f"{row[1]:.1f}%" if row[0] else ""); m.set_text(S.fmt_bytes(row[2]) if row[0] else "")
 

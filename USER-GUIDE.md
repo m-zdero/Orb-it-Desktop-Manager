@@ -87,7 +87,7 @@ The Workspace orb previews each virtual desktop. You set the preview width, a st
 - **Clock:** seconds, 24-hour time, and what shows on the orb (the time, or the weather filling it with the sky's colours).
 - **Battery:** a moon beside the orb while charging or low, and the low level.
 - **Sky report:** moon phase and weather (from Open-Meteo; only the place's coordinates are sent).
-- **Media, Calendar and Tray:** play controls while something plays, today's events (from Merkuro, and from Thunderbird: its online calendars need Offline Support ticked in their Properties), week numbers, app tray icons, and quick controls for volume, brightness, Wi-Fi, Bluetooth and airplane mode.
+- **Media, Calendar and Tray:** play controls while something plays, today's events (from Merkuro, and from Thunderbird: its online calendars need Offline Support ticked in their Properties), week numbers, app tray icons (pick any to hide, and add apps of your own that open with a click, in the order you like), and quick controls for volume, brightness, Wi-Fi, Bluetooth and airplane mode.
 
 ### Focus
 
@@ -130,7 +130,7 @@ The dock takes three spots in a row. It can sit at the top or bottom (left, cent
 
 ## Launchpad
 
-Launchpad looks after your app icons and the dock. The dock is a split dock (Fancy Tasks NG 2.3.0 with Orb-it's changes): pinned and open apps sit in two halves either side of the app launcher. Where it sits is set on the Trajectory map. The line under the page title shows whether the dock is running and hiding, where it is, and its shortcut, which shows the dock and puts the keyboard on its icons.
+Launchpad looks after your app icons and the dock. The dock is Orb-it's own, with no Plasma panel or widget behind it. At rest it is just Launchpad's orb, the rocket; rest the pointer on it and it opens out into a pill, your pinned and open apps in two halves either side of the rocket. Move away and it folds back into the orb. If the dock hides, the orb sinks into the screen's edge, and rises out of it when the pointer comes to that edge. Clicking the rocket opens Mission Control (or nwg-drawer's app grid, if it's installed). Where it sits is set on the Trajectory map. The line under the page title shows whether the dock is running and hiding, where it is, and its shortcut, which shows the dock and puts the keyboard on its icons.
 
 ### Lines icons
 
@@ -144,13 +144,17 @@ Lines is the suite's own icon set: simple line drawings in the style's colours.
 
 ### The dock
 
-- **Always on screen:** on, the dock always shows. Off, it uses its own auto-hide and appears when you point at its edge.
+- **Which dock:** Orb-it's own, or the split dock in a Plasma panel (Fancy Tasks NG 2.3.0 with Orb-it's changes). If you set that one up before, it stays until you switch. Switching brings your pinned apps, hiding and shortcut across, then offers to take the old panel away, after a backup.
+- **Show the dock** and **Icon size:** Orb-it's own dock on or off, now and at login, and how big its icons are.
+- **Using it:** click an app to go to its window, or to start it. Middle-click opens a new window. Right-click lists its windows, and pins, unpins, moves or closes it. Drag an icon to move it, past the rocket too, or use Shift and an arrow with the keyboard on it; the order is kept. **Arrange the dock automatically**, in the right-click menu, forgets it.
+- **Pinned:** the apps pinned to the dock, each with **Unpin**.
+- **Always on screen:** on, the dock always shows. Off, it hides and appears when you point at its edge.
 - **New apps go to:** the shorter half, the left, the right, or a side chosen by the kind of app. **Give an app a side** pins one app to a half.
 - **Keep the halves even:** keeps the halves within one icon of each other by moving the newest app across.
-- **Indicators:** the marks under running apps: on or off, their style, and which side of the icon.
+- **Indicators** (the Plasma dock only): the marks under running apps: on or off, their style, and which side of the icon.
 - **Keyboard:** the arrow keys move through the dock on every edge, the sides included.
 
-### Dock upkeep
+### Dock upkeep (the Plasma dock only)
 
 - **Reload the dock** restarts the panel.
 - **Repair** puts the split dock's files back on Fancy Tasks NG and restarts the panel; your panels and pinned apps stay.
@@ -268,7 +272,7 @@ Doctor checks every part of the suite and fixes what it safely can. Open it when
 | Orbs | Each orb is running (and its memory use), starts at login, has its shortcut, and hasn't frozen or stalled; the same for Launchpad and Mission Control (running, starts at login, shortcut). An orb off the Trajectory map is fine not running |
 | Shared | The shared orb code and theme, and the Close all orbs shortcut |
 | Trajectory | The layout file, which orbs are placed, what's in the centre, kept layouts, and screens without a layout |
-| Launchpad | Fancy Tasks NG and the split dock's changes, the dock panel, and that the map matches where the panel is |
+| Launchpad | Orb-it's dock is running where the Trajectory map has it. With the Plasma dock: Fancy Tasks NG and the split dock's changes, the dock panel, and that the map matches where the panel is |
 | Mission Control | Ulauncher, the launcher's commands, running, starting at login, shortcut, settings, where it opens, and its backup |
 | Agents | Each linked agent's hooks and plan usage |
 | History and backup | The backup command, the last full backup, the history, and the GitHub copy |

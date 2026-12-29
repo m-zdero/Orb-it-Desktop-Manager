@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 
 HOME = os.path.expanduser("~")
@@ -36,6 +37,7 @@ MARK = "lines-icons:auto"
 DOCK = "io.github.daydve.fancytasksng"
 DOCK_DIR = os.path.join(DATA, "plasma", "plasmoids", DOCK)
 RULES = os.path.join(CONF, "orbs", "dock-rules.json")
+PINNED = os.path.join(CONF, "orbs", "dock-pinned.json")       # Orb-it's own dock's pinned apps
 BACKUPS = os.path.join(C, "backups")
 
 KINDS = [
@@ -508,9 +510,83 @@ def _dock_panels_js(body):
             "if (!has) continue; " + body + " }")
 
 
+def _dock():
+    """launchpad-dock/dock.py: Orb-it's own dock, and which of the two is used."""
+    here = os.path.join(C, "launchpad-dock")
+    if here not in sys.path:
+        sys.path.append(here)
+    import dock
+    return dock
+
+
+def own_dock():
+    """Orb-it's own dock is the one used (else the split dock in a Plasma panel)."""
+    try:
+        return _dock().kind() == "orbit"
+    except Exception:
+        return False
+
+
+def use_own_dock():
+    """Switch to Orb-it's dock: your pinned apps, hiding and shortcut come over from the Plasma one the first time;
+    its panel stays until you take it away. (ok, what to know)."""
+    D = _dock()
+    if D.kind() != "orbit":
+        got = dock_settings(["launchers"]) or {}
+        pins = [app_key(re.sub(r"^(?:applications:|preferred://)", "", x.strip()).split("/")[-1].split("?")[0])
+                for x in (got.get("launchers") or "").split(",") if ".desktop" in x]
+        try:
+            with open(PINNED) as f:
+                have = bool(json.load(f))
+        except (OSError, ValueError):
+            have = False
+        if pins and not have:
+            _write(PINNED, json.dumps(list(dict.fromkeys(pins)), indent=1) + "\n")
+        hid = dock_hiding()
+        if hid is not None and "autohide" not in _dock_json():
+            D.save(autohide=not hid["always"])
+        sc = dock_shortcut()
+        if sc and sc.get("shortcut"):
+            set_dock_shortcut("")                          # (ours takes it over)
+    return D.setup()
+
+
+def use_plasma_dock():
+    """Back to the split dock in a Plasma panel (its panel has to be there: Restore brings one back)."""
+    D = _dock()
+    D.off()
+    D.save(kind="plasma")
+    return dock_shortcut() is not None
+
+
+def remove_plasma_dock():
+    """The Plasma panel with the split dock in it taken away, once a backup of the dock and the panels is made.
+    (ok, what happened)."""
+    ok, out = backup_dock()
+    if not ok:
+        return False, "The backup didn't work, so the panel is still there.\n" + (out or "")
+    got = plasma("var ids=[]; " + _dock_panels_js("ids.push(p.id);") + " for (var k=0;k<ids.length;k++) "
+                 "panelById(ids[k]).remove(); print('gone:' + ids.length);")
+    if not got or not got.strip().startswith("gone:") or got.strip() == "gone:0":
+        return False, "Plasma didn't take the panel away: right-click it, then Enter Edit Mode, then Remove Panel"
+    return True, "The old dock's panel is gone (Launchpad → Restore brings it back)"
+
+
+def _dock_json():
+    try:
+        with open(os.path.join(CONF, "orbs", "dock.json")) as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def dock_hiding():
     """{"always": bool, "mode": the auto-hide it uses when not always on screen}, or None (no dock running).
     While the dock peek holds it up (login, Meta+D) its own mode is the one the peek saved."""
+    if own_dock():
+        D = _dock()
+        return {"always": not D.settings().get("autohide"), "mode": "autohide"} if D.pids() else None
     js = _dock_panels_js(
         'p.currentConfigGroup=["SplitDockPeek"]; var peek=String(p.readConfig("savedHiding","")); '
         'p.currentConfigGroup=["OrbIt"]; var mine=String(p.readConfig("autoHiding","")); '
@@ -541,6 +617,11 @@ _HALVES_JS = ("var ws = p.widgets('" + DOCK + "'); p.currentConfigGroup = ['Gene
 def dock_shortcut():
     """{"id": the widget id of the dock's first half, "shortcut": "Meta+Space" or ""}: Launchpad's shortcut, which
     shows the dock and puts the keyboard on its icons. None: no split dock, or Plasma can't be asked."""
+    if own_dock():
+        try:
+            return {"id": None, "shortcut": _dock().orbs().shortcut_for("dock")}
+        except Exception:
+            return None
     got = plasma(_dock_panels_js(_HALVES_JS + "if (ws.length) out.push(JSON.stringify({id: ws[0].id, "
                                  "shortcut: String(ws[0].globalShortcut || '')}));") +
                  " print(out.length ? out[0] : 'none');")
@@ -583,6 +664,11 @@ def dock_launcher():
 
 def set_dock_always(on):
     """Always on screen (on), or back to the auto-hide it had (kept in the panel's settings). True if it took."""
+    if own_dock():
+        D = _dock()
+        D.save(autohide=not on)
+        D.stop()
+        return D.start() == "started"
     if on:
         body = ('p.currentConfigGroup=["SplitDockPeek"]; var peek=String(p.readConfig("savedHiding","")); '
                 'var real = (String(p.hiding)=="none" && peek) ? peek : String(p.hiding); '
@@ -614,7 +700,8 @@ def dock_version():
     return v, rules
 
 
-DEFAULT_RULES = {"sides": {}, "place": "shorter", "kind_sides": {}, "balance": True, "order": "edge"}
+DEFAULT_RULES = {"sides": {}, "place": "shorter", "kind_sides": {}, "balance": True, "order": "edge",
+                 "arranged": {}}                       # (the order you dragged them into, kept by Orb-it's own dock)
 
 
 def rules():
@@ -626,7 +713,7 @@ def rules():
     out = dict(DEFAULT_RULES)
     if isinstance(d, dict):
         out.update({k: v for k, v in d.items() if k in DEFAULT_RULES})
-    out["sides"] = {k: v for k, v in (out.get("sides") or {}).items() if v in ("L", "R")}
+    out["sides"] = {app_key(k): v for k, v in (out.get("sides") or {}).items() if v in ("L", "R")}
     out["kind_sides"] = {k: v for k, v in (out.get("kind_sides") or {}).items() if v in ("L", "R")}
     if out["place"] not in ("shorter", "left", "right", "kind"):
         out["place"] = "shorter"
@@ -653,12 +740,18 @@ def rules_for_dock(r, apps=None):
 
 
 def push_rules(r=None, apps=None):
-    """The rules to both halves of the running dock."""
+    """The rules to both halves of the running dock (Orb-it's own reads them from the file as they change)."""
+    if own_dock():
+        return True
     r = r or rules()
     return set_dock_settings({"splitRules": json.dumps(rules_for_dock(r, apps), separators=(",", ":"))})
 
 
 def reload_dock():
+    if own_dock():
+        D = _dock()
+        D.stop()
+        return D.start() == "started", "The dock is off the Trajectory map"
     return _run(["bash", os.path.join(C, "fancytasksng-custom-backup", "reload-split-dock")], timeout=120)
 
 

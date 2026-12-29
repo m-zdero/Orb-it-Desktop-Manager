@@ -4,6 +4,7 @@ Lines icons: Icons (every app and its icon: pick a pictogram, your own letters, 
 the app its own icon), Look (colours, line width), Apps left alone, Upkeep. Split dock: Dock layout (which side
 apps go to), Indicators (the marks under running apps), Dock upkeep (reload, repair, back up, restore).
 The workings are in launchpad_core."""
+import json
 import os
 import time
 
@@ -106,7 +107,7 @@ def launchpad(win):
     pg.pack_start(label("LINES ICONS", "h"), False, False, 0)
     grid, (left, right) = PG.columns(0, 0)
     pg.pack_start(grid, False, False, 0)
-    pg.pack_start(label("SPLIT DOCK", "h"), False, False, 0)
+    pg.pack_start(label("DOCK", "h"), False, False, 0)
     grid2, (dleft, dright) = PG.columns(0, 0)
     pg.pack_start(grid2, False, False, 0)
 
@@ -203,7 +204,7 @@ def launchpad(win):
     def offer_reload():
         # the dock keeps the icons it has drawn (a new one shows only when an icon is drawn afresh, at another
         # size, as when you point at it): a reload shows the new one straight away
-        if K.dock_version()[0] is not None:
+        if K.own_dock() or K.dock_version()[0] is not None:
             win.offer("The dock shows the new icon once it reloads", "Reload the dock",
                       lambda: P.in_background(K.reload_dock, lambda res: win.say("Dock reloaded")), secs=10)
 
@@ -658,6 +659,151 @@ def launchpad(win):
                                                             (str(r) if isinstance(r, Exception) else r[1][-200:])),
                                                     show_upkeep(), load_apps()))
 
+    # ------------------------------------------------------------------ Which dock
+    dk = card("Dock")
+    which = Gtk.ComboBoxText()
+    which.append("orbit", "Orb-it's own dock")
+    which.append("plasma", "In a Plasma panel (Fancy Tasks NG)")
+    dk.pack_start(row("Which dock", "Orb-it's own: Launchpad's orb, where the Trajectory map puts it. Point at it and it opens "
+                      "into your apps, either side of the rocket. It needs no panel or widget", which), False, False, 0)
+    own_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+    dk.pack_start(own_box, False, False, 0)
+    run_sw = Gtk.Switch()
+    own_box.pack_start(row("Show the dock", "Now, and each time you log in", run_sw), False, False, 0)
+    size = Gtk.SpinButton(adjustment=Gtk.Adjustment(value=44, lower=24, upper=96, step_increment=2, page_increment=8),
+                          digits=0)
+    size.set_numeric(True)
+    size.set_width_chars(4)
+    size.get_style_context().add_class("num")
+    own_box.pack_start(row("Icon size", None, size), False, False, 0)
+    own_box.pack_start(label("Drag an app in the dock to move it, past the rocket too. Right-click it to pin it, unpin it or "
+                             "put the dock back in its own order. The rocket opens Mission Control (or nwg-drawer's app "
+                             "grid, if that's installed).", "sub", wrap=True), False, False, 0)
+    dleft.pack_start(dk, False, False, 0)
+    pc = card("Pinned")
+    pins = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+    pc.pack_start(pins, False, False, 0)
+    dright.pack_start(pc, False, False, 0)
+    dock_st = {"quiet": True, "size_id": 0}
+    only = {"orbit": [own_box, pc], "plasma": []}          # (what belongs to one dock only)
+
+    def show_kind():
+        own = K.own_dock()
+        dock_st["quiet"] = True
+        which.set_active_id("orbit" if own else "plasma")
+        try:
+            run_sw.set_active(K._dock().is_on())
+            size.set_value(int(K._dock().settings().get("size") or 44))
+        except Exception:
+            pass
+        dock_st["quiet"] = False
+        for k, ws in only.items():
+            for w in ws:
+                w.set_no_show_all(False)
+                w.show_all()
+                w.set_visible(k == ("orbit" if own else "plasma"))
+                w.set_no_show_all(True)
+        fill_pins()
+
+    def fill_pins():
+        for c in pins.get_children():
+            pins.remove(c)
+        try:
+            with open(K.PINNED) as f:
+                keys = [str(k) for k in json.load(f)]
+        except (OSError, ValueError, TypeError):
+            keys = []
+        names = {a["key"]: a["name"] for a in (st.get("all") or [])}
+        if not keys:
+            pins.pack_start(label("Nothing pinned yet: right-click an open app in the dock, then Pin.", "sub", wrap=True),
+                            False, False, 0)
+
+        def unpin(k):
+            K._write(K.PINNED, json.dumps([x for x in keys if x != k], indent=1) + "\n")   # (the dock sees it at once)
+            fill_pins()
+        for k in keys:
+            pins.pack_start(row(names.get(k, k), None, button("Unpin", lambda k=k: unpin(k))), False, False, 0)
+        pins.show_all()
+    pc.connect("map", lambda *_: fill_pins())
+
+    def after_switch(res):
+        show_kind()
+        strip_show()
+        P.in_background(K.dock_hiding, got_hiding)
+        if isinstance(res, Exception):
+            win.say(f"The dock didn't change: {res}")
+
+    def to_own():
+        win.say("Starting Orb-it's dock…")
+        had = K.dock_version()[0] is not None
+
+        def done(res):
+            after_switch(res)
+            if isinstance(res, Exception):
+                return
+            win.say("Orb-it's dock is on" + ("" if res[0] else f" · {res[1]}"), 6)
+            if had:
+                offer_removal()
+        P.in_background(K.use_own_dock, done)
+
+    def offer_removal():
+        def look():
+            return bool((K.plasma(K._dock_panels_js("out.push(p.id);") + " print(out.length);") or "0").strip() not in
+                        ("", "0"))
+
+        def ask(there):
+            if there is not True:
+                return
+            win.sheet("Take the old dock's panel away?", "Its Plasma panel is still on screen, beside Orb-it's dock. A "
+                      "backup of the dock and your panels is made first, and Dock upkeep's Restore brings it back (choose "
+                      "the Plasma dock again to see it). Other panels stay as they are.", None,
+                      (button("Back up and remove", lambda: (win._close_sheet(), win.say("Backing up, then removing…"),
+                                                             P.in_background(K.remove_plasma_dock, removed)), primary=True),))
+
+        def removed(res):
+            if isinstance(res, Exception) or not res[0]:
+                win.sheet("The panel is still there", str(res) if isinstance(res, Exception) else res[1][-600:], None)
+            else:
+                win.say(res[1], 6)
+        P.in_background(look, ask)
+
+    def kind_chosen(w):
+        if dock_st["quiet"]:
+            return
+        if w.get_active_id() == "orbit":
+            to_own()
+            return
+
+        def back(res):
+            after_switch(res)
+            if res is False:
+                win.sheet("No panel with that dock", "Orb-it's dock is off, but no Plasma panel has the split dock in it now. "
+                          "Dock upkeep's Restore brings a backed-up one back, or Repair sets it up on Fancy Tasks NG.", None)
+        P.in_background(K.use_plasma_dock, back)
+    which.connect("changed", kind_chosen)
+
+    def run_chosen(w, _):
+        if dock_st["quiet"]:
+            return
+        on = w.get_active()
+        P.in_background(K._dock().setup if on else K._dock().off,
+                        lambda res: (after_switch(res), win.say("The dock is on" if on else "The dock is off")))
+    run_sw.connect("notify::active", run_chosen)
+
+    def size_chosen(*_):
+        if dock_st["quiet"]:
+            return
+        if dock_st["size_id"]:
+            GLib.source_remove(dock_st["size_id"])
+
+        def put():
+            dock_st["size_id"] = 0
+            K._dock().save(size=int(size.get_value()))
+            P.in_background(K._dock().sync, lambda _r: win.say("Saved · dock restarted"))
+            return False
+        dock_st["size_id"] = GLib.timeout_add(700, put)
+    size.connect("value-changed", size_chosen)
+
     # ------------------------------------------------------------------ Dock layout
     dl = card("Dock layout")
     always = Gtk.Switch()
@@ -668,7 +814,7 @@ def launchpad(win):
 
     def hiding_text(on):
         text = ("On: it never hides. Off: it " if on else "Off: it ") + K.HIDING_NAMES.get(hide_st["mode"], "hides") + \
-            (" (and shows at login and with Meta+D)" if hide_st["mode"] == "autohide" else "")
+            (" (and shows at login and with Meta+D)" if hide_st["mode"] == "autohide" and not K.own_dock() else "")
         for w in _labels(always_row):
             if w.get_style_context().has_class("sub"):
                 w.set_text(text)
@@ -702,11 +848,16 @@ def launchpad(win):
                 hide_st["quiet"] = True
                 always.set_active(not on)
                 hide_st["quiet"] = False
-                win.say("Couldn't change the dock: Plasma didn't answer")
+                win.say("Couldn't change the dock" + ("" if K.own_dock() else ": Plasma didn't answer"))
         P.in_background(lambda: K.set_dock_always(on), done)
     always.connect("notify::active", flip_hiding)
     P.in_background(K.dock_hiding, got_hiding)
     r = K.rules()
+
+    def fresh():
+        """The rules as they are now: the dock changes them too, when you drag an icon."""
+        r.clear()
+        r.update(K.rules())
     place = Gtk.ComboBoxText()
     for v, text in (("shorter", "The half with fewer icons"), ("left", "Always the left"),
                     ("right", "Always the right"), ("kind", "By kind of app")):
@@ -769,6 +920,7 @@ def launchpad(win):
         kinds_box.show_all()
 
     def set_kind(k, v):
+        fresh()
         if v:
             r["kind_sides"][k] = v
         else:
@@ -778,7 +930,7 @@ def launchpad(win):
     def fill_sides():
         for c in sides_box.get_children():
             sides_box.remove(c)
-        names = {a["id"]: a["name"] for a in (st.get("all") or [])}
+        names = {a["key"]: a["name"] for a in (st.get("all") or [])}
         if not r["sides"]:
             sides_box.pack_start(label("None", "sub"), False, False, 0)
         for did, side in sorted(r["sides"].items(), key=lambda kv: names.get(kv[0], kv[0]).lower()):
@@ -800,6 +952,7 @@ def launchpad(win):
         sides_box.show_all()
 
     def set_side(did, v):
+        fresh()
         if v:
             r["sides"][did] = v
         else:
@@ -822,7 +975,7 @@ def launchpad(win):
                 line = Gtk.Box(spacing=8)
                 line.pack_start(label(a["name"]), True, True, 0)
                 for v, t in SIDE:
-                    line.pack_start(button(t, lambda a=a, v=v: (win._close_sheet(), set_side(a["id"], v))),
+                    line.pack_start(button(t, lambda a=a, v=v: (win._close_sheet(), set_side(a["key"], v))),
                                     False, False, 0)
                 lst.pack_start(line, False, False, 0)
             lst.show_all()
@@ -831,9 +984,9 @@ def launchpad(win):
         win.sheet("Give an app a side", "It always goes to that half of the dock while it runs.", box)
         fe.grab_focus()
 
-    place.connect("changed", lambda w: (r.update(place=w.get_active_id()), fill_kinds(), push()))
-    balance.connect("notify::active", lambda w, _: (r.update(balance=w.get_active()), push()))
-    order.connect("changed", lambda w: (r.update(order=w.get_active_id()), push()))
+    place.connect("changed", lambda w: (fresh(), r.update(place=w.get_active_id()), fill_kinds(), push()))
+    balance.connect("notify::active", lambda w, _: (fresh(), r.update(balance=w.get_active()), push()))
+    order.connect("changed", lambda w: (fresh(), r.update(order=w.get_active_id()), push()))
 
     # ------------------------------------------------------------------ Indicators
     ind = card("Indicators")
@@ -923,6 +1076,7 @@ def launchpad(win):
     backups_note = label("", "sub", wrap=True)
     du.pack_start(backups_note, False, False, 0)
     dright.pack_start(du, False, False, 0)
+    only["plasma"] += [ind, du]
 
     def show_dock_state():
         v, has_rules = K.dock_version()
@@ -990,6 +1144,7 @@ def launchpad(win):
             st["all"] = apps if not isinstance(apps, Exception) else []
             fill_sides()
             fill_skip()
+            fill_pins()
         P.in_background(K.installed_apps, done)
         if os.path.exists(K.RULES):                           # the dock has the rules you set, even if it was
             P.in_background(lambda: K.push_rules(dict(r)))  # repaired or restored since
@@ -1000,6 +1155,7 @@ def launchpad(win):
         load_indicators()
         show_dock_state()
         fill_backups()
+        show_kind()
         return False
 
     fill_apps()

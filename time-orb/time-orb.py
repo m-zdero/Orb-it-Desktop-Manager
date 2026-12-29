@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import atexit, datetime, glob, math, os, signal, sys, time, gi
+import atexit, datetime, glob, json, math, os, signal, sys, time, gi
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(1, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "orbs", "common"))
 try:                                     # shared with the other orbs: orb_link, layout, theme
@@ -21,14 +21,17 @@ from moon_helper import build_moon_box, get_moon, display_fraction as phase_frac
 from cal_helper import build_schedule_box, open_calendar
 from month_calendar import MonthCalendar
 from weather_helper import Weather, build_weather_box, SKY_NONE, draw_sky, sky_is_light
-from sysmenu_helper import popup_battery_menu, MENU_GUARD, is_menu_guarded
+from sysmenu_helper import popup_battery_menu, _style_menu, MENU_GUARD, is_menu_guarded
 try:
     from orb_link import OrbLink
 except ImportError:
     OrbLink = None
 gi.require_version('Gtk', '3.0')
 gi.require_version('GtkLayerShell', '0.1')
-from gi.repository import Gtk, Gdk, GdkPixbuf, Gio, GLib, GtkLayerShell
+from gi.repository import Gtk, Gdk, GdkPixbuf, Gio, GLib, GtkLayerShell, Pango
+import app_icons  # noqa: E402  (orbs/common: word when an icon changes)
+import kwin_windows  # noqa: E402  (orbs/common: an app's open windows)
+import tray_names  # noqa: E402  (orbs/common: what tray icons are called)
 
 CSS = b"""
 window { background-color: transparent; }
@@ -111,6 +114,7 @@ SET = TH.settings("time-orb", {
     "week_numbers": False,         # in the calendar
     "todays_events": False,        # the day's events under the calendar as soon as it opens
     "hidden_tray": ["ulauncher"],  # apps whose tray icons never show
+    "pinned_tray": [],             # apps you put in the tray (desktop ids): a click opens them
     "tray_icons": True,            # apps' tray icons in the dropdown (the battery stays either way)
     "quick_controls": True,        # volume, brightness, Wi-Fi, Bluetooth and airplane mode in the dropdown
     "battery_moon": "dynamic",     # beside the orb: "dynamic" (charging or low), "on" or "off"
@@ -124,17 +128,17 @@ SET = TH.settings("time-orb", {
     "weather_place": {},           # {"name", "lat", "lon"}: set in Orb-it
     "weather_units": "c",          # "c" or "f"
 }) if hasattr(TH, "settings") else {"seconds": True, "clock_24h": True, "battery_low": 25, "week_numbers": False,
-                                    "todays_events": False, "hidden_tray": ["ulauncher"], "tray_icons": True,
+                                    "todays_events": False, "hidden_tray": ["ulauncher"], "pinned_tray": [], "tray_icons": True,
                                     "quick_controls": True, "battery_moon": "dynamic", "media": "dynamic",
                                     "calendar_app": "merkuro", "orb_shows": "moon", "orb_switch_s": 60, "panel_moon": True,
                                     "panel_weather": False, "weather_source": "", "weather_place": {}, "weather_units": "c"}
 SKY = SET["panel_moon"] or SET["panel_weather"]          # the panel has a Sky report at all
 WEATHER_ON = SET["orb_shows"] in ("weather", "alternating") or SET["panel_weather"]
 FADE_S = 1.5                                             # with "alternating": how long one fades into the other
-IGNORE_APPS = [str(a) for a in SET["hidden_tray"]]
+IGNORE_APPS = [str(a) for a in SET["hidden_tray"]]       # (matched by tray_names: also by program and known names)
 CLOCK_FMT = ("%H:%M" if SET["clock_24h"] else "%I:%M") + (":%S" if SET["seconds"] else "") + ("" if SET["clock_24h"] else " %p")
 
-# toggle-time-orb.sh (Meta+F11) reads this to send SIGUSR1 to the right process.
+# toggle-time-orb.sh (Super+F11) reads this to send SIGUSR1 to the right process.
 PIDFILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/{os.getuid()}", "time-orb.pid")
 LINES_APPS = os.path.expanduser("~/.local/share/icons/Lines/scalable/apps")
 MAP_FILES = [os.path.expanduser("~/.config/lines-icons/map.tsv"),
@@ -272,6 +276,7 @@ class SNIWatcher:
     """Tracks tray items without blocking the UI (all D-Bus calls are async)."""
     def __init__(self, on_change):
         self.on_change, self.items = on_change, {}
+        self._programs = {}                       # an item's bus name → its program
         self._notify_id = 0
         self._stale = set()                       # items with a re-read already scheduled
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
@@ -340,6 +345,7 @@ class SNIWatcher:
 
     def _on_reg(self, c, s, p, i, sig, params, u): self._add_item(params.unpack()[0])
     def _on_unreg(self, c, s, p, i, sig, params, u):
+        self._programs.pop(self._split(params.unpack()[0])[0], None)
         if self.items.pop(params.unpack()[0], None) is not None:
             self._changed()
 
@@ -377,6 +383,23 @@ class SNIWatcher:
         return service, "/StatusNotifierItem"
 
     def _add_item(self, service):
+        """Reads an item, once it's known which program it belongs to (for "Hidden apps")."""
+        bus_name = self._split(service)[0]
+        if bus_name in self._programs:
+            self._read_item(service)
+            return
+
+        def got(conn, res):
+            try:
+                self._programs[bus_name] = tray_names.program(conn.call_finish(res).unpack()[0])
+            except GLib.Error:
+                self._programs[bus_name] = ""
+            self._read_item(service)
+        self.bus.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                      "GetConnectionUnixProcessID", GLib.Variant("(s)", (bus_name,)), GLib.VariantType("(u)"),
+                      Gio.DBusCallFlags.NONE, 1000, None, got)
+
+    def _read_item(self, service):
         bus_name, obj_path = self._split(service)
         def done(conn, res):
             try:
@@ -385,7 +408,9 @@ class SNIWatcher:
                 return
             title = str(props.get("Title", props.get("Id", "App")))
             app_id = str(props.get("Id", ""))
-            if any(x.lower() in (title + app_id).lower() for x in IGNORE_APPS):
+            if tray_names.hidden(app_id, title, self._programs.get(bus_name, ""), IGNORE_APPS):
+                if self.items.pop(service, None) is not None:
+                    self._changed()
                 return
             self.items[service] = {"bus": bus_name, "path": obj_path, "title": title, "id": app_id,
                                    "icon_name": props.get("IconName", ""), "icon_theme_path": props.get("IconThemePath", ""),
@@ -598,6 +623,7 @@ class CornerPill(Gtk.Window):
         self.turn, self.fade_from, self.fade_t0 = "moon", None, 0.0
         if SET["orb_shows"] == "alternating":
             GLib.timeout_add_seconds(max(5, int(SET.get("orb_switch_s") or 60)), self._next_turn)
+        app_icons.watch(self._icons_changed)
         # media updates itself from D-Bus signals; controls poll (async) only while the tray is open
         GLib.timeout_add(1500, lambda: (self.refresh_controls() if self.tray_open else None, True)[1])
         GLib.timeout_add_seconds(5, self.update_battery)
@@ -788,6 +814,12 @@ class CornerPill(Gtk.Window):
         self.rebuild_tray()
         return True
 
+    def _icons_changed(self):
+        """An icon was drawn or chosen: the tray's again."""
+        self._icon_cache.clear()
+        self._tray_sig = None
+        self.rebuild_tray()
+
     def rebuild_tray(self):
         if not hasattr(self, "watcher"): return
         bat = get_battery()
@@ -800,7 +832,21 @@ class CornerPill(Gtk.Window):
         for c in self.flow.get_children(): self.flow.remove(c)
         widgets = []
         self._bat_tray_btn = None   # the battery is always beside the open panel's clock, never in the tray grid
-        for info in (list(self.watcher.items.values()) if SET["tray_icons"] else []):
+        running = list(self.watcher.items.values()) if SET["tray_icons"] else []
+        yours = self._pinned_apps(running)                        # yours first: they keep their places
+        # (rows fill from the right: each five turned round, so yours read left to right in the order you gave)
+        for info in [i for n in range(0, len(yours), 5) for i in reversed(yours[n:n + 5])]:
+            try:
+                img = self._make_icon_widget(info)
+            except Exception as e:
+                print(f"pill: icon for {info['id']!r} failed: {e}", file=sys.stderr)
+                img = Gtk.Image.new_from_icon_name("application-x-executable", Gtk.IconSize.LARGE_TOOLBAR)
+            btn = Gtk.EventBox(); btn.set_name("tray-item")
+            btn.set_tooltip_text(info["title"])
+            btn.add(img)
+            btn.connect("button-press-event", self._on_pinned_click, info["app"])
+            widgets.append(btn)
+        for info in running:
             try:
                 img = self._make_icon_widget(info)
             except Exception as e:      # one broken icon must not blank the whole tray
@@ -818,6 +864,114 @@ class CornerPill(Gtk.Window):
                 self.flow.add(w)
         self.flow.show_all()
         self.flow.set_visible(bool(widgets))
+
+    def _pinned_apps(self, running):
+        """The apps you put in the tray (Orb-it → Time → Tray), as tray items. One that has a tray icon of its own
+        showing is left out while it does, so it isn't there twice."""
+        P, out = tray_names.plain, []
+        own = {P(n) for i in running for n in (i["id"], i["title"], self.watcher._programs.get(i["bus"], "")) if n}
+        for did in SET["pinned_tray"]:
+            try:
+                app = Gio.DesktopAppInfo.new(str(did))
+            except TypeError:                                     # (not installed any more)
+                continue
+            exe = os.path.basename(app.get_executable() or "")
+            if {P(app.get_name()), P(exe), P(app.get_startup_wm_class())} & own:
+                continue
+            icon = app.get_icon()
+            out.append({"icon_name": icon.to_string() if icon else "", "id": str(did).removesuffix(".desktop"),
+                        "title": app.get_name(), "icon_theme_path": "", "icon_pixmap": None, "app": app})
+        return out
+
+    @staticmethod
+    def _pinned_windows(app, then):
+        """then(the app's open windows, last used first), once KWin has said."""
+        did = (app.get_id() or "").removesuffix(".desktop").lower()
+        kwin_windows.find([did, did.split(".")[-1], app.get_startup_wm_class() or ""], then)
+
+    def _pinned_open(self, app, action=None):
+        ctx = Gdk.Display.get_default().get_app_launch_context()
+        try:
+            app.launch_action(action, ctx) if action else app.launch([], ctx)
+        except GLib.Error as e:
+            print(f"pill: couldn't open {app.get_id()}: {e.message}", file=sys.stderr)
+        self.close_all_sections()
+
+    def _on_pinned_click(self, w, ev, app):
+        """Click: the app's window if it's open, else the app. Middle-click: the app again (a new window).
+        Right-click: its menu."""
+        try:
+            app = Gio.DesktopAppInfo.new(app.get_id()) or app     # (its launcher as it is now: it may have changed)
+        except TypeError:
+            pass
+        if ev.button == 3:
+            at = ev.copy()
+
+            def menu(wins):
+                self._app_menu = self._pinned_menu(app, wins)     # (kept while it's open)
+                self._app_menu.popup_at_pointer(at)
+            self._pinned_windows(app, menu)
+        elif ev.button == 2:
+            self._pinned_open(app)
+        elif ev.button == 1:
+            def go(wins):
+                if wins:
+                    kwin_windows.focus(wins[0]["id"])
+                    self.close_all_sections()
+                else:
+                    self._pinned_open(app)
+            self._pinned_windows(app, go)
+        return True
+
+    def _pinned_menu(self, app, wins):
+        """Its open windows, opening it, whatever else its launcher offers (a private window…), closing it, and
+        taking it out of the tray."""
+        menu = _style_menu(Gtk.Menu())
+        menu.set_reserve_toggle_size(False)                       # (no empty room for tick marks)
+
+        def add(words, fn):
+            mi = Gtk.MenuItem(label=words)
+            lbl = mi.get_child()
+            lbl.set_ellipsize(Pango.EllipsizeMode.END)            # (a long window title never makes a wide menu)
+            lbl.set_max_width_chars(40)
+            mi.connect("activate", lambda *_: fn())
+            menu.append(mi)
+        for c in wins[:8]:
+            add(c["title"] or app.get_name(), lambda i=c["id"]: (kwin_windows.focus(i), self.close_all_sections()))
+        if wins:
+            menu.append(Gtk.SeparatorMenuItem())
+        actions = [(a, app.get_action_name(a)) for a in app.list_actions()]
+        if not wins:
+            add(f"Open {app.get_name()}", lambda: self._pinned_open(app))
+        elif not any(tray_names.plain(n) in ("newwindow", "opennewwindow") for a in actions for n in a):
+            add("New window", lambda: self._pinned_open(app))
+        for a, words in actions:
+            add(words, lambda a=a: self._pinned_open(app, a))
+        menu.append(Gtk.SeparatorMenuItem())
+        if wins:
+            add("Close" if len(wins) == 1 else f"Close all {len(wins)} windows",
+                lambda: kwin_windows.close([c["id"] for c in wins]))
+        add("Remove from tray", lambda: self._unpin(app.get_id()))
+        menu.show_all()
+        return menu
+
+    def _unpin(self, did):
+        """Out of the tray: in the settings file (Orb-it's list too), and here at once."""
+        path = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "time-orb",
+                            "settings.json")
+        try:
+            with open(path) as f:
+                d = json.load(f)
+            d["pinned_tray"] = [x for x in d.get("pinned_tray") or [] if x != did]
+            with open(path + ".tmp", "w") as f:
+                json.dump(d, f, indent=1)
+            os.replace(path + ".tmp", path)
+        except (OSError, ValueError, AttributeError) as e:
+            print(f"pill: couldn't save the tray: {e}", file=sys.stderr)
+            return
+        SET["pinned_tray"] = [x for x in SET["pinned_tray"] if x != did]
+        self._tray_sig = None
+        self.rebuild_tray()
 
     def _on_icon_click(self, w, ev, info):
         geo = self.place.monitor()[0].get_geometry()    # the screen it's open on

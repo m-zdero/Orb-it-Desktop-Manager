@@ -9,9 +9,10 @@ import subprocess
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 import parts as P
+import tray_names as TN                          # noqa: E402  (what tray icons are called)
 import pkg_hint as PH                           # noqa: E402  (install commands for this computer)
 from parts import card, row, label, button, dot
 
@@ -230,7 +231,8 @@ COLUMN_MIN = 400          # a card column is never narrower than this: below two
 
 
 class Masonry(Gtk.Container):
-    """Cards in as many columns as fit (each at least COLUMN_MIN wide), each card going to the column that's
+    """Cards in as many columns as fit (each at least COLUMN_MIN wide, and as wide as the widest card needs), each
+    card going to the column that's
     shortest so far: no gaps under short columns. Worked out again whenever the width changes or any card
     grows, shrinks, shows or hides (an AI card hidden, a list that gets longer), so the cards always fill the
     space. It asks for only one column's width, so the window can still be made narrow."""
@@ -283,8 +285,11 @@ class Masonry(Gtk.Container):
     def _layout(self, width):
         """[(widget, x, y, w, h)] and the total height, for this width."""
         sp = self.SPACING
-        n = max(1, min(self.MAX_COLUMNS, int((width + sp) // (COLUMN_MIN + sp))))
         shown = self._shown()
+        # each column as wide as the widest card needs (never less than COLUMN_MIN): a card is never squeezed
+        # below what it needs, which would push it past the window's edge
+        need = max([COLUMN_MIN] + [w.get_preferred_width()[0] for w in shown])
+        n = max(1, min(self.MAX_COLUMNS, int((width + sp) // (need + sp))))
         n = max(1, min(n, len(shown) or 1))
         colw = max(1, int((width - sp * (n - 1)) / n))
         heights = [0] * n
@@ -337,18 +342,38 @@ def columns(*cols):
 
 
 def header(icon, title, blurb, buttons=()):
+    """The page's icon, title and blurb, with its buttons on the right; in a narrow window the buttons go
+    under the title instead of holding the window wide."""
     h = Gtk.Box(spacing=16)
-    h.pack_start(P.orb_icon(icon, 48), False, False, 0)
+    fb = Gtk.FlowBox()
+    fb.set_selection_mode(Gtk.SelectionMode.NONE)
+    fb.set_min_children_per_line(1)
+    fb.set_max_children_per_line(2)
+    fb.set_column_spacing(16)
+    fb.set_row_spacing(10)
+    fb.set_can_focus(False)
+    fb.set_hexpand(True)
+    a = Gtk.Box(spacing=16)
+    a.set_hexpand(True)
+    a.pack_start(P.orb_icon(icon, 48), False, False, 0)
     t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
     t.set_valign(Gtk.Align.CENTER)
     t.pack_start(label(title, "title"), False, False, 0)
     t.pack_start(label(blurb, "blurb", wrap=True), False, False, 0)
-    h.pack_start(t, True, True, 0)
+    a.pack_start(t, True, True, 0)
+    fb.add(a)
     bb = Gtk.Box(spacing=10)
     bb.set_margin_end(44)                     # clear of the close ×
+    bb.set_halign(Gtk.Align.END)
+    bb.set_valign(Gtk.Align.CENTER)
     for b in buttons:
         bb.pack_start(b, False, False, 0)
-    h.pack_end(bb, False, False, 0)
+    if buttons:
+        fb.add(bb)
+    for ch in fb.get_children():              # (the flow's own cells aren't things to tab to)
+        ch.set_can_focus(False)
+    a.get_parent().set_hexpand(True)
+    h.pack_start(fb, True, True, 0)
     h._page_header = True                     # (Orb-it keeps it at the top while the page scrolls)
     return h
 
@@ -1611,6 +1636,9 @@ def confirm_shortcut(win, which, title, kbd, text, old):
 def dock_shortcut_check(_which, text):
     """Launchpad's shortcut (the split dock's own: it shows the dock and puts the keyboard on its icons), before
     setting it: as O.shortcut_check does for an orb."""
+    import launchpad_core as LCK
+    if LCK.own_dock():                                 # Orb-it's own dock: a shortcut like the orbs'
+        return O.shortcut_check("dock", text)
     try:
         code = O.key_code(text)
     except ValueError as e:
@@ -1634,6 +1662,8 @@ def dock_shortcut_check(_which, text):
 def dock_shortcut_set(_which, text, override=False):
     """Give Launchpad (the split dock) this shortcut. (ok, what happened)."""
     import launchpad_core as LCK
+    if LCK.own_dock():
+        return O.set_shortcut("dock", text, override=override)
     d = LCK.dock_shortcut()
     if d is None:
         return False, "The split dock wasn't found"
@@ -5488,8 +5518,46 @@ def time_(win):
     tr = card("Tray")
     tr.pack_start(row("Show app tray icons", "In the dropdown",
                       P.switch(TIME, "tray_icons")), False, False, 0)
+
+    def app_name(did):
+        try:
+            return Gio.DesktopAppInfo.new(did).get_name()
+        except TypeError:
+            return did.removesuffix(".desktop") + " (not installed)"
+
+    def pick_app(add):
+        import launchpad_core as LCK
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        fe = Gtk.Entry()
+        fe.set_placeholder_text("Find an app")
+        fe.get_style_context().add_class("txt")
+        box.pack_start(fe, False, False, 0)
+        lst = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        sc = Gtk.ScrolledWindow()
+        sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        sc.set_size_request(-1, 280)
+        sc.add(lst)
+        box.pack_start(sc, False, False, 0)
+        found = {"apps": []}
+
+        def fill(*_):
+            for c in lst.get_children():
+                lst.remove(c)
+            q, have = fe.get_text().lower().strip(), TIME.get("pinned_tray") or []
+            for a in [a for a in found["apps"] if a["id"] not in have and q in a["name"].lower()][:120]:
+                line = Gtk.Box(spacing=8)
+                line.pack_start(label(a["name"]), True, True, 0)
+                line.pack_start(button("Add", lambda a=a: (win._close_sheet(), add(a["id"]))), False, False, 0)
+                lst.pack_start(line, False, False, 0)
+            lst.show_all()
+        fe.connect("changed", fill)
+        P.in_background(LCK.installed_apps, lambda r: (found.update(apps=[] if isinstance(r, Exception) else r), fill()))
+        win.sheet("Add an app to the tray", "Its icon sits in the Time orb's tray; a click opens it.", box)
+        fe.grab_focus()
+    tr.pack_start(row("Your apps", "Always in the tray, in this order: drag them, or use the arrows"), False, False, 0)
+    tr.pack_start(P.chips(TIME, "pinned_tray", names=app_name, picker=pick_app, order=True), False, False, 0)
     tr.pack_start(row("Hidden apps", "Their tray icons never show"), False, False, 0)
-    tr.pack_start(P.chips(TIME, "hidden_tray"), False, False, 0)
+    tr.pack_start(P.chips(TIME, "hidden_tray", offer=TN.in_tray, offer_title="In your tray now:"), False, False, 0)
     tr.pack_start(row("Quick controls visible", "Volume, brightness, Wi-Fi, Bluetooth, airplane mode",
                       P.switch(TIME, "quick_controls")), False, False, 0)
     right.pack_start(tr, False, False, 0)
@@ -5568,19 +5636,24 @@ def doctor(win):
     sm.pack_start(big, False, False, 0)
     st = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
     head = label("Checking…", "big")
-    when = label("", "sub")
+    when = label("", "sub", wrap=True)
     st.pack_start(head, False, False, 0)
     st.pack_start(when, False, False, 0)
     sm.pack_start(st, True, True, 0)
     count = label("", xalign=1.0)
+    count.set_line_wrap(True)                          # ("21 of 34 checks passed" on two lines when narrow)
+    count.set_max_width_chars(24)
+    count.set_width_chars(10)
+    count.set_justify(Gtk.Justification.RIGHT)
     sm.pack_end(count, False, False, 0)
     pg.pack_start(sm, False, False, 0)
 
     orbs_card = card("Orbs")
     orb_lines = {}
     EXTRA_LINES = {"launchpad": "Launchpad", "mission": "Mission Control"}   # (their running, login, shortcut)
-    # one grid, so each kind of check has its own column on every line: running, starts at login, shortcut,
-    # stalls (then anything else: memory, froze…)
+    # one grid: an orb's icon and name, then its checks (running, starts at login, shortcut, stalls, then anything
+    # else) in a flow of pills of one width, so they line up in columns where there's room and wrap where there
+    # isn't (a small screen never holds the window wider than it)
     orbs_grid = Gtk.Grid()
     orbs_grid.set_column_spacing(8)
     orbs_grid.set_row_spacing(10)
@@ -5589,10 +5662,22 @@ def doctor(win):
         icon = P.orb_icon(key, 28)
         icon.set_margin_end(4)
         orbs_grid.attach(icon, 0, i, 1, 1)
-        nm = label(EXTRA_LINES.get(key, key.capitalize()), "rowlabel")
-        nm.set_width_chars(15)
+        nm = label(EXTRA_LINES.get(key, key.capitalize()), "rowlabel", wrap=True)
+        nm.set_width_chars(10)
+        nm.set_max_width_chars(15)
         orbs_grid.attach(nm, 1, i, 1, 1)
-        orb_lines[key] = {"row": i, "pills": []}
+        flow = Gtk.FlowBox()
+        flow.set_selection_mode(Gtk.SelectionMode.NONE)
+        flow.set_homogeneous(True)
+        flow.set_min_children_per_line(1)
+        flow.set_max_children_per_line(5)
+        flow.set_column_spacing(8)
+        flow.set_row_spacing(6)
+        flow.set_hexpand(True)
+        flow.set_valign(Gtk.Align.CENTER)
+        flow.set_can_focus(False)
+        orbs_grid.attach(flow, 2, i, 1, 1)
+        orb_lines[key] = {"row": i, "pills": [], "flow": flow}
     pg.pack_start(orbs_card, False, False, 0)
     grid, (left, right) = columns(0, 0)
     pg.pack_start(grid, False, False, 0)
@@ -5605,21 +5690,25 @@ def doctor(win):
         c.pack_start(body, False, False, 0)
         col.pack_start(P.ai_only(c) if title == "Agents" else c, False, False, 0)
         groups[title] = body
+        if title == "Launchpad":                       # (its running line is with the orbs: shown when it has more)
+            c.set_no_show_all(True)
+            lp_card = c
     lf = card("Last fixes")
     fix_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
     lf.pack_start(fix_body, False, False, 0)
     right.pack_start(lf, False, False, 0)
 
     def pill(ok, text, fit=False):
-        """fit: as wide as its text (up to 48 characters) asks for, so a grid of them is measured for one line."""
+        """fit: one width for every pill on the orb lines (about 20 characters; longer text wraps)."""
         b = Gtk.Box(spacing=6)
         b.get_style_context().add_class("pill")
         b.pack_start(P.Picture(P.icon_svg({True: "check", None: "warn", False: "cross"}[ok], width=2.6), 14),
                      False, False, 0)
         t = label(text)
         t.set_line_wrap(True)                          # a long finding wraps, rather than holding the window wide
-        t.set_max_width_chars(48)
-        t.set_width_chars(min(len(text), 48 if fit else 18))
+        t.set_max_width_chars(22 if fit else 48)
+        t.set_width_chars(20 if fit else min(len(text), 18))
+        t.set_xalign(0.0)
         b.pack_start(t, False, False, 0)
         return b
 
@@ -5694,22 +5783,23 @@ def doctor(win):
             items = per[k]
             if k not in EXTRA_LINES and not any(c == 3 for c, _o, _t in items):
                 items.append((3, True, "No stalls today"))
-            taken = set()
             for c, ok, text in sorted(items, key=lambda x: x[0]):
-                while c in taken:                      # (a second one of a kind goes in the next free column)
-                    c += 1
-                taken.add(c)
                 p_ = pill(ok, text, fit=True)
                 p_.set_valign(Gtk.Align.CENTER)
-                orbs_grid.attach(p_, 2 + c, line["row"], 1, 1)
-                p_.show_all()
-                line["pills"].append(p_)
+                line["flow"].add(p_)
+                kid = p_.get_parent()                  # (the flow's own cell: not a thing to tab to)
+                if kid is not None:
+                    kid.set_can_focus(False)
+                kid.show_all()
+                line["pills"].append(kid or p_)
         for g, body in groups.items():
             for ch in body.get_children():
                 body.remove(ch)
             for ok, what, note in other[g] or [(True, "Nothing to check", "")]:
                 body.pack_start(check_row(ok, what, note), False, False, 0)
             body.show_all()
+            if g == "Launchpad":
+                lp_card.set_visible(bool(other[g]))
 
     def show_fixes():
         for ch in fix_body.get_children():

@@ -7,6 +7,7 @@ import threading
 import weakref
 import time
 
+import cairo
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
@@ -1108,28 +1109,101 @@ def clock_entry(store, key):
     return box
 
 
-def chips(store, key, what="app"):
-    """A list of names as removable chips, plus 'Add'."""
+def chips(store, key, what="app", offer=None, offer_title="", names=None, picker=None, order=False):
+    """A list of names as removable chips, plus 'Add'. offer() → [(name to keep, words to show)]: ready choices
+    above the box for typing a name, looked up in the background each time it opens. names(name kept) → the words to show. picker(add): opens a
+    chooser of its own instead of the box; it calls add(name). order: they can be put in order, by dragging or with
+    the ‹ › on each."""
     flow = Gtk.FlowBox()
     flow.set_selection_mode(Gtk.SelectionMode.NONE)
     flow.set_max_children_per_line(8)
     flow.set_column_spacing(4)
     flow.set_row_spacing(4)
     flow.get_style_context().add_class("chipflow")      # (its buttons get the ordinary ring: chips' CSS)
+    shown = {}                                           # name kept → the words it was picked by
+
+    def move(name, to, focus=None):
+        """name to place `to` in the list (as the list is without it)."""
+        old = list(store.get(key) or [])
+        if name not in old:
+            return
+        lst = [v for v in old if v != name]
+        lst.insert(max(0, min(len(lst), to)), name)
+        if lst != old:
+            store.set(key, lst)
+            fill()
+            mine = [(s != focus, b) for n, s, b in arrows if n == name and b.get_sensitive()]
+            if focus and mine:                              # (the keyboard stays on the one being moved)
+                min(mine, key=lambda m: m[0])[1].grab_focus()
+    arrows = []
+
+    def draggable(chip, name):
+        """The chip in a box that can be dragged onto another: it goes before it, or after, by the half dropped on."""
+        ev = Gtk.EventBox()
+        ev.add(chip)
+        target = [Gtk.TargetEntry.new(f"orbit-chip-{key}", Gtk.TargetFlags.SAME_APP, 0)]
+        ev.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, target, Gdk.DragAction.MOVE)
+        ev.drag_dest_set(Gtk.DestDefaults.ALL, target, Gdk.DragAction.MOVE)
+        ev.connect("drag-data-get", lambda _w, _c, data, _i, _t: data.set(data.get_target(), 8, name.encode()))
+
+        def begin(w, ctx):
+            a = w.get_allocation()
+            pic = cairo.ImageSurface(cairo.FORMAT_ARGB32, max(1, a.width), max(1, a.height))
+            w.draw(cairo.Context(pic))
+            Gtk.drag_set_icon_surface(ctx, pic)
+        ev.connect("drag-begin", begin)
+
+        def dropped(w, _ctx, x, _y, data, _i, _t):
+            moved = (data.get_data() or b"").decode("utf-8", "replace")
+            lst = [v for v in store.get(key) or [] if v != moved]
+            if moved != name and name in lst:
+                to = lst.index(name) + (x > w.get_allocated_width() / 2)
+                GLib.idle_add(lambda: (move(moved, to), False)[1])      # (once the drag is over)
+        ev.connect("drag-data-received", dropped)
+        ev.set_tooltip_text("Drag to change the order")
+        return ev
 
     def fill():
         for c in flow.get_children():
             flow.remove(c)
-        for name in store.get(key) or []:
+        arrows.clear()
+        now = list(store.get(key) or [])
+        for at, name in enumerate(now):
+            words = names(name) if names else shown.get(name, name)
             chip = Gtk.Box(spacing=6)
             chip.get_style_context().add_class("chip")
-            chip.pack_start(label(name), False, False, 0)
+
+            def arrow(sign, step, tip, name=name, at=at, words=words, chip=chip):
+                b = Gtk.Button(label=sign)
+                b.get_style_context().add_class("chipx")
+                b.set_valign(Gtk.Align.CENTER)              # (round, however tall its row is)
+                b.set_tooltip_text(f"Move {words} {tip}")
+                b.set_sensitive(0 <= at + step < len(now))
+                b.connect("clicked", lambda *_: move(name, at + step, sign))
+                arrows.append((name, sign, b))
+                chip.pack_start(b, False, False, 0)
+            if order and len(now) > 1:
+                chip.get_style_context().add_class("ordered")
+                arrow("‹", -1, "left")
+            chip.pack_start(label(words), False, False, 0)
+            if order and len(now) > 1:
+                arrow("›", 1, "right")
             x = Gtk.Button(label="×")
             x.get_style_context().add_class("chipx")
-            x.set_tooltip_text(f"Remove {name}")
+            x.set_valign(Gtk.Align.CENTER)
+            x.set_tooltip_text(f"Remove {names(name) if names else name}")
             x.connect("clicked", lambda _b, n=name: (store.set(key, [v for v in store.get(key) if v != n]), fill()))
             chip.pack_start(x, False, False, 0)
-            flow.add(chip)
+            flow.add(draggable(chip, name) if order and len(now) > 1 else chip)
+        flow.show_all()
+        if picker is not None:
+            def put(n):
+                if n not in (store.get(key) or []):
+                    store.set(key, list(store.get(key) or []) + [n])
+                fill()
+            flow.add(button(f"Add {what}", lambda: picker(put)))
+            room()
+            return
         add = Gtk.MenuButton(label=f"Add {what}")
         add.get_style_context().add_class("btn")
         pop = Gtk.Popover()
@@ -1149,12 +1223,45 @@ def chips(store, key, what="app"):
         ok.connect("clicked", commit)
         pbox.pack_start(e, True, True, 0)
         pbox.pack_start(ok, False, False, 0)
-        pbox.show_all()
-        pop.add(pbox)
+        if offer is None:
+            pop.add(pbox)
+            pbox.show_all()
+        else:
+            whole = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            whole.set_border_width(10)
+            pbox.set_border_width(0)
+            picks = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            whole.pack_start(label(offer_title, "sub"), False, False, 0)
+            whole.pack_start(picks, False, False, 0)
+            whole.pack_start(label("Or type a name:", "sub"), False, False, 0)
+            whole.pack_start(pbox, False, False, 0)
+            pop.add(whole)
+
+            def pick(n, words):
+                shown[n] = words
+                e.set_text(n)
+                commit()
+
+            def found(rows):
+                rows = [] if isinstance(rows, Exception) else [r for r in rows if r[0] not in (store.get(key) or [])]
+                for c in picks.get_children():
+                    picks.remove(c)
+                for n, words in rows:
+                    picks.pack_start(button(words, lambda n=n, w=words: pick(n, w)), False, False, 0)
+                if not rows:
+                    picks.pack_start(label("Nothing else right now", "sub"), False, False, 0)
+                picks.show_all()
+            pop.connect("show", lambda *_: in_background(offer, found))
+            whole.show_all()
         add.set_popover(pop)
         flow.add(add)
+        room()
+
+    def room():
         for c in flow.get_children():          # each cell: room round it for the focus ring (a cell cuts off
             c.set_can_focus(False)             # what's past its edge), and not a stop of its own
+            c.get_child().set_halign(Gtk.Align.START)      # (as big as what's in it, not as the cell)
+            c.get_child().set_valign(Gtk.Align.CENTER)
             c.get_child().set_margin_top(3)
             c.get_child().set_margin_bottom(3)
             c.get_child().set_margin_start(3)

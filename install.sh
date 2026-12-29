@@ -37,7 +37,7 @@ part() {  # part "Name" command...  -> runs one part's installer; if it stops, s
     fi
 }
 PARTS=(orbs inbox-orb system-orb workspace-orb time-orb focus-orb orb-it lines-icons mission-control
-       fancytasksng-custom-backup)
+       launchpad-dock fancytasksng-custom-backup)
 
 # ---- is this the right kind of desktop? -------------------------------------------------------
 if [ "$(id -u)" = 0 ]; then
@@ -105,13 +105,15 @@ part "Mission Control" bash "$C/mission-control/install.sh"
 step "Orb-it"
 part "Orb-it" python3 "$C/orb-it/install-icon.py"
 
-step "Launchpad (the split dock)"
-echo "Turns a Fancy Tasks NG 2.3.0 panel into a dock split around an app grid. It needs Fancy Tasks NG"
-echo "first (right-click the panel → Add or Manage Widgets → Get New Widgets → \"Fancy Tasks NG\")."
-if [ "$DOCK" != no ] && ask "Set up the split dock now?" n; then
-    part "Launchpad" bash "$C/setup-fancy-split-dock.sh"
+step "Launchpad (the dock)"
+if [ "$DOCK" != no ] && [ "$(python3 "$C/launchpad-dock/dock.py" kind)" = plasma ]; then
+    echo "You use the split dock in a Plasma panel: that stays as it is. Orb-it → Launchpad → Which dock switches"
+    echo "to Orb-it's own, which needs no panel or widget."
+elif [ "$DOCK" != no ] && ask "Turn on Launchpad's dock: your apps, either side of a rocket, at the bottom of the screen?"; then
+    part "Launchpad" python3 "$C/launchpad-dock/dock.py" setup
+    echo "Plasma's own panel stays: to be without it, right-click it, Enter Edit Mode, Remove Panel."
 else
-    echo "Skipped. Later: $C/setup-fancy-split-dock.sh"
+    echo "Skipped. Later: Orb-it → Launchpad → Show the dock"
 fi
 
 # ---- done -------------------------------------------------------------------------------------

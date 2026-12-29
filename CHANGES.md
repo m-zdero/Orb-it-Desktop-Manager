@@ -1,5 +1,8 @@
 # What's new in Orb-it
 
+## 2026-12-29 17:51
+Orb-it's own dock, your own tray apps, Thunderbird calendars, and fixes
+
 ## 2026-12-29 17:31
 Thunderbird's calendars show in the time orb
 
