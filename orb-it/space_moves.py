@@ -163,16 +163,13 @@ def _animations(ctl):
 
     def line(n):
         a = st["v"][n]
-        deep = 0
-        up = M.NODE[n][2]
-        while up not in (None, "global"):
-            deep, up = deep + 1, M.NODE[up][2]
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         box.get_style_context().add_class("rulebox")
         top = Gtk.Box(spacing=10)
         words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        words.set_margin_start(26 * deep)                  # (the words stand in, not the box: all boxes are one size)
-        words.pack_start(label(M.NODE[n][1], "rowlabel"), False, False, 0)
+        nm = label(M._whole(n), "rowlabel")                # (with what it belongs to: "Windows: opening")
+        nm.set_ellipsize(Pango.EllipsizeMode.END)
+        words.pack_start(nm, False, False, 0)
         sm = label(says(n), "sub")
         sm.set_ellipsize(Pango.EllipsizeMode.END)
         st["says"][n] = sm.set_text
@@ -201,9 +198,7 @@ def _animations(ctl):
         top.pack_start(sw, False, False, 0)
         box.pack_start(top, False, False, 0)
         if is_open:
-            ed = _even(editor(n))
-            ed.set_margin_start(26 * deep)
-            box.pack_start(ed, False, False, 0)
+            box.pack_start(_even(editor(n)), False, False, 0)
         return box
 
     def editor(n):

@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-30 10:40
+Hyprspace: the animations list lines up, and each name says what it belongs to.
+
 ## 2026-12-30 10:38
 Hyprspace: animation boxes and lists are all one size, and each says what it really does.
 
