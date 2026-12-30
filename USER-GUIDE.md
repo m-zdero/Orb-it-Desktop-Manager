@@ -131,9 +131,22 @@ The dock takes three spots in a row. It can sit at the top or bottom (left, cent
 
 Launchpad looks after your app icons and the dock. The dock is Orb-it's split dock. At rest it is just Launchpad's orb, the rocket; rest the pointer on it and it opens out into a pill, your pinned and open apps in two halves either side of the rocket. Move away and it folds back into the orb. If the dock hides, the orb sinks into the screen's edge, and rises out of it (then opens) when the pointer comes to that edge. Clicking the rocket opens the app grid (nwg-drawer, or Mission Control without it); drag an app's icon to move it, past the rocket too, and it keeps that place (right-click → Arrange the dock automatically undoes it); Super+Space opens the dock with the keyboard, where Shift and an arrow move an icon (it starts on the rocket: Enter for the app grid, arrows for your apps, Esc to leave). Where it sits is set on the Trajectory map. The line under the page title shows whether the dock is running and hiding, and where it is.
 
+## Hyprspace
+
+Hyprland's settings, your shortcuts and `hyprland.lua` itself, on one page. It needs Hyprland's Lua config (Hyprland 0.55 and newer).
+
+The list on the left has a search box, the **Advanced** switch and the tabs. Without Advanced you see the everyday settings, and only the tiling layout you use shows its own. With it, you see all of them. Search finds any setting, everyday or not. Rest the pointer on a setting to see Hyprland's name for it.
+
+- **Try:** a change shows on your desktop as you make it, and nothing is written yet. **Undo** takes back everything you haven't saved, and so does closing Orb-it.
+- **Save** writes the changes to your config. The old file is copied to `~/.config/orbs/hypr-backups` first. If Hyprland doesn't accept the new one, your old file goes back and the page says why.
+- **Where they go:** a setting your config already has is changed on its own line, also in a file that `hyprland.lua` loads. Any other goes in the Hyprspace block at the end of `hyprland.lua`, between two marker lines, with a heading for each tab and group. The block comes last, so it also decides for settings your config works out some other way, such as a colour from a theme file.
+- **Colours:** click one to change it. **+** blends into another colour, and **×** takes the last one off.
+- **hyprland.lua:** type in the file as you would in any editor (Ctrl+Z undoes). Values you change there show on the other tabs, and changes there show in the file. Save checks how it's written first, and goes to the line if something's wrong. If something else changed the file meanwhile, it asks before replacing it.
+- **After an update:** settings that a newer Hyprland adds show under Advanced, in Hyprland's words, until Orb-it has a plain name for them.
+
 ### Shortcuts
 
-Every keyboard shortcut in Hyprland on one page: Orb-it's own and your config's, grouped by what they're for. The first time, it asks to add one line at the top of `hyprland.lua`, which only lets Orb-it see what your config sets.
+A tab of Hyprspace: every keyboard shortcut in Hyprland, Orb-it's own and your config's, grouped by what they're for. The first time, it asks to add one line at the top of `hyprland.lua`, which only lets Orb-it see what your config sets. Changes here are saved straight away.
 
 What you change here is written into your Hyprland config, on the shortcut's own line. The first change after opening Orb-it keeps a copy of the file in `~/.config/orbs/hypr-backups`. Orb-it's own shortcuts are in `orbit.lua`, beside it.
 

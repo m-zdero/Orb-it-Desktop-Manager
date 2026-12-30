@@ -24,11 +24,13 @@ def _entry(words):
     return e
 
 
-def shortcuts(win):
-    pg = PG.page_box() if hasattr(PG, "page_box") else Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+def shortcuts(win, inside=False):
+    """inside: as a tab of the Hyprspace page, without a title of its own."""
+    pg = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18) if inside else PG.page_box()
     st = {"all": [], "gone": []}
     add_btn = button("Add shortcut", lambda: add_sheet(), primary=True)
-    pg.pack_start(PG.header("shortcuts", "Shortcuts", BLURB, [add_btn]), False, False, 0)
+    if not inside:
+        pg.pack_start(PG.header("shortcuts", "Shortcuts", BLURB, [add_btn]), False, False, 0)
 
     # ---------------- before the one line is in
     setup = card("Your Hyprland config")
@@ -50,6 +52,8 @@ def shortcuts(win):
     count = label("", "sub")
     top.pack_start(find, True, True, 0)
     top.pack_start(count, False, False, 0)
+    if inside:
+        top.pack_start(add_btn, False, False, 0)
     whole.pack_start(top, False, False, 0)
     cards = PG.Masonry()
     whole.pack_start(cards, False, False, 0)

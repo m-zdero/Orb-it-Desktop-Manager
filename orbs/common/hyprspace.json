@@ -1,0 +1,4332 @@
+{
+"tabs": [
+[
+"look",
+"Look",
+"Gaps, borders, transparency, blur, shadows, tab bar, background"
+],
+[
+"motion",
+"Motion",
+"Animations, motion blur, wobbly windows"
+],
+[
+"windows",
+"Windows",
+"Tiling layouts, focus, resizing, snapping, tab groups, full screen"
+],
+[
+"spaces",
+"Workspaces",
+"Switching, the special workspace, where new windows open"
+],
+[
+"screens",
+"Screens",
+"Refresh rate, colour, HDR, X11 apps, drawing"
+],
+[
+"input",
+"Keyboard & mouse",
+"Keyboard, touchpad, mouse, gestures, pointer, tablet"
+],
+[
+"start",
+"Startup",
+"Permissions, notices, lock screen, language"
+],
+[
+"debug",
+"Logs & Debug",
+"Logs, config errors, checks for tracking down faults"
+]
+],
+"groups": {
+"look": [
+"Gaps",
+"Borders and corners",
+"Transparency and dimming",
+"Blur",
+"Blur styles",
+"Shadow",
+"Inner glow",
+"Tab bar on groups",
+"Background, logo and fonts"
+],
+"motion": [
+"Animations",
+"Motion blur",
+"Wobbly windows"
+],
+"windows": [
+"Layout",
+"Focus",
+"Moving focus and windows",
+"Resizing and dragging",
+"Floating and snapping",
+"Tab groups",
+"Full screen and performance",
+"Apps and full screen",
+"Hide the terminal behind an app",
+"Dwindle layout",
+"Master layout",
+"Scrolling layout"
+],
+"spaces": [
+"Switching",
+"Special workspace",
+"Where new windows open"
+],
+"screens": [
+"Arrangement and scale",
+"Refresh rate",
+"Colour and HDR",
+"Older (X11) apps",
+"Waking up",
+"Screen recording",
+"Drawing and speed"
+],
+"input": [
+"Keyboard",
+"Touchpad",
+"Mouse",
+"Mouse scrolling",
+"Mouse and scroll shortcuts",
+"Gestures and swipes",
+"Hiding the pointer",
+"Zoom",
+"Pointer jumps",
+"Pointer theme and drawing",
+"Focus and clicks",
+"Touchscreen",
+"Drawing tablet",
+"Sharing input with another computer"
+],
+"start": [
+"Permissions",
+"Notices and sound",
+"Apps that stop answering",
+"Lock screen",
+"Config and language"
+],
+"debug": [
+"Logs",
+"Config errors",
+"On-screen checks",
+"Crash test",
+"Drawing"
+]
+},
+"settings": [
+{
+"key": "general:gaps_in",
+"tab": "look",
+"group": "Gaps",
+"name": "Between windows",
+"kind": "CssGap",
+"everyday": true,
+"min": 0,
+"max": 80,
+"unit": "px"
+},
+{
+"key": "general:gaps_out",
+"tab": "look",
+"group": "Gaps",
+"name": "Around the screen",
+"kind": "CssGap",
+"everyday": true,
+"min": 0,
+"max": 80,
+"unit": "px"
+},
+{
+"key": "general:float_gaps",
+"tab": "look",
+"group": "Gaps",
+"name": "Around the screen, floating windows",
+"kind": "CssGap",
+"min": 0,
+"max": 80,
+"unit": "px"
+},
+{
+"key": "general:gaps_workspaces",
+"tab": "look",
+"group": "Gaps",
+"name": "Between workspaces",
+"kind": "Int",
+"sub": "Added while you switch",
+"min": 0,
+"max": 100,
+"unit": "px"
+},
+{
+"key": "general:border_size",
+"tab": "look",
+"group": "Borders and corners",
+"name": "Border width",
+"kind": "Int",
+"everyday": true,
+"min": 0,
+"max": 20,
+"unit": "px"
+},
+{
+"key": "general:col.inactive_border",
+"tab": "look",
+"group": "Borders and corners",
+"name": "Border, other windows",
+"kind": "Gradient",
+"everyday": true
+},
+{
+"key": "general:col.active_border",
+"tab": "look",
+"group": "Borders and corners",
+"name": "Border, window in use",
+"kind": "Gradient",
+"everyday": true
+},
+{
+"key": "decoration:rounding",
+"tab": "look",
+"group": "Borders and corners",
+"name": "Rounded corners",
+"kind": "Int",
+"everyday": true,
+"min": 0,
+"max": 100,
+"unit": "px"
+},
+{
+"key": "general:col.nogroup_border",
+"tab": "look",
+"group": "Borders and corners",
+"name": "Border, ungroupable windows",
+"kind": "Gradient",
+"sub": "Windows that can't join a tab group"
+},
+{
+"key": "general:col.nogroup_border_active",
+"tab": "look",
+"group": "Borders and corners",
+"name": "Border, ungroupable window in use",
+"kind": "Gradient"
+},
+{
+"key": "decoration:rounding_power",
+"tab": "look",
+"group": "Borders and corners",
+"name": "Corner shape",
+"kind": "Float",
+"sub": "2 is a circle, higher is squarer",
+"min": 1,
+"max": 10
+},
+{
+"key": "decoration:border_part_of_window",
+"tab": "look",
+"group": "Borders and corners",
+"name": "Count the border as part of the window",
+"kind": "Bool"
+},
+{
+"key": "decoration:active_opacity",
+"tab": "look",
+"group": "Transparency and dimming",
+"name": "Window in use",
+"kind": "Float",
+"sub": "0% is solid",
+"everyday": true,
+"percent": true,
+"min": 0,
+"max": 80,
+"unit": "%"
+},
+{
+"key": "decoration:inactive_opacity",
+"tab": "look",
+"group": "Transparency and dimming",
+"name": "Other windows",
+"kind": "Float",
+"everyday": true,
+"percent": true,
+"min": 0,
+"max": 80,
+"unit": "%"
+},
+{
+"key": "decoration:fullscreen_opacity",
+"tab": "look",
+"group": "Transparency and dimming",
+"name": "Full-screen windows",
+"kind": "Float",
+"everyday": true,
+"percent": true,
+"min": 0,
+"max": 80,
+"unit": "%"
+},
+{
+"key": "decoration:dim_inactive",
+"tab": "look",
+"group": "Transparency and dimming",
+"name": "Dim other windows",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "decoration:dim_modal",
+"tab": "look",
+"group": "Transparency and dimming",
+"name": "Dim the window behind a dialog",
+"kind": "Bool"
+},
+{
+"key": "decoration:dim_strength",
+"tab": "look",
+"group": "Transparency and dimming",
+"name": "How much to dim",
+"kind": "Float",
+"min": 0,
+"max": 1
+},
+{
+"key": "decoration:dim_special",
+"tab": "look",
+"group": "Transparency and dimming",
+"name": "Dim behind the special workspace",
+"kind": "Float",
+"min": 0,
+"max": 1
+},
+{
+"key": "decoration:dim_around",
+"tab": "look",
+"group": "Transparency and dimming",
+"name": "Dim from the \"dim around\" app rule",
+"kind": "Float",
+"min": 0,
+"max": 1
+},
+{
+"key": "decoration:blur:enabled",
+"tab": "look",
+"group": "Blur",
+"name": "Blur behind see-through windows",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "decoration:blur:variant",
+"tab": "look",
+"group": "Blur",
+"name": "Style",
+"kind": "Int",
+"sub": "Moving ones use more power",
+"everyday": true,
+"options": [
+[
+"Plain",
+0
+],
+[
+"Frost",
+1
+],
+[
+"Ripple",
+2
+],
+[
+"Drops",
+3
+],
+[
+"Water",
+4
+],
+[
+"Fluid jar",
+5
+],
+[
+"Prism",
+6
+],
+[
+"Heat shimmer",
+7
+],
+[
+"Acrylic",
+8
+],
+[
+"Aurora",
+9
+],
+[
+"Haze",
+10
+]
+]
+},
+{
+"key": "decoration:blur:size",
+"tab": "look",
+"group": "Blur",
+"name": "Strength",
+"kind": "Int",
+"everyday": true,
+"min": 0,
+"max": 100
+},
+{
+"key": "decoration:blur:popups",
+"tab": "look",
+"group": "Blur",
+"name": "Blur right-click menus",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "decoration:blur:passes",
+"tab": "look",
+"group": "Blur",
+"name": "Smoothness",
+"kind": "Int",
+"sub": "More passes use more power",
+"min": 0,
+"max": 10
+},
+{
+"key": "decoration:blur:ignore_opacity",
+"tab": "look",
+"group": "Blur",
+"name": "Full blur on see-through windows",
+"kind": "Bool"
+},
+{
+"key": "decoration:blur:new_optimizations",
+"tab": "look",
+"group": "Blur",
+"name": "Save power",
+"kind": "Bool"
+},
+{
+"key": "decoration:blur:xray",
+"tab": "look",
+"group": "Blur",
+"name": "Floating windows blur only the wallpaper",
+"kind": "Bool"
+},
+{
+"key": "decoration:blur:proportional",
+"tab": "look",
+"group": "Blur",
+"name": "Less blur where it's fainter",
+"kind": "Bool"
+},
+{
+"key": "decoration:blur:noise",
+"tab": "look",
+"group": "Blur",
+"name": "Grain",
+"kind": "Float",
+"min": 0,
+"max": 1
+},
+{
+"key": "decoration:blur:contrast",
+"tab": "look",
+"group": "Blur",
+"name": "Contrast",
+"kind": "Float",
+"min": 0,
+"max": 2
+},
+{
+"key": "decoration:blur:brightness",
+"tab": "look",
+"group": "Blur",
+"name": "Brightness",
+"kind": "Float",
+"min": 0,
+"max": 2
+},
+{
+"key": "decoration:blur:vibrancy",
+"tab": "look",
+"group": "Blur",
+"name": "Colour boost",
+"kind": "Float",
+"min": 0,
+"max": 1
+},
+{
+"key": "decoration:blur:vibrancy_darkness",
+"tab": "look",
+"group": "Blur",
+"name": "Colour boost in dark areas",
+"kind": "Float",
+"min": 0,
+"max": 1
+},
+{
+"key": "decoration:blur:special",
+"tab": "look",
+"group": "Blur",
+"name": "Blur behind the special workspace",
+"kind": "Bool",
+"sub": "Uses a lot of power"
+},
+{
+"key": "decoration:blur:popups_ignorealpha",
+"tab": "look",
+"group": "Blur",
+"name": "No blur on menus fainter than",
+"kind": "Float",
+"min": 0,
+"max": 1
+},
+{
+"key": "decoration:blur:input_methods",
+"tab": "look",
+"group": "Blur",
+"name": "Blur language input pop-ups",
+"kind": "Bool"
+},
+{
+"key": "decoration:blur:input_methods_ignorealpha",
+"tab": "look",
+"group": "Blur",
+"name": "No blur on input pop-ups fainter than",
+"kind": "Float",
+"min": 0,
+"max": 1
+},
+{
+"key": "decoration:blur:glass:refraction",
+"tab": "look",
+"group": "Blur styles",
+"name": "Glass: bend",
+"kind": "Float",
+"min": 0,
+"max": 20
+},
+{
+"key": "decoration:blur:glass:size",
+"tab": "look",
+"group": "Blur styles",
+"name": "Glass: pattern size",
+"kind": "Float",
+"min": 4,
+"max": 512
+},
+{
+"key": "decoration:blur:glass:roughness",
+"tab": "look",
+"group": "Blur styles",
+"name": "Glass: roughness",
+"kind": "Float",
+"min": 0,
+"max": 1
+},
+{
+"key": "decoration:blur:acrylic:refraction",
+"tab": "look",
+"group": "Blur styles",
+"name": "Acrylic: bend",
+"kind": "Float",
+"min": 0,
+"max": 48
+},
+{
+"key": "decoration:blur:acrylic:bulb",
+"tab": "look",
+"group": "Blur styles",
+"name": "Acrylic: curved edge width",
+"kind": "Float",
+"min": 4,
+"max": 256
+},
+{
+"key": "decoration:blur:acrylic:clarity",
+"tab": "look",
+"group": "Blur styles",
+"name": "Acrylic: clearness",
+"kind": "Float",
+"min": 0,
+"max": 1
+},
+{
+"key": "decoration:blur:acrylic:aberration",
+"tab": "look",
+"group": "Blur styles",
+"name": "Acrylic: rainbow edges",
+"kind": "Float",
+"min": 0,
+"max": 0.25
+},
+{
+"key": "decoration:blur:acrylic:tint",
+"tab": "look",
+"group": "Blur styles",
+"name": "Acrylic: tint",
+"kind": "Color"
+},
+{
+"key": "decoration:blur:drops:speed",
+"tab": "look",
+"group": "Blur styles",
+"name": "Drops: speed",
+"kind": "Float",
+"sub": "0 is still. Moving uses a lot of power",
+"min": 0,
+"max": 10
+},
+{
+"key": "decoration:blur:heat_shimmer:speed",
+"tab": "look",
+"group": "Blur styles",
+"name": "Heat shimmer: speed",
+"kind": "Float",
+"sub": "0 is still",
+"min": 0,
+"max": 10
+},
+{
+"key": "decoration:blur:aurora:speed",
+"tab": "look",
+"group": "Blur styles",
+"name": "Aurora: speed",
+"kind": "Float",
+"sub": "0 is still",
+"min": 0,
+"max": 10
+},
+{
+"key": "decoration:blur:aurora:intensity",
+"tab": "look",
+"group": "Blur styles",
+"name": "Aurora: strength",
+"kind": "Float",
+"min": 0,
+"max": 1
+},
+{
+"key": "decoration:blur:aurora:color1",
+"tab": "look",
+"group": "Blur styles",
+"name": "Aurora: first colour",
+"kind": "Color"
+},
+{
+"key": "decoration:blur:aurora:color2",
+"tab": "look",
+"group": "Blur styles",
+"name": "Aurora: second colour",
+"kind": "Color"
+},
+{
+"key": "decoration:blur:haze:intensity",
+"tab": "look",
+"group": "Blur styles",
+"name": "Haze: sheen",
+"kind": "Float",
+"min": 0,
+"max": 1
+},
+{
+"key": "decoration:blur:haze:iridescence",
+"tab": "look",
+"group": "Blur styles",
+"name": "Haze: colour shift",
+"kind": "Float",
+"min": 0,
+"max": 1
+},
+{
+"key": "decoration:blur:ripple:strength",
+"tab": "look",
+"group": "Blur styles",
+"name": "Ripple: strength",
+"kind": "Float",
+"min": 0,
+"max": 32
+},
+{
+"key": "decoration:blur:ripple:radius",
+"tab": "look",
+"group": "Blur styles",
+"name": "Ripple: reach",
+"kind": "Float",
+"min": 1,
+"max": 1000
+},
+{
+"key": "decoration:blur:ripple:width",
+"tab": "look",
+"group": "Blur styles",
+"name": "Ripple: wave width",
+"kind": "Float",
+"min": 1,
+"max": 200
+},
+{
+"key": "decoration:blur:ripple:duration",
+"tab": "look",
+"group": "Blur styles",
+"name": "Ripple: seconds",
+"kind": "Float",
+"min": 0.05,
+"max": 5
+},
+{
+"key": "decoration:blur:water:strength",
+"tab": "look",
+"group": "Blur styles",
+"name": "Water: strength",
+"kind": "Float",
+"min": 0,
+"max": 32
+},
+{
+"key": "decoration:blur:water:radius",
+"tab": "look",
+"group": "Blur styles",
+"name": "Water: size around the pointer",
+"kind": "Float",
+"min": 1,
+"max": 1000
+},
+{
+"key": "decoration:blur:water:speed",
+"tab": "look",
+"group": "Blur styles",
+"name": "Water: speed",
+"kind": "Float",
+"min": 0,
+"max": 10
+},
+{
+"key": "decoration:blur:water:damping",
+"tab": "look",
+"group": "Blur styles",
+"name": "Water: how fast it calms",
+"kind": "Float",
+"min": 0,
+"max": 1
+},
+{
+"key": "decoration:blur:water:duration",
+"tab": "look",
+"group": "Blur styles",
+"name": "Water: longest, in seconds",
+"kind": "Float",
+"min": 0.5,
+"max": 60
+},
+{
+"key": "decoration:blur:fluid_jar:color",
+"tab": "look",
+"group": "Blur styles",
+"name": "Fluid jar: colour",
+"kind": "Color"
+},
+{
+"key": "decoration:blur:fluid_jar:speed",
+"tab": "look",
+"group": "Blur styles",
+"name": "Fluid jar: speed",
+"kind": "Float",
+"min": 0,
+"max": 10
+},
+{
+"key": "decoration:blur:fluid_jar:fill_amount",
+"tab": "look",
+"group": "Blur styles",
+"name": "Fluid jar: how full",
+"kind": "Float",
+"min": 0,
+"max": 1
+},
+{
+"key": "decoration:blur:fluid_jar:mass",
+"tab": "look",
+"group": "Blur styles",
+"name": "Fluid jar: weight",
+"kind": "Float",
+"min": 0.1,
+"max": 10
+},
+{
+"key": "decoration:blur:fluid_jar:precision",
+"tab": "look",
+"group": "Blur styles",
+"name": "Fluid jar: detail",
+"kind": "Float",
+"sub": "2 is plenty. Higher uses a lot of power",
+"min": 0.5,
+"max": 8
+},
+{
+"key": "decoration:blur:fluid_jar:turbulence",
+"tab": "look",
+"group": "Blur styles",
+"name": "Fluid jar: swirl",
+"kind": "Float",
+"min": 0,
+"max": 5
+},
+{
+"key": "decoration:blur:fluid_jar:distortion",
+"tab": "look",
+"group": "Blur styles",
+"name": "Fluid jar: bend",
+"kind": "Float",
+"min": 0,
+"max": 10
+},
+{
+"key": "decoration:shadow:enabled",
+"tab": "look",
+"group": "Shadow",
+"name": "Shadow",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "decoration:shadow:range",
+"tab": "look",
+"group": "Shadow",
+"name": "Size",
+"kind": "Int",
+"everyday": true,
+"min": 0,
+"max": 100,
+"unit": "px"
+},
+{
+"key": "decoration:shadow:render_power",
+"tab": "look",
+"group": "Shadow",
+"name": "How fast it fades out",
+"kind": "Int",
+"min": 1,
+"max": 4
+},
+{
+"key": "decoration:shadow:sharp",
+"tab": "look",
+"group": "Shadow",
+"name": "Hard edges",
+"kind": "Bool"
+},
+{
+"key": "decoration:shadow:color",
+"tab": "look",
+"group": "Shadow",
+"name": "Colour, window in use",
+"kind": "Gradient"
+},
+{
+"key": "decoration:shadow:color_inactive",
+"tab": "look",
+"group": "Shadow",
+"name": "Colour, other windows",
+"kind": "Gradient"
+},
+{
+"key": "decoration:shadow:offset",
+"tab": "look",
+"group": "Shadow",
+"name": "Shift, across and down",
+"kind": "Vec2"
+},
+{
+"key": "decoration:shadow:scale",
+"tab": "look",
+"group": "Shadow",
+"name": "Scale",
+"kind": "Float",
+"min": 0.01,
+"max": 2
+},
+{
+"key": "decoration:glow:enabled",
+"tab": "look",
+"group": "Inner glow",
+"name": "Inner glow",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "decoration:glow:range",
+"tab": "look",
+"group": "Inner glow",
+"name": "Size",
+"kind": "Int",
+"min": 0,
+"max": 100,
+"unit": "px"
+},
+{
+"key": "decoration:glow:render_power",
+"tab": "look",
+"group": "Inner glow",
+"name": "How fast it fades out",
+"kind": "Int",
+"min": 1,
+"max": 4
+},
+{
+"key": "decoration:glow:color",
+"tab": "look",
+"group": "Inner glow",
+"name": "Colour, window in use",
+"kind": "Gradient"
+},
+{
+"key": "decoration:glow:color_inactive",
+"tab": "look",
+"group": "Inner glow",
+"name": "Colour, other windows",
+"kind": "Gradient"
+},
+{
+"key": "group:col.border_active",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Border, group in use",
+"kind": "Gradient",
+"everyday": true
+},
+{
+"key": "group:col.border_inactive",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Border, other groups",
+"kind": "Gradient",
+"everyday": true
+},
+{
+"key": "group:col.border_locked_inactive",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Border, other locked groups",
+"kind": "Gradient"
+},
+{
+"key": "group:col.border_locked_active",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Border, locked group in use",
+"kind": "Gradient"
+},
+{
+"key": "group:groupbar:disable_when_only",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Hide it with only one tab",
+"kind": "Bool"
+},
+{
+"key": "group:groupbar:font_family",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Font",
+"kind": "String",
+"everyday": true
+},
+{
+"key": "group:groupbar:font_weight_active",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Text weight, open tab",
+"kind": "FontWeight",
+"options": [
+[
+"Thin",
+100
+],
+[
+"Normal",
+400
+],
+[
+"Medium",
+500
+],
+[
+"Bold",
+700
+]
+]
+},
+{
+"key": "group:groupbar:font_weight_inactive",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Text weight, other tabs",
+"kind": "FontWeight",
+"options": [
+[
+"Thin",
+100
+],
+[
+"Normal",
+400
+],
+[
+"Medium",
+500
+],
+[
+"Bold",
+700
+]
+]
+},
+{
+"key": "group:groupbar:font_size",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Text size",
+"kind": "Int",
+"everyday": true,
+"min": 2,
+"max": 64
+},
+{
+"key": "group:groupbar:gradients",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Fill tabs with a gradient",
+"kind": "Bool"
+},
+{
+"key": "group:groupbar:indicator_gap",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Gap between line and title",
+"kind": "Int",
+"min": 0,
+"max": 64
+},
+{
+"key": "group:groupbar:indicator_height",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Line thickness",
+"kind": "Int",
+"min": 0,
+"max": 64
+},
+{
+"key": "group:groupbar:stacked",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Stack tabs downwards",
+"kind": "Bool"
+},
+{
+"key": "group:groupbar:priority",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Order among window decorations",
+"kind": "Int",
+"min": 0,
+"max": 6
+},
+{
+"key": "group:groupbar:render_titles",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Show titles",
+"kind": "Bool"
+},
+{
+"key": "group:groupbar:scrolling",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Scroll to switch tabs",
+"kind": "Bool"
+},
+{
+"key": "group:groupbar:rounding",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Rounded line",
+"kind": "Int",
+"everyday": true,
+"min": 0,
+"max": 40
+},
+{
+"key": "group:groupbar:rounding_power",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Line corner shape",
+"kind": "Float",
+"sub": "2 is a circle",
+"min": 1,
+"max": 10
+},
+{
+"key": "group:groupbar:gradient_rounding",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Rounded tabs",
+"kind": "Int",
+"min": 0,
+"max": 40
+},
+{
+"key": "group:groupbar:gradient_rounding_power",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Tab corner shape",
+"kind": "Float",
+"sub": "2 is a circle",
+"min": 1,
+"max": 10
+},
+{
+"key": "group:groupbar:round_only_edges",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Round only the ends of the line",
+"kind": "Bool"
+},
+{
+"key": "group:groupbar:gradient_round_only_edges",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Round only the outer tabs",
+"kind": "Bool"
+},
+{
+"key": "group:groupbar:text_color",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Text, open tab",
+"kind": "Color"
+},
+{
+"key": "group:groupbar:text_color_inactive",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Text, other tabs",
+"kind": "Color"
+},
+{
+"key": "group:groupbar:text_color_locked_active",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Text, open tab when locked",
+"kind": "Color"
+},
+{
+"key": "group:groupbar:text_color_locked_inactive",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Text, other tabs when locked",
+"kind": "Color"
+},
+{
+"key": "group:groupbar:col.active",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Tab, open",
+"kind": "Gradient"
+},
+{
+"key": "group:groupbar:col.inactive",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Tab, others",
+"kind": "Gradient"
+},
+{
+"key": "group:groupbar:col.locked_active",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Tab, open and locked",
+"kind": "Gradient"
+},
+{
+"key": "group:groupbar:col.locked_inactive",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Tab, others when locked",
+"kind": "Gradient"
+},
+{
+"key": "group:groupbar:gaps_out",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Gap to the window",
+"kind": "Int",
+"min": 0,
+"max": 20
+},
+{
+"key": "group:groupbar:gaps_in",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Gap between tabs",
+"kind": "Int",
+"min": 0,
+"max": 20
+},
+{
+"key": "group:groupbar:keep_upper_gap",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Keep a gap above",
+"kind": "Bool"
+},
+{
+"key": "group:groupbar:text_offset",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Move text up or down",
+"kind": "Int",
+"min": -20,
+"max": 20
+},
+{
+"key": "group:groupbar:text_padding",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Space beside text",
+"kind": "Int",
+"min": 0,
+"max": 22
+},
+{
+"key": "group:groupbar:blur",
+"tab": "look",
+"group": "Tab bar on groups",
+"name": "Blur behind it",
+"kind": "Bool"
+},
+{
+"key": "decoration:screen_shader",
+"tab": "look",
+"group": "Background, logo and fonts",
+"name": "Screen effect file",
+"kind": "String",
+"sub": "A shader laid over everything"
+},
+{
+"key": "misc:disable_hyprland_logo",
+"tab": "look",
+"group": "Background, logo and fonts",
+"name": "Hide the Hyprland logo",
+"kind": "Bool"
+},
+{
+"key": "misc:disable_splash_rendering",
+"tab": "look",
+"group": "Background, logo and fonts",
+"name": "Hide the splash text",
+"kind": "Bool"
+},
+{
+"key": "misc:col.splash",
+"tab": "look",
+"group": "Background, logo and fonts",
+"name": "Splash text colour",
+"kind": "Color"
+},
+{
+"key": "misc:font_family",
+"tab": "look",
+"group": "Background, logo and fonts",
+"name": "Hyprland's font",
+"kind": "String",
+"everyday": true
+},
+{
+"key": "misc:splash_font_family",
+"tab": "look",
+"group": "Background, logo and fonts",
+"name": "Splash text font",
+"kind": "String"
+},
+{
+"key": "misc:force_default_wallpaper",
+"tab": "look",
+"group": "Background, logo and fonts",
+"name": "Built-in wallpaper",
+"kind": "Int",
+"everyday": true,
+"options": [
+[
+"Surprise me",
+-1
+],
+[
+"Plain",
+0
+],
+[
+"First",
+1
+],
+[
+"Second",
+2
+]
+]
+},
+{
+"key": "misc:background_color",
+"tab": "look",
+"group": "Background, logo and fonts",
+"name": "Background colour",
+"kind": "Color",
+"sub": "Seen when there's no wallpaper",
+"everyday": true
+},
+{
+"key": "animations:enabled",
+"tab": "motion",
+"group": "Animations",
+"name": "Animate the desktop",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "animations:workspace_wraparound",
+"tab": "motion",
+"group": "Animations",
+"name": "Slide round from last to first",
+"kind": "Bool",
+"sub": "Workspaces",
+"everyday": true
+},
+{
+"key": "decoration:motion_blur:enabled",
+"tab": "motion",
+"group": "Motion blur",
+"name": "Motion blur",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "decoration:motion_blur:samples",
+"tab": "motion",
+"group": "Motion blur",
+"name": "Smoothness",
+"kind": "Int",
+"sub": "More uses more power",
+"min": 1,
+"max": 64
+},
+{
+"key": "decoration:wobble:enabled",
+"tab": "motion",
+"group": "Wobbly windows",
+"name": "Wobbly windows",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "decoration:wobble:mesh",
+"tab": "motion",
+"group": "Wobbly windows",
+"name": "Detail",
+"kind": "Int",
+"min": 2,
+"max": 32
+},
+{
+"key": "decoration:wobble:stiffness",
+"tab": "motion",
+"group": "Wobbly windows",
+"name": "Stiffness",
+"kind": "Float",
+"min": 0.0001,
+"max": 1000
+},
+{
+"key": "decoration:wobble:damping",
+"tab": "motion",
+"group": "Wobbly windows",
+"name": "How fast it settles",
+"kind": "Float",
+"min": 0,
+"max": 1000
+},
+{
+"key": "decoration:wobble:mass",
+"tab": "motion",
+"group": "Wobbly windows",
+"name": "Weight",
+"kind": "Float",
+"min": 0.0001,
+"max": 1000
+},
+{
+"key": "decoration:wobble:intensity",
+"tab": "motion",
+"group": "Wobbly windows",
+"name": "Strength",
+"kind": "Float",
+"min": 0,
+"max": 2
+},
+{
+"key": "decoration:wobble:value_epsilon",
+"tab": "motion",
+"group": "Wobbly windows",
+"name": "Stop when it moves less than",
+"kind": "Float",
+"min": 0,
+"max": 100
+},
+{
+"key": "decoration:wobble:velocity_epsilon",
+"tab": "motion",
+"group": "Wobbly windows",
+"name": "Stop when slower than",
+"kind": "Float",
+"min": 0,
+"max": 1000
+},
+{
+"key": "general:layout",
+"tab": "windows",
+"group": "Layout",
+"name": "Layout",
+"kind": "String",
+"everyday": true,
+"options": [
+[
+"Dwindle",
+"dwindle"
+],
+[
+"Master",
+"master"
+],
+[
+"Scrolling",
+"scrolling"
+],
+[
+"One at a time",
+"monocle"
+]
+]
+},
+{
+"key": "misc:size_limits_tiled",
+"tab": "windows",
+"group": "Layout",
+"name": "Size limits apply to tiled windows",
+"kind": "Bool"
+},
+{
+"key": "layout:single_window_aspect_ratio",
+"tab": "windows",
+"group": "Layout",
+"name": "Shape of a lone window",
+"kind": "Vec2",
+"sub": "Such as 16 by 9. 0 by 0 fills the screen"
+},
+{
+"key": "layout:single_window_aspect_ratio_tolerance",
+"tab": "windows",
+"group": "Layout",
+"name": "Ignore small shape differences under",
+"kind": "Float",
+"min": 0,
+"max": 1
+},
+{
+"key": "input:follow_mouse",
+"tab": "windows",
+"group": "Focus",
+"name": "Focus follows the pointer",
+"kind": "Int",
+"everyday": true,
+"options": [
+[
+"No",
+0
+],
+[
+"Yes",
+1
+],
+[
+"Click to type",
+2
+],
+[
+"Fully separate",
+3
+]
+]
+},
+{
+"key": "input:focus_on_close",
+"tab": "windows",
+"group": "Focus",
+"name": "When a window closes, go to",
+"kind": "Int",
+"everyday": true,
+"options": [
+[
+"The next one",
+0
+],
+[
+"Under the pointer",
+1
+],
+[
+"The last used",
+2
+]
+]
+},
+{
+"key": "misc:focus_on_activate",
+"tab": "windows",
+"group": "Focus",
+"name": "Let apps take focus",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "cursor:no_warps",
+"tab": "windows",
+"group": "Focus",
+"name": "Move the pointer to the new window",
+"kind": "Bool",
+"everyday": true,
+"invert": true
+},
+{
+"key": "general:no_focus_fallback",
+"tab": "windows",
+"group": "Focus",
+"name": "Stay put when nothing is that way",
+"kind": "Bool",
+"sub": "When moving focus with keys"
+},
+{
+"key": "general:modal_parent_blocking",
+"tab": "windows",
+"group": "Focus",
+"name": "A dialog blocks its main window",
+"kind": "Bool"
+},
+{
+"key": "misc:always_follow_on_dnd",
+"tab": "windows",
+"group": "Focus",
+"name": "Follow the pointer while dragging items",
+"kind": "Bool"
+},
+{
+"key": "misc:layers_hog_keyboard_focus",
+"tab": "windows",
+"group": "Focus",
+"name": "Panels keep the keyboard (old name)",
+"kind": "Bool",
+"sub": "Being replaced by the one below"
+},
+{
+"key": "layers:layers_hog_keyboard_focus",
+"tab": "windows",
+"group": "Focus",
+"name": "Panels keep the keyboard",
+"kind": "Bool",
+"sub": "Even when the pointer leaves"
+},
+{
+"key": "binds:focus_preferred_method",
+"tab": "windows",
+"group": "Moving focus and windows",
+"name": "Pick the next window by",
+"kind": "Int",
+"options": [
+[
+"Last used",
+0
+],
+[
+"Longest shared edge",
+1
+]
+]
+},
+{
+"key": "binds:ignore_group_lock",
+"tab": "windows",
+"group": "Moving focus and windows",
+"name": "Shortcuts ignore group locks",
+"kind": "Bool"
+},
+{
+"key": "binds:movefocus_cycles_fullscreen",
+"tab": "windows",
+"group": "Moving focus and windows",
+"name": "Move between full-screen windows",
+"kind": "Bool"
+},
+{
+"key": "binds:movefocus_cycles_groupfirst",
+"tab": "windows",
+"group": "Moving focus and windows",
+"name": "Go through a group's tabs first",
+"kind": "Bool"
+},
+{
+"key": "binds:window_direction_monitor_fallback",
+"tab": "windows",
+"group": "Moving focus and windows",
+"name": "Carry on to the next screen",
+"kind": "Bool"
+},
+{
+"key": "general:resize_on_border",
+"tab": "windows",
+"group": "Resizing and dragging",
+"name": "Resize by dragging borders",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "general:extend_border_grab_area",
+"tab": "windows",
+"group": "Resizing and dragging",
+"name": "Grab area around borders",
+"kind": "Int",
+"everyday": true,
+"min": 0,
+"max": 100,
+"unit": "px"
+},
+{
+"key": "general:hover_icon_on_border",
+"tab": "windows",
+"group": "Resizing and dragging",
+"name": "Change the pointer over borders",
+"kind": "Bool"
+},
+{
+"key": "general:resize_corner",
+"tab": "windows",
+"group": "Resizing and dragging",
+"name": "Always resize from",
+"kind": "Int",
+"options": [
+[
+"Nearest corner",
+0
+],
+[
+"Top left",
+1
+],
+[
+"Top right",
+2
+],
+[
+"Bottom right",
+3
+],
+[
+"Bottom left",
+4
+]
+]
+},
+{
+"key": "misc:animate_manual_resizes",
+"tab": "windows",
+"group": "Resizing and dragging",
+"name": "Animate while resizing",
+"kind": "Bool"
+},
+{
+"key": "misc:animate_mouse_windowdragging",
+"tab": "windows",
+"group": "Resizing and dragging",
+"name": "Animate while dragging",
+"kind": "Bool"
+},
+{
+"key": "general:snap:enabled",
+"tab": "windows",
+"group": "Floating and snapping",
+"name": "Snap to edges and windows",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "general:snap:window_gap",
+"tab": "windows",
+"group": "Floating and snapping",
+"name": "Snap distance",
+"kind": "Int",
+"everyday": true,
+"min": 0,
+"max": 100,
+"unit": "px"
+},
+{
+"key": "misc:new_float_force_onscreen",
+"tab": "windows",
+"group": "Floating and snapping",
+"name": "Keep new ones on screen",
+"kind": "Int",
+"everyday": true,
+"options": [
+[
+"No",
+0
+],
+[
+"Partly",
+1
+],
+[
+"Fully",
+2
+]
+]
+},
+{
+"key": "general:snap:monitor_gap",
+"tab": "windows",
+"group": "Floating and snapping",
+"name": "Snap distance to the screen edge",
+"kind": "Int",
+"min": 0,
+"max": 100,
+"unit": "px"
+},
+{
+"key": "general:snap:border_overlap",
+"tab": "windows",
+"group": "Floating and snapping",
+"name": "Share one border when snapped",
+"kind": "Bool"
+},
+{
+"key": "general:snap:respect_gaps",
+"tab": "windows",
+"group": "Floating and snapping",
+"name": "Leave the usual gap when snapped",
+"kind": "Bool"
+},
+{
+"key": "misc:float_force_onscreen",
+"tab": "windows",
+"group": "Floating and snapping",
+"name": "Keep open ones on screen",
+"kind": "Int",
+"options": [
+[
+"No",
+0
+],
+[
+"Partly",
+1
+],
+[
+"Fully",
+2
+]
+]
+},
+{
+"key": "group:auto_group",
+"tab": "windows",
+"group": "Tab groups",
+"name": "Group new windows",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "group:groupbar:enabled",
+"tab": "windows",
+"group": "Tab groups",
+"name": "Show the tab bar",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "group:groupbar:height",
+"tab": "windows",
+"group": "Tab groups",
+"name": "Tab bar height",
+"kind": "Int",
+"everyday": true,
+"min": 1,
+"max": 64,
+"unit": "px"
+},
+{
+"key": "group:groupbar:middle_click_close",
+"tab": "windows",
+"group": "Tab groups",
+"name": "Middle-click closes a tab",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "group:insert_after_current",
+"tab": "windows",
+"group": "Tab groups",
+"name": "New tabs open beside the current one",
+"kind": "Bool"
+},
+{
+"key": "group:focus_removed_window",
+"tab": "windows",
+"group": "Tab groups",
+"name": "Focus a window taken out of a group",
+"kind": "Bool"
+},
+{
+"key": "group:merge_groups_on_drag",
+"tab": "windows",
+"group": "Tab groups",
+"name": "Drag one group into another",
+"kind": "Bool"
+},
+{
+"key": "group:merge_groups_on_groupbar",
+"tab": "windows",
+"group": "Tab groups",
+"name": "Merge groups dropped on a tab bar",
+"kind": "Bool"
+},
+{
+"key": "group:drag_into_group",
+"tab": "windows",
+"group": "Tab groups",
+"name": "Drag a window in to add it",
+"kind": "Int",
+"options": [
+[
+"No",
+0
+],
+[
+"Yes",
+1
+],
+[
+"Only on the tab bar",
+2
+]
+]
+},
+{
+"key": "group:merge_floated_into_tiled_on_groupbar",
+"tab": "windows",
+"group": "Tab groups",
+"name": "Floating windows join when dropped on the tab bar",
+"kind": "Bool"
+},
+{
+"key": "group:group_on_movetoworkspace",
+"tab": "windows",
+"group": "Tab groups",
+"name": "Join the group when sent to its workspace",
+"kind": "Bool"
+},
+{
+"key": "general:allow_tearing",
+"tab": "windows",
+"group": "Full screen and performance",
+"name": "Allow tearing",
+"kind": "Bool",
+"sub": "Less delay in games. Also needs an app rule"
+},
+{
+"key": "misc:on_focus_under_fullscreen",
+"tab": "windows",
+"group": "Full screen and performance",
+"name": "When a window behind a full-screen one wants focus",
+"kind": "Int",
+"options": [
+[
+"Ignore it",
+0
+],
+[
+"Swap them",
+1
+],
+[
+"Leave full screen",
+2
+]
+]
+},
+{
+"key": "misc:exit_window_retains_fullscreen",
+"tab": "windows",
+"group": "Full screen and performance",
+"name": "Next window also goes full screen",
+"kind": "Int",
+"options": [
+[
+"No",
+0
+],
+[
+"Yes",
+1
+],
+[
+"Only in groups",
+2
+],
+[
+"Only outside groups",
+3
+]
+]
+},
+{
+"key": "misc:render_unfocused_fps",
+"tab": "windows",
+"group": "Full screen and performance",
+"name": "Frame limit for hidden windows",
+"kind": "Int",
+"min": 1,
+"max": 120
+},
+{
+"key": "layers:allow_new_top_layers_over_existing_fullscreen",
+"tab": "windows",
+"group": "Full screen and performance",
+"name": "New panels may cover full screen",
+"kind": "Bool"
+},
+{
+"key": "binds:disable_keybind_grabbing",
+"tab": "windows",
+"group": "Apps and full screen",
+"name": "Never let apps block your shortcuts",
+"kind": "Bool"
+},
+{
+"key": "binds:allow_pin_fullscreen",
+"tab": "windows",
+"group": "Apps and full screen",
+"name": "Pinned windows can go full screen",
+"kind": "Bool"
+},
+{
+"key": "binds:client_requested_fs_uses_layout_handler",
+"tab": "windows",
+"group": "Apps and full screen",
+"name": "Layout decides when an app asks for full screen",
+"kind": "Bool"
+},
+{
+"key": "misc:enable_swallow",
+"tab": "windows",
+"group": "Hide the terminal behind an app",
+"name": "Hide the terminal behind apps it starts",
+"kind": "Bool"
+},
+{
+"key": "misc:swallow_regex",
+"tab": "windows",
+"group": "Hide the terminal behind an app",
+"name": "Terminals to hide",
+"kind": "String",
+"sub": "By app name"
+},
+{
+"key": "misc:swallow_exception_regex",
+"tab": "windows",
+"group": "Hide the terminal behind an app",
+"name": "Except windows titled",
+"kind": "String"
+},
+{
+"key": "dwindle:force_split",
+"tab": "windows",
+"group": "Dwindle layout",
+"name": "New windows split",
+"kind": "Int",
+"everyday": true,
+"options": [
+[
+"By the pointer",
+0
+],
+[
+"To the left",
+1
+],
+[
+"To the right",
+2
+]
+]
+},
+{
+"key": "dwindle:preserve_split",
+"tab": "windows",
+"group": "Dwindle layout",
+"name": "Keep a split when windows move",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "dwindle:smart_split",
+"tab": "windows",
+"group": "Dwindle layout",
+"name": "Split towards the pointer",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "dwindle:smart_resizing",
+"tab": "windows",
+"group": "Dwindle layout",
+"name": "Resize from the nearest corner",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "dwindle:permanent_direction_override",
+"tab": "windows",
+"group": "Dwindle layout",
+"name": "Remember a chosen split direction",
+"kind": "Bool"
+},
+{
+"key": "dwindle:special_scale_factor",
+"tab": "windows",
+"group": "Dwindle layout",
+"name": "Size on the special workspace (old)",
+"kind": "Float",
+"sub": "Being replaced by workspace rules",
+"min": 0,
+"max": 1
+},
+{
+"key": "dwindle:split_width_multiplier",
+"tab": "windows",
+"group": "Dwindle layout",
+"name": "Split sideways when wider than",
+"kind": "Float",
+"sub": "For wide screens",
+"min": 0.1,
+"max": 3
+},
+{
+"key": "dwindle:use_active_for_splits",
+"tab": "windows",
+"group": "Dwindle layout",
+"name": "Split the window in use, not the one under the pointer",
+"kind": "Bool"
+},
+{
+"key": "dwindle:default_split_ratio",
+"tab": "windows",
+"group": "Dwindle layout",
+"name": "Size of a new split",
+"kind": "Float",
+"sub": "1 is half each",
+"min": 0.1,
+"max": 1.9
+},
+{
+"key": "dwindle:split_bias",
+"tab": "windows",
+"group": "Dwindle layout",
+"name": "Who gets the bigger half",
+"kind": "Int",
+"options": [
+[
+"By direction",
+0
+],
+[
+"The one in use",
+1
+]
+]
+},
+{
+"key": "dwindle:precise_mouse_move",
+"tab": "windows",
+"group": "Dwindle layout",
+"name": "Drop exactly where you point",
+"kind": "Bool"
+},
+{
+"key": "master:allow_small_split",
+"tab": "windows",
+"group": "Master layout",
+"name": "Allow several masters side by side",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "master:special_scale_factor",
+"tab": "windows",
+"group": "Master layout",
+"name": "Size on the special workspace",
+"kind": "Float",
+"sub": "Being replaced by workspace rules",
+"everyday": true,
+"min": 0,
+"max": 1
+},
+{
+"key": "master:mfact",
+"tab": "windows",
+"group": "Master layout",
+"name": "Size of the master window",
+"kind": "Float",
+"everyday": true,
+"min": 0,
+"max": 1
+},
+{
+"key": "master:new_status",
+"tab": "windows",
+"group": "Master layout",
+"name": "New windows become",
+"kind": "String",
+"everyday": true,
+"options": [
+[
+"Master",
+"master"
+],
+[
+"Stack",
+"slave"
+],
+[
+"Like the one in use",
+"inherit"
+]
+]
+},
+{
+"key": "master:new_on_top",
+"tab": "windows",
+"group": "Master layout",
+"name": "New windows go to the top of the stack",
+"kind": "Bool"
+},
+{
+"key": "master:new_on_active",
+"tab": "windows",
+"group": "Master layout",
+"name": "Place new ones beside the window in use",
+"kind": "String",
+"options": [
+[
+"No",
+"none"
+],
+[
+"Before it",
+"before"
+],
+[
+"After it",
+"after"
+]
+]
+},
+{
+"key": "master:orientation",
+"tab": "windows",
+"group": "Master layout",
+"name": "Master sits",
+"kind": "String",
+"everyday": true,
+"options": [
+[
+"Left",
+"left"
+],
+[
+"Right",
+"right"
+],
+[
+"Top",
+"top"
+],
+[
+"Bottom",
+"bottom"
+],
+[
+"Centre",
+"center"
+]
+]
+},
+{
+"key": "master:slave_count_for_center_master",
+"tab": "windows",
+"group": "Master layout",
+"name": "Centre the master once there are",
+"kind": "Int",
+"sub": "Other windows open",
+"min": 0,
+"max": 10
+},
+{
+"key": "master:center_master_fallback",
+"tab": "windows",
+"group": "Master layout",
+"name": "Until then, master sits",
+"kind": "String",
+"options": [
+[
+"Left",
+"left"
+],
+[
+"Right",
+"right"
+],
+[
+"Top",
+"top"
+],
+[
+"Bottom",
+"bottom"
+]
+]
+},
+{
+"key": "master:center_ignores_reserved",
+"tab": "windows",
+"group": "Master layout",
+"name": "Centre on the whole screen, panels included",
+"kind": "Bool"
+},
+{
+"key": "master:smart_resizing",
+"tab": "windows",
+"group": "Master layout",
+"name": "Resize from the nearest corner",
+"kind": "Bool"
+},
+{
+"key": "master:drop_at_cursor",
+"tab": "windows",
+"group": "Master layout",
+"name": "Drop where you point",
+"kind": "Bool"
+},
+{
+"key": "master:always_keep_position",
+"tab": "windows",
+"group": "Master layout",
+"name": "Keep the master in place when alone",
+"kind": "Bool"
+},
+{
+"key": "master:focus_master_on_close",
+"tab": "windows",
+"group": "Master layout",
+"name": "Focus the master when a window closes",
+"kind": "Bool"
+},
+{
+"key": "scrolling:fullscreen_on_one_column",
+"tab": "windows",
+"group": "Scrolling layout",
+"name": "A lone column fills the screen",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "scrolling:column_width",
+"tab": "windows",
+"group": "Scrolling layout",
+"name": "Column width",
+"kind": "Float",
+"everyday": true,
+"min": 0.1,
+"max": 1
+},
+{
+"key": "scrolling:focus_fit_method",
+"tab": "windows",
+"group": "Scrolling layout",
+"name": "Bring the column in use",
+"kind": "Int",
+"everyday": true,
+"options": [
+[
+"To the centre",
+0
+],
+[
+"Just into view",
+1
+]
+]
+},
+{
+"key": "scrolling:follow_focus",
+"tab": "windows",
+"group": "Scrolling layout",
+"name": "Scroll to the window in use",
+"kind": "Int",
+"everyday": true,
+"options": [
+[
+"Never",
+0
+],
+[
+"Yes, and on click",
+1
+],
+[
+"Yes",
+2
+]
+]
+},
+{
+"key": "scrolling:follow_min_visible",
+"tab": "windows",
+"group": "Scrolling layout",
+"name": "Follow only if this much is showing",
+"kind": "Float",
+"min": 0,
+"max": 1
+},
+{
+"key": "scrolling:explicit_column_widths",
+"tab": "windows",
+"group": "Scrolling layout",
+"name": "Preset column widths",
+"kind": "String"
+},
+{
+"key": "scrolling:direction",
+"tab": "windows",
+"group": "Scrolling layout",
+"name": "New columns go",
+"kind": "String",
+"everyday": true,
+"options": [
+[
+"Right",
+"right"
+],
+[
+"Left",
+"left"
+],
+[
+"Down",
+"down"
+],
+[
+"Up",
+"up"
+]
+]
+},
+{
+"key": "scrolling:wrap_focus",
+"tab": "windows",
+"group": "Scrolling layout",
+"name": "Focus goes round from last to first",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "scrolling:wrap_swapcol",
+"tab": "windows",
+"group": "Scrolling layout",
+"name": "Moving columns goes round too",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "binds:workspace_back_and_forth",
+"tab": "spaces",
+"group": "Switching",
+"name": "Same shortcut twice goes back",
+"kind": "Int",
+"everyday": true,
+"options": [
+[
+"No",
+0
+],
+[
+"On any screen",
+1
+],
+[
+"On the same screen",
+2
+]
+]
+},
+{
+"key": "binds:allow_workspace_cycles",
+"tab": "spaces",
+"group": "Switching",
+"name": "Remember the last one for each workspace",
+"kind": "Bool",
+"sub": "So you can go back and forth"
+},
+{
+"key": "binds:workspace_center_on",
+"tab": "spaces",
+"group": "Switching",
+"name": "After switching, the pointer goes to",
+"kind": "Int",
+"options": [
+[
+"The middle",
+0
+],
+[
+"The last window",
+1
+]
+]
+},
+{
+"key": "misc:close_special_on_empty",
+"tab": "spaces",
+"group": "Special workspace",
+"name": "Close it when it's empty",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "binds:hide_special_on_workspace_change",
+"tab": "spaces",
+"group": "Special workspace",
+"name": "Hide it on a switch",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "misc:initial_workspace_tracking",
+"tab": "spaces",
+"group": "Where new windows open",
+"name": "Where you started them",
+"kind": "Int",
+"everyday": true,
+"options": [
+[
+"No",
+0
+],
+[
+"The first window",
+1
+],
+[
+"All its windows",
+2
+]
+]
+},
+{
+"key": "misc:initial_workspace_token_timeout",
+"tab": "spaces",
+"group": "Where new windows open",
+"name": "Forget after, in seconds",
+"kind": "Int",
+"sub": "How long an app has to open there",
+"min": 1,
+"max": 3600,
+"unit": "s"
+},
+{
+"key": "misc:mouse_move_focuses_monitor",
+"tab": "screens",
+"group": "Arrangement and scale",
+"name": "Moving the pointer changes screen",
+"kind": "Bool"
+},
+{
+"key": "misc:disable_scale_notification",
+"tab": "screens",
+"group": "Arrangement and scale",
+"name": "Hide warnings about screen scale",
+"kind": "Bool"
+},
+{
+"key": "misc:vrr",
+"tab": "screens",
+"group": "Refresh rate",
+"name": "Smooth rate (VRR)",
+"kind": "Int",
+"everyday": true,
+"options": [
+[
+"Off",
+0
+],
+[
+"On",
+1
+],
+[
+"Full screen",
+2
+],
+[
+"Games only",
+3
+]
+]
+},
+{
+"key": "render:ctm_animation",
+"tab": "screens",
+"group": "Colour and HDR",
+"name": "Fade colour changes",
+"kind": "Int",
+"sub": "Such as night light",
+"options": [
+[
+"Off",
+0
+],
+[
+"On",
+1
+],
+[
+"Automatic",
+2
+]
+]
+},
+{
+"key": "render:cm_enabled",
+"tab": "screens",
+"group": "Colour and HDR",
+"name": "Colour management",
+"kind": "Bool",
+"sub": "Needs a restart",
+"restart": true
+},
+{
+"key": "render:send_content_type",
+"tab": "screens",
+"group": "Colour and HDR",
+"name": "Tell the screen what's playing",
+"kind": "Bool",
+"sub": "So it can switch its picture mode"
+},
+{
+"key": "render:cm_auto_hdr",
+"tab": "screens",
+"group": "Colour and HDR",
+"name": "Switch to HDR for full-screen HDR apps",
+"kind": "Int",
+"everyday": true,
+"options": [
+[
+"Off",
+0
+],
+[
+"On",
+1
+],
+[
+"On, with the screen's colours",
+2
+]
+]
+},
+{
+"key": "render:non_shader_cm",
+"tab": "screens",
+"group": "Colour and HDR",
+"name": "Let the graphics card handle colour",
+"kind": "Int",
+"options": [
+[
+"No",
+0
+],
+[
+"Always",
+1
+],
+[
+"When it helps",
+2
+],
+[
+"Ignore",
+3
+]
+]
+},
+{
+"key": "render:cm_sdr_eotf",
+"tab": "screens",
+"group": "Colour and HDR",
+"name": "Brightness curve for ordinary apps",
+"kind": "String"
+},
+{
+"key": "render:icc_vcgt_enabled",
+"tab": "screens",
+"group": "Colour and HDR",
+"name": "Use the calibration in colour profiles",
+"kind": "Bool"
+},
+{
+"key": "render:use_fp16",
+"tab": "screens",
+"group": "Colour and HDR",
+"name": "High-precision drawing",
+"kind": "Int",
+"sub": "Experimental",
+"options": [
+[
+"Off",
+0
+],
+[
+"On",
+1
+],
+[
+"Automatic",
+2
+]
+]
+},
+{
+"key": "render:non_shader_cm_interop",
+"tab": "screens",
+"group": "Colour and HDR",
+"name": "Work alongside night light apps",
+"kind": "Int",
+"options": [
+[
+"Off",
+0
+],
+[
+"On",
+1
+],
+[
+"Automatic",
+2
+]
+]
+},
+{
+"key": "render:fp16_sdr_tf",
+"tab": "screens",
+"group": "Colour and HDR",
+"name": "High-precision curve",
+"kind": "Int",
+"options": [
+[
+"As the screen",
+0
+],
+[
+"Linear",
+1
+]
+]
+},
+{
+"key": "experimental:wp_cm_1_2",
+"tab": "screens",
+"group": "Colour and HDR",
+"name": "Newer colour protocol",
+"kind": "Bool",
+"sub": "Experimental"
+},
+{
+"key": "quirks:prefer_hdr",
+"tab": "screens",
+"group": "Colour and HDR",
+"name": "Prefer HDR",
+"kind": "Int",
+"everyday": true,
+"options": [
+[
+"No",
+0
+],
+[
+"Yes",
+1
+],
+[
+"Only gamescope",
+2
+]
+]
+},
+{
+"key": "xwayland:enabled",
+"tab": "screens",
+"group": "Older (X11) apps",
+"name": "Allow X11 apps",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "xwayland:force_zero_scaling",
+"tab": "screens",
+"group": "Older (X11) apps",
+"name": "Draw them sharp",
+"kind": "Bool",
+"sub": "They come out smaller on a scaled screen",
+"everyday": true
+},
+{
+"key": "xwayland:use_nearest_neighbor",
+"tab": "screens",
+"group": "Older (X11) apps",
+"name": "Sharp pixels instead of blurry",
+"kind": "Bool"
+},
+{
+"key": "xwayland:create_abstract_socket",
+"tab": "screens",
+"group": "Older (X11) apps",
+"name": "Extra X11 connection",
+"kind": "Bool",
+"sub": "For apps that can't find the usual one"
+},
+{
+"key": "misc:mouse_move_enables_dpms",
+"tab": "screens",
+"group": "Waking up",
+"name": "Moving the mouse wakes the screen",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "misc:key_press_enables_dpms",
+"tab": "screens",
+"group": "Waking up",
+"name": "Any key wakes the screen",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "misc:screencopy_force_8b",
+"tab": "screens",
+"group": "Screen recording",
+"name": "Record in 8-bit colour",
+"kind": "Bool",
+"sub": "Works with more apps"
+},
+{
+"key": "render:keep_unmodified_copy",
+"tab": "screens",
+"group": "Screen recording",
+"name": "Keep plain colours for screen sharing",
+"kind": "Int",
+"options": [
+[
+"Off",
+0
+],
+[
+"On",
+1
+],
+[
+"Automatic",
+2
+]
+]
+},
+{
+"key": "opengl:nvidia_anti_flicker",
+"tab": "screens",
+"group": "Drawing and speed",
+"name": "Reduce NVIDIA flicker",
+"kind": "Bool",
+"sub": "May drop frames"
+},
+{
+"key": "render:direct_scanout",
+"tab": "screens",
+"group": "Drawing and speed",
+"name": "Show full-screen apps directly",
+"kind": "Int",
+"sub": "Less delay",
+"options": [
+[
+"Off",
+0
+],
+[
+"On",
+1
+],
+[
+"Automatic",
+2
+]
+]
+},
+{
+"key": "render:expand_undersized_textures",
+"tab": "screens",
+"group": "Drawing and speed",
+"name": "Stretch windows while they resize",
+"kind": "Bool"
+},
+{
+"key": "render:xp_mode",
+"tab": "screens",
+"group": "Drawing and speed",
+"name": "Don't draw the background",
+"kind": "Bool",
+"sub": "Saves a little power"
+},
+{
+"key": "render:new_render_scheduling",
+"tab": "screens",
+"group": "Drawing and speed",
+"name": "Smoother on slow graphics",
+"kind": "Bool"
+},
+{
+"key": "render:async_commit",
+"tab": "screens",
+"group": "Drawing and speed",
+"name": "Send frames in the background",
+"kind": "Bool"
+},
+{
+"key": "render:commit_timing_enabled",
+"tab": "screens",
+"group": "Drawing and speed",
+"name": "Let apps time their frames",
+"kind": "Bool",
+"sub": "Needs a restart",
+"restart": true
+},
+{
+"key": "render:use_shader_blur_blend",
+"tab": "screens",
+"group": "Drawing and speed",
+"name": "New way to blend blur",
+"kind": "Bool",
+"sub": "Experimental"
+},
+{
+"key": "render:not_shown_fifo_lock",
+"tab": "screens",
+"group": "Drawing and speed",
+"name": "Frame timing for hidden windows",
+"kind": "Int",
+"options": [
+[
+"Always",
+0
+],
+[
+"Except background ones",
+1
+],
+[
+"Never",
+2
+]
+]
+},
+{
+"key": "quirks:skip_non_kms_dmabuf_formats",
+"tab": "screens",
+"group": "Drawing and speed",
+"name": "Skip formats the screen can't show",
+"kind": "Bool"
+},
+{
+"key": "input:kb_layout",
+"tab": "input",
+"group": "Keyboard",
+"name": "Layout",
+"kind": "String",
+"everyday": true
+},
+{
+"key": "input:numlock_by_default",
+"tab": "input",
+"group": "Keyboard",
+"name": "Num Lock on at start",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "input:repeat_rate",
+"tab": "input",
+"group": "Keyboard",
+"name": "Repeat speed",
+"kind": "Int",
+"everyday": true,
+"min": 0,
+"max": 200,
+"unit": "/s"
+},
+{
+"key": "input:repeat_delay",
+"tab": "input",
+"group": "Keyboard",
+"name": "Repeat starts after",
+"kind": "Int",
+"everyday": true,
+"min": 0,
+"max": 2000,
+"unit": "ms"
+},
+{
+"key": "input:kb_model",
+"tab": "input",
+"group": "Keyboard",
+"name": "Keyboard model",
+"kind": "String"
+},
+{
+"key": "input:kb_variant",
+"tab": "input",
+"group": "Keyboard",
+"name": "Layout variant",
+"kind": "String",
+"sub": "Such as Dvorak"
+},
+{
+"key": "input:kb_options",
+"tab": "input",
+"group": "Keyboard",
+"name": "Key options",
+"kind": "String",
+"sub": "Such as Caps Lock as Ctrl"
+},
+{
+"key": "input:kb_rules",
+"tab": "input",
+"group": "Keyboard",
+"name": "Layout rules",
+"kind": "String"
+},
+{
+"key": "input:kb_file",
+"tab": "input",
+"group": "Keyboard",
+"name": "Your own layout file",
+"kind": "String"
+},
+{
+"key": "input:resolve_binds_by_sym",
+"tab": "input",
+"group": "Keyboard",
+"name": "Shortcuts follow the current layout",
+"kind": "Bool"
+},
+{
+"key": "input:virtualkeyboard:share_states",
+"tab": "input",
+"group": "Keyboard",
+"name": "Share held keys with on-screen keyboards",
+"kind": "Int",
+"options": [
+[
+"No",
+0
+],
+[
+"Yes",
+1
+],
+[
+"Except input methods",
+2
+]
+]
+},
+{
+"key": "input:virtualkeyboard:release_pressed_on_close",
+"tab": "input",
+"group": "Keyboard",
+"name": "Let go of keys when it closes",
+"kind": "Bool",
+"sub": "On-screen keyboard"
+},
+{
+"key": "misc:name_vk_after_proc",
+"tab": "input",
+"group": "Keyboard",
+"name": "Name on-screen keyboards after their app",
+"kind": "Bool"
+},
+{
+"key": "input:touchpad:disable_while_typing",
+"tab": "input",
+"group": "Touchpad",
+"name": "Off while typing",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "input:touchpad:natural_scroll",
+"tab": "input",
+"group": "Touchpad",
+"name": "Natural scrolling",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "input:touchpad:tap-to-click",
+"tab": "input",
+"group": "Touchpad",
+"name": "Tap to click",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "input:touchpad:drag_3fg",
+"tab": "input",
+"group": "Touchpad",
+"name": "Drag with several fingers",
+"kind": "Int",
+"everyday": true,
+"options": [
+[
+"Off",
+0
+],
+[
+"Three fingers",
+1
+],
+[
+"Four fingers",
+2
+]
+]
+},
+{
+"key": "input:touchpad:scroll_factor",
+"tab": "input",
+"group": "Touchpad",
+"name": "Scroll speed",
+"kind": "Float",
+"min": 0,
+"max": 100
+},
+{
+"key": "input:touchpad:middle_button_emulation",
+"tab": "input",
+"group": "Touchpad",
+"name": "Left and right together is a middle click",
+"kind": "Bool"
+},
+{
+"key": "input:touchpad:tap_button_map",
+"tab": "input",
+"group": "Touchpad",
+"name": "Two and three finger taps",
+"kind": "String",
+"options": [
+[
+"Right, middle",
+"lrm"
+],
+[
+"Middle, right",
+"lmr"
+]
+]
+},
+{
+"key": "input:touchpad:clickfinger_behavior",
+"tab": "input",
+"group": "Touchpad",
+"name": "Click by number of fingers",
+"kind": "Bool",
+"sub": "Two is right, three is middle"
+},
+{
+"key": "input:touchpad:drag_lock",
+"tab": "input",
+"group": "Touchpad",
+"name": "Keep dragging after lifting a finger",
+"kind": "Int",
+"options": [
+[
+"Off",
+0
+],
+[
+"For a moment",
+1
+],
+[
+"Until you tap",
+2
+]
+]
+},
+{
+"key": "input:touchpad:tap-and-drag",
+"tab": "input",
+"group": "Touchpad",
+"name": "Tap, then drag",
+"kind": "Bool"
+},
+{
+"key": "input:touchpad:flip_x",
+"tab": "input",
+"group": "Touchpad",
+"name": "Flip left and right",
+"kind": "Bool"
+},
+{
+"key": "input:touchpad:flip_y",
+"tab": "input",
+"group": "Touchpad",
+"name": "Flip up and down",
+"kind": "Bool"
+},
+{
+"key": "input:sensitivity",
+"tab": "input",
+"group": "Mouse",
+"name": "Speed",
+"kind": "Float",
+"everyday": true,
+"min": -1,
+"max": 1
+},
+{
+"key": "input:accel_profile",
+"tab": "input",
+"group": "Mouse",
+"name": "Acceleration",
+"kind": "String",
+"everyday": true,
+"options": [
+[
+"Automatic",
+""
+],
+[
+"Flat",
+"flat"
+],
+[
+"Adaptive",
+"adaptive"
+],
+[
+"Custom",
+"custom"
+]
+]
+},
+{
+"key": "input:left_handed",
+"tab": "input",
+"group": "Mouse",
+"name": "Left-handed",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "input:force_no_accel",
+"tab": "input",
+"group": "Mouse",
+"name": "Ignore all speed settings",
+"kind": "Bool",
+"sub": "Raw movement. Not recommended"
+},
+{
+"key": "input:rotation",
+"tab": "input",
+"group": "Mouse",
+"name": "Turn the mouse, in degrees",
+"kind": "Int",
+"min": 0,
+"max": 359,
+"unit": "°"
+},
+{
+"key": "misc:middle_click_paste",
+"tab": "input",
+"group": "Mouse",
+"name": "Middle click pastes",
+"kind": "Bool"
+},
+{
+"key": "input:natural_scroll",
+"tab": "input",
+"group": "Mouse scrolling",
+"name": "Natural scrolling",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "input:scroll_points",
+"tab": "input",
+"group": "Mouse scrolling",
+"name": "Custom scroll curve",
+"kind": "String",
+"sub": "With custom acceleration"
+},
+{
+"key": "input:scroll_method",
+"tab": "input",
+"group": "Mouse scrolling",
+"name": "Scroll by",
+"kind": "String",
+"options": [
+[
+"Automatic",
+""
+],
+[
+"Two fingers",
+"2fg"
+],
+[
+"Edge",
+"edge"
+],
+[
+"Holding a button",
+"on_button_down"
+],
+[
+"None",
+"no_scroll"
+]
+]
+},
+{
+"key": "input:scroll_button",
+"tab": "input",
+"group": "Mouse scrolling",
+"name": "Button held to scroll",
+"kind": "Int",
+"sub": "0 is the usual one",
+"min": 0,
+"max": 300
+},
+{
+"key": "input:scroll_button_lock",
+"tab": "input",
+"group": "Mouse scrolling",
+"name": "Scroll button stays on after a click",
+"kind": "Bool"
+},
+{
+"key": "input:scroll_factor",
+"tab": "input",
+"group": "Mouse scrolling",
+"name": "Scroll speed",
+"kind": "Float",
+"min": 0,
+"max": 100
+},
+{
+"key": "input:off_window_axis_events",
+"tab": "input",
+"group": "Mouse scrolling",
+"name": "Scrolling just outside a window",
+"kind": "Int",
+"options": [
+[
+"Ignored",
+0
+],
+[
+"Goes to the window",
+1
+],
+[
+"At its edge",
+2
+],
+[
+"Moves the pointer in",
+3
+]
+]
+},
+{
+"key": "input:emulate_discrete_scroll",
+"tab": "input",
+"group": "Mouse scrolling",
+"name": "Turn smooth scrolling into steps",
+"kind": "Int",
+"options": [
+[
+"Off",
+0
+],
+[
+"Only odd mice",
+1
+],
+[
+"Always",
+2
+]
+]
+},
+{
+"key": "binds:pass_mouse_when_bound",
+"tab": "input",
+"group": "Mouse and scroll shortcuts",
+"name": "Also send mouse shortcuts to the app",
+"kind": "Bool"
+},
+{
+"key": "binds:scroll_event_delay",
+"tab": "input",
+"group": "Mouse and scroll shortcuts",
+"name": "Wait between scroll shortcuts",
+"kind": "Int",
+"min": 0,
+"max": 2000,
+"unit": "ms"
+},
+{
+"key": "binds:drag_threshold",
+"tab": "input",
+"group": "Mouse and scroll shortcuts",
+"name": "Drag distance before it counts",
+"kind": "Int"
+},
+{
+"key": "binds:drag_center_window",
+"tab": "input",
+"group": "Mouse and scroll shortcuts",
+"name": "Centre a window on the pointer when it floats",
+"kind": "Bool"
+},
+{
+"key": "gestures:workspace_swipe_distance",
+"tab": "input",
+"group": "Gestures and swipes",
+"name": "Swipe length",
+"kind": "Int",
+"min": 0,
+"max": 2000
+},
+{
+"key": "gestures:workspace_swipe_touch",
+"tab": "input",
+"group": "Gestures and swipes",
+"name": "Swipe from a touchscreen's edge",
+"kind": "Bool"
+},
+{
+"key": "gestures:workspace_swipe_invert",
+"tab": "input",
+"group": "Gestures and swipes",
+"name": "Reverse direction, touchpad",
+"kind": "Bool"
+},
+{
+"key": "gestures:workspace_swipe_touch_invert",
+"tab": "input",
+"group": "Gestures and swipes",
+"name": "Reverse direction, touchscreen",
+"kind": "Bool"
+},
+{
+"key": "gestures:workspace_swipe_min_speed_to_force",
+"tab": "input",
+"group": "Gestures and swipes",
+"name": "Quick flick speed",
+"kind": "Int",
+"sub": "Switches even on a short swipe",
+"min": 0,
+"max": 200
+},
+{
+"key": "gestures:workspace_swipe_cancel_ratio",
+"tab": "input",
+"group": "Gestures and swipes",
+"name": "How far before it switches",
+"kind": "Float",
+"min": 0,
+"max": 1
+},
+{
+"key": "gestures:workspace_swipe_create_new",
+"tab": "input",
+"group": "Gestures and swipes",
+"name": "Swiping past the last makes a new one",
+"kind": "Bool"
+},
+{
+"key": "gestures:workspace_swipe_direction_lock",
+"tab": "input",
+"group": "Gestures and swipes",
+"name": "Lock direction once started",
+"kind": "Bool"
+},
+{
+"key": "gestures:workspace_swipe_direction_lock_threshold",
+"tab": "input",
+"group": "Gestures and swipes",
+"name": "Lock after",
+"kind": "Int",
+"min": 0,
+"max": 200
+},
+{
+"key": "gestures:workspace_swipe_forever",
+"tab": "input",
+"group": "Gestures and swipes",
+"name": "Swipe through several at once",
+"kind": "Bool"
+},
+{
+"key": "gestures:workspace_swipe_use_r",
+"tab": "input",
+"group": "Gestures and swipes",
+"name": "Include empty workspaces",
+"kind": "Bool"
+},
+{
+"key": "gestures:close_max_timeout",
+"tab": "input",
+"group": "Gestures and swipes",
+"name": "Time allowed for the close gesture",
+"kind": "Int",
+"min": 10,
+"max": 2000,
+"unit": "ms"
+},
+{
+"key": "gestures:scrolling:move_snap_to_grid",
+"tab": "input",
+"group": "Gestures and swipes",
+"name": "Snap to a column when you let go",
+"kind": "Bool"
+},
+{
+"key": "gestures:scrolling:move_snap_cursor",
+"tab": "input",
+"group": "Gestures and swipes",
+"name": "Move the pointer there too",
+"kind": "Bool"
+},
+{
+"key": "cursor:inactive_timeout",
+"tab": "input",
+"group": "Hiding the pointer",
+"name": "Hide after",
+"kind": "Float",
+"sub": "0 never hides it",
+"everyday": true,
+"min": 0,
+"max": 1000,
+"unit": "s"
+},
+{
+"key": "cursor:hide_on_key_press",
+"tab": "input",
+"group": "Hiding the pointer",
+"name": "Hide while typing",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "cursor:invisible",
+"tab": "input",
+"group": "Hiding the pointer",
+"name": "Always hide the pointer",
+"kind": "Bool",
+"sub": "Asks first",
+"ask": "You won't see the pointer until this is off again. Tab and the arrow keys still work in Orb-it."
+},
+{
+"key": "cursor:hide_on_touch",
+"tab": "input",
+"group": "Hiding the pointer",
+"name": "Hide after touching the screen",
+"kind": "Bool"
+},
+{
+"key": "cursor:hide_on_tablet",
+"tab": "input",
+"group": "Hiding the pointer",
+"name": "Hide after using a tablet",
+"kind": "Bool"
+},
+{
+"key": "cursor:zoom_factor",
+"tab": "input",
+"group": "Zoom",
+"name": "Zoom",
+"kind": "Float",
+"everyday": true,
+"min": 1,
+"max": 10,
+"unit": "×"
+},
+{
+"key": "cursor:zoom_rigid",
+"tab": "input",
+"group": "Zoom",
+"name": "Keep the pointer centred",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "cursor:zoom_disable_aa",
+"tab": "input",
+"group": "Zoom",
+"name": "Sharp pixels when zoomed",
+"kind": "Bool"
+},
+{
+"key": "cursor:zoom_detached_camera",
+"tab": "input",
+"group": "Zoom",
+"name": "Move the view only at the edges",
+"kind": "Bool"
+},
+{
+"key": "cursor:persistent_warps",
+"tab": "input",
+"group": "Pointer jumps",
+"name": "Return to where it was in each window",
+"kind": "Bool"
+},
+{
+"key": "cursor:warp_on_change_workspace",
+"tab": "input",
+"group": "Pointer jumps",
+"name": "Jump on workspace change",
+"kind": "Int",
+"options": [
+[
+"No",
+0
+],
+[
+"Yes",
+1
+],
+[
+"Always",
+2
+]
+]
+},
+{
+"key": "cursor:warp_on_monitor_change",
+"tab": "input",
+"group": "Pointer jumps",
+"name": "Jump on screen change",
+"kind": "Int",
+"options": [
+[
+"As for workspaces",
+-1
+],
+[
+"No",
+0
+],
+[
+"Yes",
+1
+],
+[
+"Always",
+2
+]
+]
+},
+{
+"key": "cursor:warp_on_toggle_special",
+"tab": "input",
+"group": "Pointer jumps",
+"name": "Jump on special workspace",
+"kind": "Int",
+"options": [
+[
+"No",
+0
+],
+[
+"Yes",
+1
+],
+[
+"Always",
+2
+]
+]
+},
+{
+"key": "cursor:default_monitor",
+"tab": "input",
+"group": "Pointer jumps",
+"name": "Screen it starts on",
+"kind": "String"
+},
+{
+"key": "cursor:warp_back_after_non_mouse_input",
+"tab": "input",
+"group": "Pointer jumps",
+"name": "Jump back after touch or tablet",
+"kind": "Bool"
+},
+{
+"key": "cursor:no_hardware_cursors",
+"tab": "input",
+"group": "Pointer theme and drawing",
+"name": "Draw the pointer in software",
+"kind": "Int",
+"sub": "Try this if it flickers or vanishes",
+"options": [
+[
+"Off",
+0
+],
+[
+"On",
+1
+],
+[
+"Automatic",
+2
+]
+]
+},
+{
+"key": "cursor:no_break_fs_vrr",
+"tab": "input",
+"group": "Pointer theme and drawing",
+"name": "Steady refresh in full-screen games",
+"kind": "Int",
+"options": [
+[
+"Off",
+0
+],
+[
+"On",
+1
+],
+[
+"Automatic",
+2
+]
+]
+},
+{
+"key": "cursor:min_refresh_rate",
+"tab": "input",
+"group": "Pointer theme and drawing",
+"name": "Slowest pointer refresh",
+"kind": "Int",
+"sub": "With the setting above",
+"min": 10,
+"max": 500
+},
+{
+"key": "cursor:hotspot_padding",
+"tab": "input",
+"group": "Pointer theme and drawing",
+"name": "Keep away from screen edges",
+"kind": "Int",
+"min": 0,
+"max": 20
+},
+{
+"key": "cursor:enable_hyprcursor",
+"tab": "input",
+"group": "Pointer theme and drawing",
+"name": "Use Hyprland pointer themes",
+"kind": "Bool"
+},
+{
+"key": "cursor:use_cpu_buffer",
+"tab": "input",
+"group": "Pointer theme and drawing",
+"name": "Draw the pointer with the processor",
+"kind": "Int",
+"sub": "Can help on NVIDIA",
+"options": [
+[
+"Off",
+0
+],
+[
+"On",
+1
+],
+[
+"Automatic",
+2
+]
+]
+},
+{
+"key": "cursor:sync_gsettings_theme",
+"tab": "input",
+"group": "Pointer theme and drawing",
+"name": "Same pointer theme in GTK apps",
+"kind": "Bool"
+},
+{
+"key": "input:follow_mouse_threshold",
+"tab": "input",
+"group": "Focus and clicks",
+"name": "Movement before focus changes",
+"kind": "Float"
+},
+{
+"key": "input:swallow_focus_click",
+"tab": "input",
+"group": "Focus and clicks",
+"name": "First click only focuses",
+"kind": "Bool",
+"sub": "The app doesn't get that click"
+},
+{
+"key": "input:mouse_refocus",
+"tab": "input",
+"group": "Focus and clicks",
+"name": "Refocus the window under the pointer",
+"kind": "Bool"
+},
+{
+"key": "input:float_switch_override_focus",
+"tab": "input",
+"group": "Focus and clicks",
+"name": "Refocus when a window floats or tiles",
+"kind": "Int",
+"options": [
+[
+"No",
+0
+],
+[
+"Yes",
+1
+],
+[
+"Between floating ones too",
+2
+]
+]
+},
+{
+"key": "input:special_fallthrough",
+"tab": "input",
+"group": "Focus and clicks",
+"name": "Focus past floating special windows",
+"kind": "Bool"
+},
+{
+"key": "input:follow_mouse_shrink",
+"tab": "input",
+"group": "Focus and clicks",
+"name": "Dead zone inside other windows",
+"kind": "Int",
+"min": 0,
+"max": 300
+},
+{
+"key": "input:touchdevice:transform",
+"tab": "input",
+"group": "Touchscreen",
+"name": "Turned",
+"kind": "Int",
+"options": [
+[
+"Not turned",
+0
+],
+[
+"Left",
+1
+],
+[
+"Upside down",
+2
+],
+[
+"Right",
+3
+],
+[
+"Mirrored",
+4
+],
+[
+"Mirrored, left",
+5
+],
+[
+"Mirrored, upside down",
+6
+]
+]
+},
+{
+"key": "input:touchdevice:output",
+"tab": "input",
+"group": "Touchscreen",
+"name": "Belongs to screen",
+"kind": "String"
+},
+{
+"key": "input:touchdevice:enabled",
+"tab": "input",
+"group": "Touchscreen",
+"name": "Use the touchscreen",
+"kind": "Bool"
+},
+{
+"key": "input:tablet:enabled",
+"tab": "input",
+"group": "Drawing tablet",
+"name": "Use the tablet",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "input:tablet:transform",
+"tab": "input",
+"group": "Drawing tablet",
+"name": "Turned",
+"kind": "Int",
+"options": [
+[
+"Not turned",
+0
+],
+[
+"Left",
+1
+],
+[
+"Upside down",
+2
+],
+[
+"Right",
+3
+],
+[
+"Mirrored",
+4
+],
+[
+"Mirrored, left",
+5
+],
+[
+"Mirrored, upside down",
+6
+]
+]
+},
+{
+"key": "input:tablet:output",
+"tab": "input",
+"group": "Drawing tablet",
+"name": "Belongs to screen",
+"kind": "String",
+"everyday": true
+},
+{
+"key": "input:tablet:region_position",
+"tab": "input",
+"group": "Drawing tablet",
+"name": "Mapped area, position",
+"kind": "Vec2"
+},
+{
+"key": "input:tablet:absolute_region_position",
+"tab": "input",
+"group": "Drawing tablet",
+"name": "Measure position across all screens",
+"kind": "Bool"
+},
+{
+"key": "input:tablet:region_size",
+"tab": "input",
+"group": "Drawing tablet",
+"name": "Mapped area, size",
+"kind": "Vec2"
+},
+{
+"key": "input:tablet:relative_input",
+"tab": "input",
+"group": "Drawing tablet",
+"name": "Work like a mouse",
+"kind": "Bool"
+},
+{
+"key": "input:tablet:left_handed",
+"tab": "input",
+"group": "Drawing tablet",
+"name": "Left-handed",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "input:tablet:active_area_size",
+"tab": "input",
+"group": "Drawing tablet",
+"name": "Drawing area, in mm",
+"kind": "Vec2",
+"everyday": true
+},
+{
+"key": "input:tablet:active_area_position",
+"tab": "input",
+"group": "Drawing tablet",
+"name": "Drawing area position, in mm",
+"kind": "Vec2"
+},
+{
+"key": "input:tablettool:eraser_button_mode",
+"tab": "input",
+"group": "Drawing tablet",
+"name": "Eraser button acts as a button",
+"kind": "Int",
+"options": [
+[
+"No",
+0
+],
+[
+"Yes",
+1
+]
+]
+},
+{
+"key": "input:tablettool:eraser_button_override",
+"tab": "input",
+"group": "Drawing tablet",
+"name": "Which button",
+"kind": "Int",
+"sub": "0 is the usual one"
+},
+{
+"key": "input:tablettool:pressure_range_min",
+"tab": "input",
+"group": "Drawing tablet",
+"name": "Lightest pressure",
+"kind": "Float",
+"sub": "Below 0 uses the pen's own",
+"min": -1,
+"max": 1
+},
+{
+"key": "input:tablettool:pressure_range_max",
+"tab": "input",
+"group": "Drawing tablet",
+"name": "Heaviest pressure",
+"kind": "Float",
+"sub": "Below 0 uses the pen's own",
+"min": -1,
+"max": 1
+},
+{
+"key": "input-capture:capture_modifiers",
+"tab": "input",
+"group": "Sharing input with another computer",
+"name": "Also send Ctrl, Alt, Shift and Super",
+"kind": "Bool"
+},
+{
+"key": "input-capture:enforce_barriers",
+"tab": "input",
+"group": "Sharing input with another computer",
+"name": "Report wrong screen edges as errors",
+"kind": "Bool"
+},
+{
+"key": "ecosystem:enforce_permissions",
+"tab": "start",
+"group": "Permissions",
+"name": "Ask before apps record the screen",
+"kind": "Bool",
+"sub": "Needs a restart",
+"everyday": true,
+"ask": "Programs that record the screen will ask first, or be refused if no question can be shown. It starts after you log in again.",
+"restart": true
+},
+{
+"key": "ecosystem:no_update_news",
+"tab": "start",
+"group": "Notices and sound",
+"name": "News after an update",
+"kind": "Bool",
+"everyday": true,
+"invert": true
+},
+{
+"key": "ecosystem:no_donation_nag",
+"tab": "start",
+"group": "Notices and sound",
+"name": "Donation reminder",
+"kind": "Bool",
+"everyday": true,
+"invert": true
+},
+{
+"key": "misc:disable_xdg_env_checks",
+"tab": "start",
+"group": "Notices and sound",
+"name": "Hide the session settings warning",
+"kind": "Bool"
+},
+{
+"key": "misc:disable_hyprland_guiutils_check",
+"tab": "start",
+"group": "Notices and sound",
+"name": "Hide the missing dialogs warning",
+"kind": "Bool"
+},
+{
+"key": "misc:disable_watchdog_warning",
+"tab": "start",
+"group": "Notices and sound",
+"name": "Hide the warning about how it was started",
+"kind": "Bool"
+},
+{
+"key": "misc:bell_sound",
+"tab": "start",
+"group": "Notices and sound",
+"name": "Bell sound",
+"kind": "String",
+"sub": "A sound file, default or none"
+},
+{
+"key": "misc:enable_anr_dialog",
+"tab": "start",
+"group": "Apps that stop answering",
+"name": "Tell me when one does",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "misc:anr_missed_pings",
+"tab": "start",
+"group": "Apps that stop answering",
+"name": "Checks missed before asking",
+"kind": "Int",
+"min": 1,
+"max": 20
+},
+{
+"key": "misc:allow_session_lock_restore",
+"tab": "start",
+"group": "Lock screen",
+"name": "Let a crashed lock screen restart",
+"kind": "Bool"
+},
+{
+"key": "misc:session_lock_xray",
+"tab": "start",
+"group": "Lock screen",
+"name": "Show the desktop behind the lock screen",
+"kind": "Bool"
+},
+{
+"key": "misc:session_lock_blur",
+"tab": "start",
+"group": "Lock screen",
+"name": "Blur the desktop behind it",
+"kind": "Bool",
+"sub": "Needs the setting above"
+},
+{
+"key": "misc:lockdead_screen_delay",
+"tab": "start",
+"group": "Lock screen",
+"name": "Wait before the crashed-lock message",
+"kind": "Int",
+"sub": "Milliseconds",
+"min": 0,
+"max": 5000,
+"unit": "ms"
+},
+{
+"key": "general:locale",
+"tab": "start",
+"group": "Config and language",
+"name": "Language",
+"kind": "String",
+"sub": "Empty uses the system's"
+},
+{
+"key": "misc:disable_autoreload",
+"tab": "start",
+"group": "Config and language",
+"name": "Don't reload the config by itself",
+"kind": "Bool"
+},
+{
+"key": "debug:disable_logs",
+"tab": "debug",
+"group": "Logs",
+"name": "Stop writing the log file",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "debug:disable_time",
+"tab": "debug",
+"group": "Logs",
+"name": "Leave times out of the log",
+"kind": "Bool"
+},
+{
+"key": "debug:enable_stdout_logs",
+"tab": "debug",
+"group": "Logs",
+"name": "Also log to the terminal",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "debug:colored_stdout_logs",
+"tab": "debug",
+"group": "Logs",
+"name": "Colours in the terminal log",
+"kind": "Bool"
+},
+{
+"key": "debug:log_damage",
+"tab": "debug",
+"group": "Logs",
+"name": "Log every redrawn area",
+"kind": "Bool"
+},
+{
+"key": "debug:suppress_errors",
+"tab": "debug",
+"group": "Config errors",
+"name": "Hide config errors",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "debug:disable_scale_checks",
+"tab": "debug",
+"group": "Config errors",
+"name": "Allow any screen scale",
+"kind": "Bool"
+},
+{
+"key": "debug:error_limit",
+"tab": "debug",
+"group": "Config errors",
+"name": "Errors shown at once",
+"kind": "Int",
+"min": 0,
+"max": 20
+},
+{
+"key": "debug:error_position",
+"tab": "debug",
+"group": "Config errors",
+"name": "Errors appear at the",
+"kind": "Int",
+"options": [
+[
+"Top",
+0
+],
+[
+"Bottom",
+1
+]
+]
+},
+{
+"key": "debug:overlay",
+"tab": "debug",
+"group": "On-screen checks",
+"name": "Show frame rate and timings",
+"kind": "Bool",
+"everyday": true
+},
+{
+"key": "debug:damage_blink",
+"tab": "debug",
+"group": "On-screen checks",
+"name": "Flash areas as they redraw",
+"kind": "Bool",
+"sub": "Can flicker strongly",
+"ask": "The screen will flash each time something redraws. Don't turn it on if flashing lights affect you."
+},
+{
+"key": "debug:manual_crash",
+"tab": "debug",
+"group": "Crash test",
+"name": "Crash Hyprland",
+"kind": "Int",
+"sub": "Never offered here",
+"locked": true
+},
+{
+"key": "debug:gl_debugging",
+"tab": "debug",
+"group": "Drawing",
+"name": "Check graphics calls",
+"kind": "Bool"
+},
+{
+"key": "debug:damage_tracking",
+"tab": "debug",
+"group": "Drawing",
+"name": "Redraw only",
+"kind": "Int",
+"options": [
+[
+"Everything",
+0
+],
+[
+"The screen that changed",
+1
+],
+[
+"Only what changed",
+2
+]
+]
+},
+{
+"key": "debug:pass",
+"tab": "debug",
+"group": "Drawing",
+"name": "Show drawing steps",
+"kind": "Bool"
+},
+{
+"key": "debug:full_cm_proto",
+"tab": "debug",
+"group": "Drawing",
+"name": "Claim full colour support",
+"kind": "Bool",
+"sub": "Needs a restart",
+"restart": true
+},
+{
+"key": "debug:ds_handle_same_buffer",
+"tab": "debug",
+"group": "Drawing",
+"name": "Direct display: reuse unchanged frames",
+"kind": "Bool"
+},
+{
+"key": "debug:ds_handle_same_buffer_fifo",
+"tab": "debug",
+"group": "Drawing",
+"name": "Direct display: release waiting frames",
+"kind": "Bool"
+},
+{
+"key": "debug:render_solitary_wo_damage",
+"tab": "debug",
+"group": "Drawing",
+"name": "Always redraw a lone full-screen window",
+"kind": "Bool"
+},
+{
+"key": "debug:vfr",
+"tab": "debug",
+"group": "Drawing",
+"name": "Rest when nothing changes",
+"kind": "Bool",
+"sub": "Leave on: off uses more power"
+},
+{
+"key": "debug:invalidate_buffers",
+"tab": "debug",
+"group": "Drawing",
+"name": "Drop old frame data",
+"kind": "Int",
+"options": [
+[
+"Off",
+0
+],
+[
+"On",
+1
+]
+]
+},
+{
+"key": "debug:invalidate_fp16",
+"tab": "debug",
+"group": "Drawing",
+"name": "Drop old high-precision data",
+"kind": "Int",
+"options": [
+[
+"Off",
+0
+],
+[
+"On",
+1
+],
+[
+"Automatic",
+2
+]
+]
+}
+]
+}

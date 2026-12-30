@@ -1,0 +1,685 @@
+"""Hyprland's settings, for Orb-it's Hyprspace page: what each is now, trying a change, and saving it in your config.
+
+  settings()             [{"key", "tab", "group", "name", …}] (hyprspace.json), those your Hyprland has, and any it has that
+                         Orb-it doesn't know yet, in Hyprland's own words
+  now()                  {key: value}: what Hyprland uses this moment
+  try_out({key: value})  Hyprland uses them from now; nothing is written, so reading the config again takes them back
+  plan(changes, text)    what the config files would be with those changes: {path: new text}
+  save(changes, text)    writes that (a copy of each file is kept first), and Hyprland reads it
+
+A setting your config already gives as a plain value is changed there. Any other goes in the Hyprspace block at the end
+of hyprland.lua, between two marker lines, under a heading for its tab and its group. If Hyprland reports a new error,
+the files go back as they were.
+
+Values: True/False, a number, text, [x, y], a gap (a number, or [top, right, bottom, left]), a colour "#rrggbbaa", a
+gradient {"colors": ["#rrggbbaa", …], "angle": degrees}."""
+import json
+import os
+import re
+import shutil
+import time
+
+import hypr_keys as HK
+import hypr_lines as HL
+import hypr_setup as HS
+import orb_desktop as DT
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOP = "-- >>> ORB-IT HYPRSPACE: START >>>"
+END = "-- <<< ORB-IT HYPRSPACE: END <<<"
+INTRO = ["-- Orb-it saves your Hyprspace settings here. You can edit the values too.",
+         "-- Please keep these two marker lines, so Orb-it can find the block."]
+BAR = "-- " + "=" * 66
+OWN = "-- ---- Your own lines ----"
+CALL = re.compile(r"(?<![\w.:])(?:(hl\s*\.\s*config)\s*([({])|(require)\s*\(?\s*(?=x))")
+OPENS, SHUTS = {"function", "if", "do", "repeat"}, {"end", "until"}
+_known = {"file": None, "new": []}
+
+
+# ------------------------------------------------------------------ what there is
+def _file():
+    if _known["file"] is None:
+        with open(os.path.join(HERE, "hyprspace.json"), encoding="utf-8") as f:
+            _known["file"] = json.load(f)
+        _known["by"] = {s["key"]: s for s in _known["file"]["settings"]}
+    return _known["file"]
+
+
+def tabs():
+    return _file()["tabs"]
+
+
+def groups(tab):
+    return _file()["groups"][tab] + sorted({s["group"] for s in _known["new"] if s["tab"] == tab} - set(_file()["groups"][tab]))
+
+
+def spec(key):
+    _file()
+    return _known["by"].get(key) or next((s for s in _known["new"] if s["key"] == key), None)
+
+
+def lua_name(key):
+    return key.replace(":", ".").replace("-", "_")
+
+
+def _all():
+    return _file()["settings"] + _known["new"]
+
+
+NEW_TABS = {"general": "windows", "decoration": "look", "animations": "motion", "input": "input", "gestures": "input", "cursor": "input",
+            "input-capture": "input", "group": "windows", "layout": "windows", "dwindle": "windows", "master": "windows",
+            "scrolling": "windows", "layers": "windows", "binds": "windows", "render": "screens", "opengl": "screens",
+            "xwayland": "screens", "quirks": "screens", "experimental": "screens", "debug": "debug"}
+
+
+def _newer():
+    """Settings this Hyprland has and hyprspace.json doesn't: shown under Advanced, in Hyprland's words."""
+    h = DT.hypr()
+    got = h.json("descriptions") if h is not None else None
+    out = []
+    for d in got if isinstance(got, list) else []:
+        key, v = d.get("name"), d.get("default")
+        if not key or key in _known["by"]:
+            continue
+        s = {"key": key, "tab": NEW_TABS.get(key.split(":")[0], "start"), "group": "New in your Hyprland",
+             "name": str(d.get("description") or key).strip()[:200] or key}
+        if isinstance(v, bool):
+            s["kind"] = "Bool"
+        elif isinstance(v, (int, float)):
+            s["kind"] = "Int" if isinstance(d.get("map"), (dict, list)) or isinstance(v, int) and "." not in str(v) else "Float"
+            for a, b in (("min", "min"), ("max", "max")):
+                if isinstance(d.get(b), (int, float)):
+                    s[a] = d[b]
+            if isinstance(d.get("map"), dict) and d["map"]:
+                s["options"] = [[str(k).replace("_", " ").capitalize(), n] for k, n in sorted(d["map"].items(), key=lambda x: x[1])]
+        elif isinstance(v, list):
+            s["kind"] = "Vec2"
+        else:
+            continue                                        # (text, or a colour: Hyprland doesn't say which)
+        out.append(s)
+    return out
+
+
+# ------------------------------------------------------------------ for the page (space_page)
+WHO = "Hyprland"
+LAYOUTS = {"Dwindle layout": "dwindle", "Master layout": "master", "Scrolling layout": "scrolling"}
+SEEN = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HK.HOME, ".config"), "orbs", "hyprspace.json")
+
+
+def shown(tab, group, value):
+    """Is this group for everyday, as things are? (A layout's settings, only while it's the one in use.)"""
+    return group not in LAYOUTS or value("general:layout") == LAYOUTS[group]
+
+
+def why_not():
+    if HS.kind() != "lua" or not os.path.isfile(HS.main_config("lua")):
+        return "Hyprspace works with Hyprland's Lua config (hyprland.lua, Hyprland 0.55 and newer), and Orb-it found none here."
+    return None if DT.hypr() is not None else "Hyprland isn't running, so Orb-it can't ask it for its settings."
+
+
+def main_file():
+    return HS.main_config("lua")
+
+
+def main_text():
+    return HK._read(main_file())
+
+
+def in_main(text):
+    """{key: value}: what hyprland.lua itself says plainly, without the files it loads."""
+    main, out = main_file(), {}
+    texts = {main: text}
+    for s in sites(texts):
+        if s["path"] == main:
+            out.pop(s["key"], None)
+            if s["plain"]:
+                out[s["key"]] = from_lua(spec(s["key"])["kind"], text[s["from"]:s["to"]])
+    return out
+
+
+def remembered(name):
+    try:
+        with open(SEEN) as f:
+            return json.load(f).get(name)
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def remember(name, value):
+    try:
+        with open(SEEN) as f:
+            d = json.load(f)
+        d = d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        d = {}
+    HK._put(SEEN, json.dumps({**d, name: value}, indent=1) + "\n")
+
+
+# ------------------------------------------------------------------ asking Hyprland
+def available():
+    return HS.kind() == "lua" and os.path.isfile(HS.main_config("lua")) and DT.hypr() is not None
+
+
+READ = r'''local out, n = io.open(%s, "w"), 0
+local function str(s) return '"' .. tostring(s):gsub('[%%c"\\\127]', function(c) return string.format("\\u%%04x", c:byte()) end) .. '"' end
+local function j(v)
+  local t = type(v)
+  if t == "boolean" then return tostring(v) end
+  if t == "number" then return v == math.floor(v) and string.format("%%d", v) or string.format("%%.6g", v) end
+  if t ~= "table" then return str(v) end
+  local p = {}
+  for k, x in pairs(v) do p[#p + 1] = str(k) .. ":" .. j(x) end
+  return "{" .. table.concat(p, ",") .. "}"
+end
+local p = {}
+for _, k in ipairs({ %s }) do
+  local ok, v = pcall(hl.get_config, k)
+  if ok and v ~= nil then p[#p + 1] = str(k) .. ":" .. j(v) end
+end
+out:write("{" .. table.concat(p, ",") .. "}") out:close()'''
+
+
+def now(keys=None):
+    """{key: value}, for the ones Hyprland knows. None if it can't be asked."""
+    h = DT.hypr()
+    if h is None:
+        return None
+    all_ = [s["key"] for s in _all()] if keys is None else list(keys)
+    path = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", f"orbit-hyprspace-{os.getpid()}.json")
+    names = {lua_name(k): k for k in all_}
+    h.ask("eval " + READ % (HL.quote(path), ", ".join(HL.quote(n) for n in names)), timeout=3.0)
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            got = json.load(f)
+    except (OSError, ValueError):
+        return None
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    return {names[n]: _tidy(spec(names[n])["kind"], v) for n, v in got.items()}
+
+
+def settings():
+    """What this Hyprland has, in the page's order, and what each is now. ([], {}) if it can't be asked."""
+    _file()
+    _known["new"] = []
+    try:
+        _known["new"] = _newer()
+    except (TypeError, ValueError, AttributeError):
+        pass
+    v = now()
+    if v is None:
+        return [], {}
+    return [s for s in _all() if s["key"] in v], v
+
+
+# ------------------------------------------------------------------ values
+def _color(s):
+    """"0xAARRGGBB", "rgba(rrggbbaa)", "rgb(rrggbb)", "#rrggbb" → "#rrggbbaa", or None."""
+    s = str(s).strip()
+    m = re.fullmatch(r"(?i)0x([0-9a-f]{2})([0-9a-f]{6})", s)
+    if m:
+        return "#" + (m.group(2) + m.group(1)).lower()
+    m = re.fullmatch(r"(?i)(?:rgba\(\s*([0-9a-f]{8})\s*\)|rgb\(\s*([0-9a-f]{6})\s*\)|#([0-9a-f]{6}|[0-9a-f]{8}))", s)
+    if m:
+        x = (m.group(1) or m.group(2) or m.group(3)).lower()
+        return "#" + (x if len(x) == 8 else x + "ff")
+    m = re.fullmatch(r"(?i)rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)", s)
+    if m:
+        n = [min(255, int(m.group(i))) for i in (1, 2, 3)] + [round(min(1.0, float(m.group(4) or 1)) * 255)]
+        return "#" + "".join(f"{x:02x}" for x in n)
+    return None
+
+
+def _tidy(kind, v):
+    """As Hyprland gave it → as the page keeps it."""
+    if kind == "Bool":
+        return v if isinstance(v, bool) else bool(v)
+    if kind == "Vec2" and isinstance(v, dict):
+        return [v.get("x", v.get("1", 0)), v.get("y", v.get("2", 0))]
+    if kind == "CssGap" and isinstance(v, dict):
+        four = [int(v.get(s, 0)) for s in ("top", "right", "bottom", "left")]
+        return four[0] if len(set(four)) == 1 else four
+    if kind == "Color":
+        return _color(v) or "#000000ff"
+    if kind == "Gradient":
+        if isinstance(v, dict):
+            cs = v.get("colors") or {}
+            cs = [cs[k] for k in sorted(cs, key=int)] if isinstance(cs, dict) else cs
+            return {"colors": [_color(c) or "#000000ff" for c in cs] or ["#000000ff"], "angle": round(float(v.get("angle") or 0))}
+        return {"colors": [_color(v) or "#000000ff"], "angle": 0}
+    if kind in ("Int", "FontWeight"):
+        return int(v) if isinstance(v, (int, float)) else v
+    return v
+
+
+def _num(x):
+    return str(int(x)) if float(x) == int(x) else f"{float(x):.6g}"
+
+
+def to_lua(kind, v):
+    if kind == "Bool":
+        return "true" if v else "false"
+    if kind == "String":
+        return HL.quote(str(v)).replace("\n", "\\n").replace("\r", "\\r")
+    if kind == "Vec2":
+        return f"{{ {_num(v[0])}, {_num(v[1])} }}"
+    if kind == "CssGap" and isinstance(v, (list, tuple)):
+        return "{ " + ", ".join(f"{s} = {_num(x)}" for s, x in zip(("top", "right", "bottom", "left"), v)) + " }"
+    if kind == "Color":
+        return f'"rgba({v[1:]})"'
+    if kind == "Gradient":
+        cs = [f'"rgba({c[1:]})"' for c in v["colors"]]
+        return cs[0] if len(cs) == 1 else f"{{ colors = {{ {', '.join(cs)} }}, angle = {_num(v['angle'])} }}"
+    return _num(v)
+
+
+LIT = re.compile(r'''\s*(?:(?P<num>-?(?:0[xX][0-9a-fA-F]+|\d*\.?\d+(?:[eE][-+]?\d+)?))|(?P<word>true|false)|"(?P<dq>(?:\\.|[^"\\\n])*)"|'(?P<sq>(?:\\.|[^'\\\n])*)')\s*''')
+
+
+def _literal(t):
+    """The Python value of a Lua literal (numbers, text, true/false, tables of those), or raises ValueError."""
+    def one(i):
+        while i < len(t) and t[i].isspace():
+            i += 1
+        if t[i:i + 1] == "{":
+            out, n, i = {}, 0, i + 1
+            while True:
+                while i < len(t) and (t[i].isspace() or t[i] in ",;"):
+                    i += 1
+                if t[i:i + 1] == "}":
+                    i += 1
+                    while i < len(t) and t[i].isspace():
+                        i += 1
+                    return out, i
+                m = re.compile(r"([A-Za-z_]\w*)\s*=(?!=)\s*").match(t, i)
+                if m:
+                    out[m.group(1)], i = one(m.end())
+                else:
+                    n += 1
+                    out[str(n)], i = one(i)
+        m = LIT.match(t, i)
+        if not m:
+            raise ValueError(t)
+        if m.group("num"):
+            s = m.group("num")
+            return (int(s, 16) if "x" in s.lower() else float(s) if re.search(r"[.eE]", s) else int(s)), m.end()
+        if m.group("word"):
+            return m.group("word") == "true", m.end()
+        s = m.group("dq") if m.group("dq") is not None else m.group("sq")
+        return re.sub(r"\\(.)", lambda x: {"n": "\n", "t": "\t", "r": "\r"}.get(x.group(1), x.group(1)), s), m.end()
+    v, i = one(0)
+    if t[i:].strip():
+        raise ValueError(t)
+    return v
+
+
+def from_lua(kind, text):
+    """A value written in the file → as the page keeps it, or None when it isn't one that could be there."""
+    try:
+        v = _literal(_plain_text(text))
+    except (ValueError, RecursionError):
+        return None
+    if kind in ("Color", "Gradient") and isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 0xffffffff:
+        v = f"0x{v:08x}"                                    # (0xee1a1a1a, without the quotes)
+    ok = {"Bool": isinstance(v, bool), "String": isinstance(v, str), "Vec2": isinstance(v, dict), "Color": isinstance(v, str),
+          "CssGap": isinstance(v, (int, float, dict)) and not isinstance(v, bool), "Gradient": isinstance(v, (str, dict)),
+          "FontWeight": isinstance(v, int) and not isinstance(v, bool)}.get(kind, isinstance(v, (int, float)) and not isinstance(v, bool))
+    if not ok or kind in ("Color", "Gradient") and isinstance(v, str) and _color(v) is None:
+        return None
+    try:
+        return _tidy(kind, v)
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
+def same(a, b):
+    if isinstance(a, bool) or isinstance(b, bool):
+        return a == b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return abs(a - b) <= 1e-4 * max(1, abs(a), abs(b))
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        return len(a) == len(b) and all(same(x, y) for x, y in zip(a, b))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a["colors"] == b["colors"] and (len(a["colors"]) == 1 or same(a["angle"], b["angle"]))
+    return a == b
+
+
+# ------------------------------------------------------------------ trying
+def _call(key, value):
+    """hl.config({ decoration = { blur = { size = 8 } } })"""
+    p = lua_name(key).split(".")
+    return "hl.config({ " + "{ ".join(x + " = " for x in p) + value + " }" * len(p) + ")"
+
+
+def try_out(changes):
+    """(ok, why not). Nothing is written."""
+    h = DT.hypr()
+    if h is None:
+        return False, "Hyprland didn't answer"
+    if not changes:
+        return True, ""
+    out = h.ask("eval " + " ".join(_call(k, to_lua(spec(k)["kind"], v)) for k, v in changes.items()), timeout=3.0)
+    if out is None:
+        return False, "Hyprland didn't answer"
+    return (True, "") if out.strip().lower().startswith("ok") else (False, _short(out))
+
+
+def _short(e):
+    e = re.sub(r"\s+", " ", str(e)).strip()
+    e = re.sub(r"^error:\s*(\d+\s+)?", "", e)
+    e = re.sub(r'^(\[string "[^"]*"\]|\[C\]):-?\d+:\s*', "", e)
+    return e.replace(DT.config_dir().rstrip("/") + "/", "")[:200]
+
+
+# ------------------------------------------------------------------ where they are in the config
+def _plain_text(text):
+    """Without its comments."""
+    return HL.TOKENS.sub(lambda m: " " if m.group(0).startswith("--") else m.group(0), text)
+
+
+def _depths(mask):
+    """[(position, how many functions, ifs and loops it's inside)] for telling what always runs."""
+    out, d = [(0, 0)], 0
+    for m in re.finditer(r"(?<![\w.:])(function|if|do|repeat|end|until)(?!\w)", mask):
+        d += 1 if m.group(1) in OPENS else -1
+        out.append((m.start(), d))
+    return out
+
+
+def _inside(depths, at):
+    d = 0
+    for p, n in depths:
+        if p > at:
+            break
+        d = n
+    return d
+
+
+def _items(text, mask, a, b, prefix, leaf):
+    """Every setting in the table between a and b: (name, from, to)."""
+    i = a
+    while i < b:
+        depth, j = 0, i
+        while j < b and not (depth == 0 and mask[j] in ",;"):
+            depth += (mask[j] in "([{") - (mask[j] in ")]}")
+            j += 1
+        m = re.match(r"\s*(?:([A-Za-z_]\w*)|\[\s*x(\w+)x\s*\])\s*=(?!=)\s*", mask[i:j])
+        if m:
+            name = m.group(1) or text[i + m.start(2):i + m.end(2)]
+            va, vb = i + m.end(), i + len(mask[i:j].rstrip())
+            full = prefix + name
+            if full in leaf or not (mask[va:va + 1] == "{" and mask[vb - 1:vb] == "}"):
+                yield full, va, vb
+            else:
+                yield from _items(text, mask, va + 1, vb - 1, full + ".", leaf)
+        i = j + 1
+
+
+def _module(name):
+    p = os.path.join(DT.config_dir(), *name.split("."))
+    return next((os.path.normpath(x) for x in (p + ".lua", os.path.join(p, "init.lua")) if os.path.isfile(x)), None)
+
+
+def sites(texts):
+    """Every setting your config gives, in the order it runs: {"key", "path", "from", "to", "plain" (a value Orb-it can
+    change where it stands), "block"}. Fills texts ({path: text}) with the files it reads."""
+    leaf = {lua_name(s["key"]): s["key"] for s in _all()}
+    out, seen = [], set()
+
+    def read(path, always):
+        if path in seen:
+            return
+        seen.add(path)
+        if path not in texts:
+            try:
+                texts[path] = HK._read(path)
+            except OSError:
+                return
+        text = texts[path]
+        mask = HL._mask(text)
+        depths = _depths(mask)
+        top, end = block_at(text)
+        for m in CALL.finditer(mask):
+            sure = always and _inside(depths, m.start()) == 0
+            if m.group(3):
+                q = re.match(r'"((?:\\.|[^"\\\n])*)"|\'((?:\\.|[^\'\\\n])*)\'', text[m.end():])
+                f = _module(q.group(1) or q.group(2) or "") if q else None
+                if f and os.path.basename(f) not in ("orbit.lua", "orbit-keys.lua"):
+                    read(f, sure)
+                continue
+            try:
+                a = m.start(2)
+                b = HL._close(mask, a)
+            except HL.CantEdit:
+                continue
+            if m.group(2) == "(":
+                t = re.match(r"\s*\{", mask[a + 1:b])
+                if not t:
+                    continue
+                a = a + t.end()
+                try:
+                    b = HL._close(mask, a)
+                except HL.CantEdit:
+                    continue
+            for name, va, vb in _items(text, mask, a + 1, b, "", leaf):
+                if name in leaf:
+                    key = leaf[name]
+                    out.append({"key": key, "path": path, "from": va, "to": vb, "block": top is not None and top <= m.start() < end,
+                                "plain": sure and from_lua(spec(key)["kind"], text[va:vb]) is not None})
+    main = HS.main_config("lua")
+    read(main, True)
+    return out
+
+
+def written(text=None):
+    """{key: value} for what the config itself says plainly (text: hyprland.lua as it would be)."""
+    texts = {HS.main_config("lua"): text} if text is not None else {}
+    out = {}
+    for s in sites(texts):
+        out.pop(s["key"], None)
+        if s["plain"]:
+            out[s["key"]] = from_lua(spec(s["key"])["kind"], texts[s["path"]][s["from"]:s["to"]])
+    return out
+
+
+# ------------------------------------------------------------------ the block
+def block_at(text):
+    """(where its first line starts, where its last line ends), or (None, None)."""
+    a = re.search("^" + re.escape(TOP) + "[ \t\r]*$", text, re.M)
+    b = re.search("^" + re.escape(END) + "[ \t\r]*$", text[a.end():], re.M) if a else None
+    return (a.start(), a.end() + b.end()) if b else (None, None)
+
+
+ONE = re.compile(r"^hl\.config\(\{ .* \}\)\s*(--.*)?$")
+
+
+def _block(values, own):
+    """The block. values: {key: Lua text}; own: lines of yours that were in it."""
+    out = [TOP, *INTRO]
+    for tab, name, about in tabs():
+        first = True
+        for g in groups(tab):
+            here = [s for s in _all() if s["tab"] == tab and s["group"] == g and s["key"] in values]
+            if not here:
+                continue
+            if first:
+                out += ["", BAR, f"--  {name.upper()}", f"--  {about}", BAR]
+                first = False
+            out += ["", f"-- ---- {name}: {g} ----"]
+            out += [f"{_call(s['key'], values[s['key']])}  -- {s['name']}" for s in here]
+    if own:
+        out += ["", OWN, *own]
+    return "\n".join([*out, "", END])
+
+
+def _in_block(text):
+    """What the block holds now: ({key: Lua text}, your own lines in it)."""
+    a, b = block_at(text)
+    if a is None:
+        return {}, []
+    values, own, names = {}, [], {lua_name(s["key"]): s["key"] for s in _all()}
+    made = {TOP, END, BAR, OWN, *INTRO} | {f"--  {n.upper()}" for _t, n, _a in tabs()} | {f"--  {x}" for _t, _n, x in tabs()}
+    heads = {f"-- ---- {n}: {g} ----" for t, n, _a in tabs() for g in groups(t)}
+    for line in text[a:b].splitlines():
+        l = line.rstrip()
+        if not l or l in made or l in heads:
+            continue
+        key = None
+        if ONE.match(l):
+            mask = HL._mask(l)
+            i = mask.index("{")
+            got = list(_items(l, mask, i + 1, HL._close(mask, i), "", set(names)))
+            if len(got) == 1 and got[0][0] in names:
+                key = names[got[0][0]]
+                values.pop(key, None)
+                values[key] = l[got[0][1]:got[0][2]]
+        if key is None:
+            own.append(l)
+    return values, own
+
+
+def plan(changes, text=None, force=()):
+    """({path: new text}, {path: text it was}) with those changes. text: hyprland.lua as typed, if it was; force: keys for
+    the block even though your config gives them itself."""
+    main = HS.main_config("lua")
+    texts = {}
+    disk = HK._read(main)
+    texts[main] = disk if text is None else text
+    was = dict(texts, **{main: disk})
+    if changes:
+        found, block, cuts = sites(texts), {}, {}
+        was.update({p: t for p, t in texts.items() if p != main})
+        for key, v in changes.items():
+            lua = to_lua(spec(key)["kind"], v)
+            last = next((s for s in reversed(found) if s["key"] == key), None)
+            if last is None or last["block"] or not last["plain"] or key in force:
+                block[key] = lua
+            elif not same(from_lua(spec(key)["kind"], texts[last["path"]][last["from"]:last["to"]]), v):
+                cuts.setdefault(last["path"], []).append((last["from"], last["to"], lua))
+        for path, cs in cuts.items():
+            for a, b, lua in sorted(cs, reverse=True):
+                texts[path] = texts[path][:a] + lua + texts[path][b:]
+        if block:
+            t = texts[main]
+            old, own = _in_block(t)
+            # (a line of yours in the block with several settings: changed there)
+            for key in [k for k in block if k not in old and any(s["key"] == k and s["block"] and s["plain"] for s in found)]:
+                s = next(s for s in reversed(sites({**texts})) if s["key"] == key and s["block"])
+                t = t[:s["from"]] + block.pop(key) + t[s["to"]:]
+                texts[main] = t
+                old, own = _in_block(t)
+            a, b = block_at(t)
+            new = _block({**old, **block}, own)
+            if a is None:
+                texts[main] = t + ("" if not t or t.endswith("\n") else "\n") + ("\n" if t.strip() else "") + new + "\n"
+            else:
+                texts[main] = t[:a] + new + t[b:]
+    return {p: t for p, t in texts.items() if t != was.get(p)}, was
+
+
+# ------------------------------------------------------------------ saving
+def syntax(text, name="hyprland.lua"):
+    """What's wrong with how it's written ("line 12: …"), or None. Hyprland checks it, without running it."""
+    h = DT.hypr()
+    if h is None:
+        return None
+    q = "="
+    while f"]{q}]" in text or text.endswith("]" + q):
+        q += "="
+    out = h.ask(f"eval local f, e = load([{q}[\n{text}]{q}], {HL.quote('@' + name)}) if not f then error(e, 0) end", timeout=4.0)
+    if out is None or out.strip().lower().startswith("ok"):
+        return None
+    e = _short(out)
+    m = re.search(re.escape(name) + r":(\d+):\s*(.*)", e)
+    return f"line {m.group(1)}: {m.group(2)}" if m else e
+
+
+def _copy(path):
+    """A copy of the file before each save."""
+    d = os.path.join(os.path.dirname(HK.CHOICES), "hypr-backups")
+    os.makedirs(d, exist_ok=True)
+    first = to = os.path.join(d, os.path.basename(path) + "." + time.strftime("%Y%m%d-%H%M%S"))
+    n = 1
+    while os.path.exists(to):
+        n += 1
+        to = f"{first}-{n}"
+    shutil.copy2(path, to)
+
+
+def _read_again():
+    if HK.included():
+        return HK._reload()
+    h = DT.hypr()
+    if h is None:
+        return False
+    h.reload()
+    time.sleep(0.5)
+    return h.ask("version") is not None
+
+
+def _put(texts, was):
+    """The new files, and Hyprland reading them. Why it didn't work (they're as they were then), or None."""
+    before = HK.errors()
+    try:
+        for p, t in texts.items():
+            HK._write_main(p, t)
+        why = None if _read_again() else "Hyprland didn't answer"
+        bad = sorted(HK.errors() - before) if why is None else []
+        if bad:
+            why = "Hyprland didn't accept it: " + _short(bad[0])
+    except OSError as e:
+        why = f"Orb-it can't write {os.path.basename(e.filename or 'your config')}"
+    if why:
+        for p in texts:
+            try:
+                HK._write_main(p, was[p])
+            except OSError:
+                pass
+        _read_again()
+    return why
+
+
+def save(changes, text=None, seen=None):
+    """(ok, what happened). text: hyprland.lua as typed; seen: what it was when that was opened, so an edit made elsewhere
+    meanwhile isn't lost."""
+    try:
+        if text is not None and seen is not None and HK._read(HS.main_config("lua")) != seen:
+            return False, "changed"
+        new, was = plan(changes, text)
+    except OSError as e:
+        return False, f"Orb-it can't read {os.path.basename(e.filename or 'your config')}"
+    if not new:
+        return True, "Nothing to save"
+    real = [os.path.realpath(p) for p in new]
+    if any(not os.access(r, os.W_OK) or not os.access(os.path.dirname(r), os.W_OK) for r in real):
+        return False, "Orb-it isn't allowed to change that file"
+    for p, t in new.items():
+        bad = syntax(t, os.path.basename(p))
+        if bad:
+            return False, f"{os.path.basename(p)}, {bad}. Nothing was saved"
+    try:
+        for p in new:
+            _copy(p)
+    except OSError:
+        return False, "Orb-it couldn't keep a copy first, so nothing was saved"
+    why = _put(new, was)
+    if why:
+        return False, why + ". Your config is as it was"
+    # one your config sets again further on, or works out: the block has the last word
+    left = _not_yet(changes)
+    if left:
+        more, had = plan({k: changes[k] for k in left}, force=left)
+        if more and not _put(more, had):
+            left = _not_yet(changes)
+    if left:
+        names = ", ".join(spec(k)["name"] for k in left[:3])
+        return True, f"Saved, but something else in your config decides: {names}"
+    return True, "Saved. The old file is in your backups"
+
+
+def _not_yet(changes):
+    v = now(changes) or {}
+    return [k for k in changes if k in v and not same(v[k], changes[k])]
