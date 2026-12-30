@@ -50,10 +50,13 @@ def shortcuts(win, inside=False):
     top = Gtk.Box(spacing=12)
     find = _entry("Find a shortcut (what it does, or its keys: Super+Q)")
     count = label("", "sub")
-    top.pack_start(find, True, True, 0)
-    top.pack_start(count, False, False, 0)
-    if inside:
+    if inside:                                             # (Hyprspace's own search box finds them)
+        top.pack_start(count, True, True, 0)
+        count.set_xalign(0)
         top.pack_start(add_btn, False, False, 0)
+    else:
+        top.pack_start(find, True, True, 0)
+        top.pack_start(count, False, False, 0)
     whole.pack_start(top, False, False, 0)
     cards = PG.Masonry()
     whole.pack_start(cards, False, False, 0)
@@ -213,8 +216,25 @@ def shortcuts(win, inside=False):
             add_btn.set_sensitive(ready)
             if ready:
                 fill()
+            if getattr(pg, "changed", None):
+                pg.changed()
         P.in_background(look, got)
     find.connect("changed", fill)
+
+    def found(q):
+        """Cards of the shortcuts that fit these words, for Hyprspace's search."""
+        hits = [e for e in st["all"] if fits(e, " ".join(q) if isinstance(q, list) else q)]
+        out = []
+        for g in ["Orb-it"] + K.GROUPS:
+            mine = [e for e in hits if e["group"] == g]
+            if mine:
+                box = card(f"Shortcuts · {g}")
+                box.set_spacing(6)
+                for e in mine[:25]:
+                    box.pack_start(line(e), False, False, 0)
+                out.append(box)
+        return out
+    pg.found = found
 
     # ---------------- a new one
     def add_sheet():

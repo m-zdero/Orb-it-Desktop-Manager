@@ -135,7 +135,7 @@ Launchpad looks after your app icons and the dock. The dock is Orb-it's split do
 
 Hyprland's settings, your shortcuts and `hyprland.lua` itself, on one page. It needs Hyprland's Lua config (Hyprland 0.55 and newer).
 
-The list on the left has a search box, the **Advanced** switch and the tabs. Without Advanced you see the everyday settings, and only the tiling layout you use shows its own. With it, you see all of them. Search finds any setting, everyday or not. Rest the pointer on a setting to see Hyprland's name for it.
+The list on the left has a search box, the **Advanced** switch and the tabs. Without Advanced you see the everyday settings, and only the tiling layout you use shows its own. With it, you see all of them. Search finds any setting, everyday or not, and your shortcuts too, by what they do or their keys (Super+Q). Rest the pointer on a setting to see Hyprland's name for it.
 
 - **Try:** a change shows on your desktop as you make it, and nothing is written yet. **Undo** takes back everything you haven't saved, and so does closing Orb-it.
 - **Save** writes the changes to your config. The old file is copied to `~/.config/orbs/hypr-backups` first. If Hyprland doesn't accept the new one, your old file goes back and the page says why.

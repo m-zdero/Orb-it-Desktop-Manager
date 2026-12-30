@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-30 13:15
+Hyprspace: one search box finds settings and shortcuts.
+
 ## 2026-12-30 11:42
 The pop-up shows the keyboard's light too, on keyboards that change it by themselves.
 

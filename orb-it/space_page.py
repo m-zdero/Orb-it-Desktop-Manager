@@ -448,7 +448,8 @@ def build(win, E, icon, title, blurb, extra=None, file_tab=None, saved_in=""):
     side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
     side.set_size_request(196, -1)
     find = Gtk.SearchEntry()
-    find.set_placeholder_text("Find a setting")
+    find.set_placeholder_text("Find settings & keys" if extra and "shortcuts" in extra else "Find a setting")
+    find.set_tooltip_text("Finds settings, and shortcuts by what they do or their keys (Super+Q)" if extra and "shortcuts" in extra else None)
     find.set_width_chars(14)
     find.get_style_context().add_class("txt")
     adv = Gtk.Switch()
@@ -807,10 +808,7 @@ def build(win, E, icon, title, blurb, extra=None, file_tab=None, saved_in=""):
         searching = bool(find.get_text().strip())
         if tab not in st["built"] and tab != "file" and not searching:
             if tab in (extra or {}):
-                st["built"][tab] = w = extra[tab][2](win)
-                right.pack_start(w, False, False, 0)
-                w.show_all()
-                w.set_no_show_all(True)
+                build_extra(tab)
             elif st["ready"]:
                 st["built"][tab] = fill(tab)
                 groups_shown()
@@ -826,6 +824,17 @@ def build(win, E, icon, title, blurb, extra=None, file_tab=None, saved_in=""):
         if is_file:
             show_file()
         GLib.idle_add(lambda: (scroll.get_vadjustment().set_value(0), False)[1])
+
+    def build_extra(tab):
+        """A tab that isn't settings (Shortcuts): made once. It can be searched from the box on the left (its found(words)
+        gives cards of what fits), and says when what it lists has changed (changed()), so what was found is found again."""
+        st["built"][tab] = w = extra[tab][2](win)
+        right.pack_start(w, False, False, 0)
+        w.show_all()
+        w.set_no_show_all(True)
+        w.set_visible(False)
+        w.changed = lambda: search() if find.get_text().strip() else None
+        return w
 
     def search(*_):
         if st.get("quiet"):
@@ -850,6 +859,11 @@ def build(win, E, icon, title, blurb, extra=None, file_tab=None, saved_in=""):
                 for s in hits[:25]:
                     n += 1
                     box.pack_start(line(s, False), False, False, 0)
+                box.show_all()
+                found.add(box)
+        for t in (extra or {}) if q else ():                  # (what fits on a tab that isn't settings: its shortcuts)
+            w = st["built"].get(t) or build_extra(t)
+            for box in (w.found(q) if hasattr(w, "found") else []):
                 box.show_all()
                 found.add(box)
         show_tab()
