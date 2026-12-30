@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-30 09:18
+Hyprspace: arrange your screens and set their resolution, scale, refresh rate, mirroring and HDR, with a 15-second safety check.
+
 ## 2026-12-30 08:47
 Panels stay on their orbs whenever they fit, and Focus's switches always take the first click.
 

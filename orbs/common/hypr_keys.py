@@ -201,7 +201,7 @@ def errors():
     return {l.strip() for l in out.splitlines() if l.strip() and l.strip().lower() not in ("no errors", "ok")}
 
 
-def _reload():
+def _reload(keep=True):
     """Hyprland reads its config again. True once it has written the new list."""
     h = DT.hypr()
     if h is None:
@@ -212,7 +212,7 @@ def _reload():
         os.remove(list_path())                       # (it's made again as the config is read)
     except OSError:
         pass
-    h.reload()
+    h.reload(keep)
     while time.time() - t < 3:
         if os.path.exists(list_path()):
             time.sleep(0.15)

@@ -144,6 +144,16 @@ The list on the left has a search box, the **Advanced** switch and the tabs. Wit
 - **hyprland.lua:** type in the file as you would in any editor (Ctrl+Z undoes). Values you change there show on the other tabs, and changes there show in the file. Save checks how it's written first, and goes to the line if something's wrong. If something else changed the file meanwhile, it asks before replacing it.
 - **After an update:** settings that a newer Hyprland adds show under Advanced, in Hyprland's words, until Orb-it has a plain name for them.
 
+### Screens
+
+The map shows where your screens stand. Drag one to where it stands beside the others. With the keyboard, Page Up and Page Down choose one and the arrows move it. The settings under the map are for the one chosen: resolution, refresh rate, scale, turning, mirroring, variable refresh, colours and HDR.
+
+- **Saving:** these change when you press Save, not before. Press **Keep them** within 15 seconds, or the screens go back to how they were, in case the picture is gone. That works even if Orb-it stops meanwhile.
+- **Scale:** the list has only the scales that fit your resolution. Hyprland changes any other to the nearest of these.
+- **In your config:** a screen that has its own `hl.monitor` line is changed there. Any other gets a line in the Hyprspace block, under "Your screens". Outside screens go by make and model, so they keep their settings in another socket.
+- **Another program:** if kanshi or a similar program sets your screens, it has the last word, and Orb-it says so.
+- **From the Time orb:** Configure Display Settings, in the screen button's menu, opens this tab.
+
 ### Wallpaper, lock screen, sleep and night light
 
 Hyprland leaves these to separate programs. Orb-it looks at which one does each job on your computer (it's running, your config starts it, or it's installed), says so on the card's first line, and changes that program's own settings.

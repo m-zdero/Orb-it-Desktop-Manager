@@ -219,12 +219,13 @@ class Hypr:
     def monitors(self):
         return [m for m in (self.json("monitors") or []) if isinstance(m, dict)]
 
-    def reload(self):
+    def reload(self, keep=True):
         """Hyprland reads its config again (Orb-it's file changed), and every screen keeps the resolution,
         place and scale it had: one set by hand, or by a display app, isn't in the config, and a reload would
-        otherwise put the screen back to its default (a VM's small one, say)."""
+        otherwise put the screen back to its default (a VM's small one, say). keep=False: the config decides (the
+        screens themselves were just changed in it)."""
         import time
-        before = {m.get("name"): m for m in self.monitors() if m.get("name")}
+        before = {m.get("name"): m for m in self.monitors() if m.get("name")} if keep else {}
         out = self.ask("reload")
         time.sleep(0.4)
         after = {m.get("name"): m for m in self.monitors() if m.get("name")}
@@ -381,6 +382,10 @@ TUI = {"nmtui"}
 def settings_cmd(page):
     """A command for a settings job ("sound", "network", "bluetooth", "displays", "workspaces"…): the app that does
     it, if one is installed. None when there's nothing to open."""
+    if page == "displays" and config_kind() == "lua":      # (Hyprspace, Screens: those apps write the old kind of config)
+        start = os.path.join(os.environ.get("CUSTOMIZATIONS") or "/customizations", "orb-it", "start-orb-it.sh")
+        if os.path.isfile(start):
+            return [start, "--page", "screens"]
     for app in SETTINGS.get(page, []):
         if _which(app):
             return terminal([app]) if app in TUI else [app]

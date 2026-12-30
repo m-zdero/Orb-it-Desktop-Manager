@@ -1809,9 +1809,9 @@ class App(Gtk.Application):
         if card is not None:
             self.win.go("all")
             GLib.timeout_add(150, lambda: (self.win._scroll_to_top(card), False)[1])   # (once it's laid out)
-        elif page == "shortcuts":                              # (a tab of Hyprspace)
+        elif page in ("shortcuts", "screens"):                 # (tabs of Hyprspace)
             self.win.go("hyprspace")
-            self.win.spaces["hyprspace"].space["go"]("shortcuts")
+            self.win.spaces["hyprspace"].space["go"](page)
         elif page in getattr(self.win, "nav_buttons", {}):
             self.win.go(page)
 

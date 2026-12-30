@@ -1,18 +1,23 @@
 """Controls for the settings that are more than a switch or a number (space_page puts them in place): a picture chosen from
-small ones, a folder, a time, the program that does a job, something to do now. Each is made by a function that takes the
+small ones, a folder, a time, the program that does a job, something to do now, the screens laid out to drag. Each is made by a function that takes the
 Control and gives (widget, show): show(value) when the value was changed elsewhere; the Control's _changed(value) when it's
 changed here."""
+import copy
 import os
 import re
 import shutil
 import subprocess
 import tempfile
 
-from gi.repository import GdkPixbuf, GLib, Gtk, Pango
+import gi
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
 
 import parts as P
 from parts import button, label
-from space_page import PARTS
+from space_page import PARTS, Control
+
+gi.require_version("PangoCairo", "1.0")
+from gi.repository import PangoCairo                       # noqa: E402
 
 THUMB = (120, 68)
 
@@ -251,6 +256,327 @@ def _do(ctl):
     return button(ctl.s["do"], go), lambda v: None
 
 
+# ------------------------------------------------------------------ the screens
+TURNS = [["Upright", "none"], ["Left", "left"], ["Right", "right"], ["Upside down", "inverted"], ["Mirrored", "flipped"], ["Mirrored, left", "flipped90"],
+         ["Mirrored, upside down", "flipped180"], ["Mirrored, right", "flipped270"]]
+
+
+def _screens(ctl):
+    import hypr_screens as M
+    about = ctl.s["about"]
+    outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+    area = Gtk.DrawingArea()
+    area.set_size_request(260, 230)
+    area.set_can_focus(True)
+    area.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK | Gdk.EventMask.POINTER_MOTION_MASK)
+    area.set_tooltip_text("Drag a screen to where it stands. With the keyboard: arrows move the one chosen, Page Up and Page Down choose")
+    outer.pack_start(area, False, False, 0)
+    if hasattr(M, "scales"):                               # (the other settings there show as you change them)
+        outer.pack_start(label("The screens change when you save, and go back by themselves unless you confirm.", "sub", xalign=0.5), False, False, 0)
+    away = Gtk.Box(spacing=8)                              # (the ones that aren't on the map: a button each)
+    outer.pack_start(away, False, False, 0)
+    rows = Gtk.FlowBox()
+    rows.set_selection_mode(Gtk.SelectionMode.NONE)
+    rows.set_min_children_per_line(1)
+    rows.set_max_children_per_line(2)
+    rows.set_column_spacing(36)
+    rows.set_row_spacing(6)
+    rows.set_homogeneous(True)
+    outer.pack_start(rows, False, False, 0)
+    st = {"v": {}, "pick": None, "drag": None, "wait": 0}
+
+    def places(only_on=True):
+        return {n: (s["x"], s["y"], *M.span(about[n], s)) for n, s in st["v"].items() if s["on"] and not s["like"]}
+
+    def put_places(at):
+        for n, a in at.items():
+            st["v"][n]["x"], st["v"][n]["y"] = a[0], a[1]
+
+    def scale_of():
+        at = places()
+        if not at:
+            return 1, 0, 0, at
+        x1, y1 = max(a[0] + a[2] for a in at.values()), max(a[1] + a[3] for a in at.values())
+        x0, y0 = min(a[0] for a in at.values()), min(a[1] for a in at.values())
+        w, h = area.get_allocated_width(), area.get_allocated_height()
+        k = min((w - 60) / max(1, x1 - x0), (h - 40) / max(1, y1 - y0), 0.16)
+        return k, (w - (x1 - x0) * k) / 2 - x0 * k, (h - (y1 - y0) * k) / 2 - y0 * k, at
+
+    def boxes():
+        if st["drag"]:
+            k, ox, oy = st["drag"]["frame"]
+            at = places()
+        else:
+            k, ox, oy, at = scale_of()
+        return {n: (a[0] * k + ox, a[1] * k + oy, a[2] * k, a[3] * k) for n, a in at.items()}
+
+    def draw(_w, cr):
+        ctx = area.get_style_context()
+        ok, teal = ctx.lookup_color("teal")
+        if not ok:
+            teal = Gdk.RGBA(0.25, 0.84, 0.82, 1)
+        fg = ctx.get_color(Gtk.StateFlags.NORMAL)
+        bs = boxes()
+        for n in sorted(bs, key=lambda n: n == st["pick"]):
+            x, y, w, h = bs[n]
+            x, y, w, h = x + 2, y + 2, w - 4, h - 4
+            on = n == st["pick"]
+            r = 6
+            cr.new_sub_path()
+            for cx, cy, a in ((x + w - r, y + r, -1), (x + w - r, y + h - r, 0), (x + r, y + h - r, 1), (x + r, y + r, 2)):
+                cr.arc(cx, cy, r, a * 1.5708, (a + 1) * 1.5708)
+            cr.close_path()
+            cr.set_source_rgba(teal.red, teal.green, teal.blue, 0.24 if on else 0.08)
+            cr.fill_preserve()
+            cr.set_source_rgba(*(teal.red, teal.green, teal.blue, 1) if on else (fg.red, fg.green, fg.blue, 0.35))
+            cr.set_line_width(2 if on else 1)
+            cr.stroke()
+            s = st["v"][n]
+            lay = area.create_pango_layout(n + ("\nMain" if s["main"] else ""))
+            lay.set_alignment(Pango.Alignment.CENTER)
+            lay.set_width(int(w * Pango.SCALE))
+            lay.set_ellipsize(Pango.EllipsizeMode.END)
+            cr.set_source_rgba(fg.red, fg.green, fg.blue, 0.95)
+            cr.move_to(x, y + (h - lay.get_pixel_size()[1]) / 2)
+            PangoCairo.show_layout(cr, lay)
+        if area.has_focus():
+            Gtk.render_focus(ctx, cr, 2, 2, area.get_allocated_width() - 4, area.get_allocated_height() - 4)
+        return False
+    area.connect("draw", draw)
+
+    def at_point(x, y):
+        bs = boxes()
+        return next((n for n in sorted(bs, key=lambda n: n != st["pick"]) if bs[n][0] <= x <= bs[n][0] + bs[n][2] and bs[n][1] <= y <= bs[n][1] + bs[n][3]), None)
+
+    def press(_w, ev):
+        area.grab_focus()
+        n = at_point(ev.x, ev.y)
+        if n and ev.button == 1:
+            choose(n)
+            k, ox, oy, _at = scale_of()
+            s = st["v"][n]
+            st["drag"] = {"n": n, "x": ev.x, "y": ev.y, "from": (s["x"], s["y"]), "frame": (k, ox, oy), "moved": False}
+        return True
+
+    def move(_w, ev):
+        d = st["drag"]
+        if not d:
+            return False
+        dx, dy = (ev.x - d["x"]) / d["frame"][0], (ev.y - d["y"]) / d["frame"][0]
+        if not d["moved"] and abs(ev.x - d["x"]) + abs(ev.y - d["y"]) < 4:
+            return True
+        d["moved"] = True
+        s = st["v"][d["n"]]
+        s["x"], s["y"] = round(d["from"][0] + dx), round(d["from"][1] + dy)
+        area.queue_draw()
+        return True
+
+    def drop(n, was):
+        at = places()
+        at[n] = (*M.settle(at, n), *at[n][2:])
+        put_places(M.tidy(at, n))
+        area.queue_draw()
+        if was != {m: (s["x"], s["y"]) for m, s in st["v"].items()}:
+            tell()
+
+    def release(_w, _ev):
+        d, st["drag"] = st["drag"], None
+        if d and d["moved"]:
+            was = {m: (s["x"], s["y"]) for m, s in st["v"].items()}
+            was[d["n"]] = d["from"]
+            drop(d["n"], was)
+        return True
+    area.connect("button-press-event", press)
+    area.connect("motion-notify-event", move)
+    area.connect("button-release-event", release)
+
+    def keys(_w, ev):
+        way = {Gdk.KEY_Left: (-1, 0), Gdk.KEY_Right: (1, 0), Gdk.KEY_Up: (0, -1), Gdk.KEY_Down: (0, 1)}.get(ev.keyval)
+        names = list(st["v"])
+        if ev.keyval in (Gdk.KEY_Page_Up, Gdk.KEY_Page_Down) and names:
+            i = names.index(st["pick"]) if st["pick"] in names else 0
+            choose(names[(i + (1 if ev.keyval == Gdk.KEY_Page_Down else -1)) % len(names)])
+            return True
+        at = places()
+        if not way or st["pick"] not in at or len(at) < 2:
+            return False
+        was = {m: (s["x"], s["y"]) for m, s in st["v"].items()}
+        a, rest = at[st["pick"]], [r for n, r in at.items() if n != st["pick"]]
+        s = st["v"][st["pick"]]                            # (to that side of all the others, in line with the first)
+        s["x"] = min(r[0] for r in rest) - a[2] if way[0] < 0 else max(r[0] + r[2] for r in rest) if way[0] > 0 else rest[0][0]
+        s["y"] = min(r[1] for r in rest) - a[3] if way[1] < 0 else max(r[1] + r[3] for r in rest) if way[1] > 0 else rest[0][1]
+        drop(st["pick"], was)
+        return True
+    area.connect("key-press-event", keys)
+
+    def tell():
+        ctl._changed(copy.deepcopy(st["v"]))
+
+    def grown(change, again=True):
+        """A screen's size on the desktop changes: those to its right and below move along."""
+        old = places()
+        change()
+        new = places()
+        n = st["pick"]
+        if n in old and n in new:
+            dw, dh = new[n][2] - old[n][2], new[n][3] - old[n][3]
+            for m, a in old.items():
+                if m != n and m in new:
+                    new[m] = (a[0] + (dw if a[0] >= old[n][0] + old[n][2] else 0), a[1] + (dh if a[1] >= old[n][1] + old[n][3] else 0), *new[m][2:])
+        elif n in new:                                     # (one just switched on: to the right of the rest)
+            rest = [a for m, a in new.items() if m != n]
+            if rest:
+                new[n] = (max(a[0] + a[2] for a in rest), rest[0][1], *new[n][2:])
+        put_places(M.tidy(new, next((m for m in new if st["v"][m]["main"]), None)))
+        area.queue_draw()
+        if again:
+            fill()
+        tell()
+
+    def scaled(v):
+        """The map follows once the slider rests, and the slider isn't taken from under your hand."""
+        if st["wait"]:
+            GLib.source_remove(st["wait"])
+        n = st["pick"]
+
+        def now():
+            st["wait"] = 0
+            if st["pick"] == n:
+                grown(lambda: st["v"][n].update(scale=v / 100), again=False)
+            return False
+        st["wait"] = GLib.timeout_add(150, now)
+
+    def choose(n):
+        if st["pick"] != n:
+            st["pick"] = n
+            fill()
+        area.queue_draw()
+
+    def fill():
+        for bx in (rows, away):
+            for ch in bx.get_children():
+                bx.remove(ch)
+        for m, x in st["v"].items():
+            if not x["on"] or x["like"]:
+                away.pack_start(button(m + (f" (same as {x['like']})" if x["on"] else " (off)"), lambda m=m: choose(m)), False, False, 0)
+        away.show_all()
+        n = st["pick"]
+        if n not in st["v"]:
+            return
+        s, has, modes = st["v"][n], about[n]["has"], about[n]["modes"]
+        here = next((m for m in modes if m["id"] == s["mode"]), modes[0] if modes else None)
+        ons = [m for m, x in st["v"].items() if x["on"]]
+
+        def add(name, kind, value, put, sub=None, **kw):
+            c = Control({"key": name, "name": name, "kind": kind, "win": _shell(ctl), **kw}, value, put)
+            r = P.row(name, sub, c.box)
+            r.set_name(name)
+            rows.add(r)
+
+        def simple(k):
+            def go(v):
+                s[k] = v
+                area.queue_draw()
+                tell()
+            return go
+
+        def main(v):
+            if not v:
+                GLib.idle_add(lambda: (fill(), False)[1])  # (another one is made the main one, rather than none)
+                return
+            for x in st["v"].values():
+                x["main"] = False
+            s["main"] = True
+            area.queue_draw()
+            tell()
+
+        def on(v):
+            if not v and len(ons) < 2:
+                _shell(ctl).say("One screen has to stay on", 4)
+                GLib.idle_add(lambda: (fill(), False)[1])
+                return
+
+            def go():
+                s["on"] = v
+                if not v:
+                    s["like"] = ""
+                    for x in st["v"].values():
+                        if x["like"] == n:
+                            x["like"] = ""
+                    if s["main"]:
+                        s["main"] = False
+                        next(x for x in st["v"].values() if x["on"])["main"] = True
+            grown(go)
+        head = label(" · ".join(x for x in (n, about[n].get("model"), f"{about[n]['inches']}″" if about[n]["inches"] else "") if x), "rowlabel")
+        head.set_ellipsize(Pango.EllipsizeMode.END)
+        rows.add(_wide(head))
+        if len(st["v"]) > 1:
+            if has["off"]:
+                add("Switched on", "Bool", s["on"], on)
+            if s["on"] and has.get("main", True):
+                add("The main one", "Bool", s["main"], main, "New windows and the panel go there")
+        if s["on"] and here:
+            sizes = list(dict.fromkeys((m["w"], m["h"]) for m in sorted(modes, key=lambda m: (-m["w"] * m["h"], -m["w"]))))
+
+            def size(v):
+                w, h = map(int, v.split("x"))
+                same = [m for m in modes if (m["w"], m["h"]) == (w, h)]
+                best = min(same, key=lambda m: (abs(m["hz"] - here["hz"]) > 0.6, -m["hz"]))
+                fits = M.scales(w, h) if hasattr(M, "scales") else [s["scale"]]
+                grown(lambda: s.update(mode=best["id"], scale=min(fits, key=lambda x: abs(x - s["scale"]))))
+            add("Resolution", "String", f"{here['w']}x{here['h']}", size, options=[[f"{w} × {h}", f"{w}x{h}"] for w, h in sizes])
+            rates = sorted((m for m in modes if (m["w"], m["h"]) == (here["w"], here["h"])), key=lambda m: -m["hz"])
+            add("Refresh rate", "String", s["mode"], simple("mode"), options=[[f"{m['hz']:g} Hz", m["id"]] for m in rates])
+            if hasattr(M, "scales"):                       # (only those that divide the screen into whole pixels)
+                fits = M.scales(here["w"], here["h"], s["scale"])
+                add("Scale", "Float", min(fits, key=lambda x: abs(x - s["scale"])), lambda v: grown(lambda: s.update(scale=v)),
+                    options=[[f"{x * 100:.0f}%", x] for x in fits])
+            else:
+                add("Scale", "Int", round(s["scale"] * 100), scaled, min=50, max=300, step=5, unit="%")
+            add("Turned", "String", s["turn"], lambda v: grown(lambda: s.update(turn=v)), options=TURNS)
+            if len(ons) > 1:
+                add("Shows the same as", "String", s["like"], lambda v: grown(lambda: s.update(like=v)),
+                    options=[["Itself", ""]] + [[m, m] for m in ons if m != n and not st["v"][m]["like"]])
+            if has["vrr"]:
+                add("Variable refresh", "String", s["vrr"], simple("vrr"), options=getattr(M, "VRRS", None) or
+                    [["In full screen", "automatic"], ["Always", "always"], ["Never", "never"]])
+            if "cm" in s:                                  # (Hyprland: HDR is one of the kinds of colour)
+                def colours(v):
+                    s["cm"] = v
+                    if v.startswith("hdr"):
+                        s["deep"] = True
+                    fill()
+                    tell()
+                add("Colours", "String", s["cm"], colours, options=[c for c in M.COLOURS if has["hdr"] or not c[1].startswith("hdr") or c[1] == s["cm"]])
+                add("10-bit colour", "Bool", s["deep"], simple("deep"), "Smoother shades, if the screen can")
+                if s["cm"].startswith("hdr"):
+                    add("Brightness of ordinary colours", "Int", s["sdr"], simple("sdr"), "While HDR is on", min=50, max=200, step=5, unit="%")
+            elif has["hdr"]:
+                add("HDR", "Bool", s["hdr"], simple("hdr"))
+                add("Brightness of ordinary colours", "Int", s["sdr"], simple("sdr"), "While HDR is on", min=50, max=600, step=10, unit=" nits")
+            if has.get("wide"):
+                add("Wide colours", "Bool", s["wide"], simple("wide"))
+            if has.get("range"):
+                add("Colour range", "String", s["range"], simple("range"), options=[["By itself", "automatic"], ["Full", "full"], ["Limited", "limited"]])
+        rows.show_all()
+
+    def show(v):
+        if v == st["v"]:
+            return
+        st["v"] = copy.deepcopy(v)
+        if st["pick"] not in v:
+            st["pick"] = next((n for n, s in v.items() if s["main"]), next(iter(v), None))
+        fill()
+        area.queue_draw()
+    return outer, show
+
+
+def _wide(w):
+    w.set_margin_top(4)
+    w.set_margin_bottom(4)
+    return w
+
+
 def _elsewhere(ctl):
     """Something set on another page of Orb-it: what it is now, and the way there."""
     box = Gtk.Box(spacing=10)
@@ -261,4 +587,4 @@ def _elsewhere(ctl):
     return box, lambda v: words.set_text(ctl.s["read"]())
 
 
-PARTS.update({"Picture": _picture, "Folder": _folder, "Time": _time, "Program": _program, "Do": _do, "Elsewhere": _elsewhere})
+PARTS.update({"Picture": _picture, "Folder": _folder, "Time": _time, "Program": _program, "Do": _do, "Elsewhere": _elsewhere, "Screens": _screens})

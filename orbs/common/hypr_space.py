@@ -11,6 +11,9 @@ A setting your config already gives as a plain value is changed there. Any other
 of hyprland.lua, between two marker lines, under a heading for its tab and its group. If Hyprland reports a new error,
 the files go back as they were.
 
+The screens are one setting, "screens/all" (hypr_screens): each has an hl.monitor({ … }), changed where it stands or added to
+the block. Hyprland keeps them only once they're confirmed: put_back() takes the last change back.
+
 Wallpaper, lock screen, sleep timers and night light belong to other programs, each with its own file: those are
 hypr_tools' (their keys have a / in them), and are offered, tried and saved along with the rest.
 
@@ -20,13 +23,16 @@ import json
 import os
 import re
 import shutil
+import sys
 import time
 
 import hypr_keys as HK
 import hypr_lines as HL
+import hypr_screens as SC
 import hypr_setup as HS
 import hypr_tools as HT
 import orb_desktop as DT
+import screens_guard as GUARD
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOP = "-- >>> ORB-IT HYPRSPACE: START >>>"
@@ -35,9 +41,11 @@ INTRO = ["-- Orb-it saves your Hyprspace settings here. You can edit the values 
          "-- Please keep these two marker lines, so Orb-it can find the block."]
 BAR = "-- " + "=" * 66
 OWN = "-- ---- Your own lines ----"
+KEEP = "screens/all"               # (once saved, the page asks if the picture is fine, and puts it back if not)
+MONITOR = re.compile(r"(?<![\w.:])(?:(hl\s*\.\s*monitor)\s*([({])|(require)\s*\(?\s*(?=x))")
 CALL = re.compile(r"(?<![\w.:])(?:(hl\s*\.\s*config)\s*([({])|(require)\s*\(?\s*(?=x))")
 OPENS, SHUTS = {"function", "if", "do", "repeat"}, {"end", "until"}
-_known = {"file": None, "new": [], "tools": [], "was": {}}
+_known = {"file": None, "new": [], "tools": [], "was": {}, "screens": {}, "back": None}
 
 
 # ------------------------------------------------------------------ what there is
@@ -235,6 +243,15 @@ def settings():
         return [], {}
     _known["tools"], more = HT.load()
     _known["was"] = dict(more)
+    try:
+        one, screens = SC.load(monitor_rules({}), _value)
+    except Exception as e:                                 # (the rest of the page is still there)
+        print(f"Hyprspace: screens: {e!r}")
+        one = None
+    if one:
+        _known["tools"] = [one] + _known["tools"]
+        _known["screens"] = screens
+        more = {**more, KEEP: screens}
     return _known["tools"] + [s for s in _all() if s["key"] in v], {**v, **more}
 
 
@@ -365,7 +382,7 @@ def same(a, b):
         return abs(a - b) <= 1e-4 * max(1, abs(a), abs(b))
     if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
         return len(a) == len(b) and all(same(x, y) for x, y in zip(a, b))
-    if isinstance(a, dict) and isinstance(b, dict):
+    if isinstance(a, dict) and isinstance(b, dict) and "colors" in a and "colors" in b:
         return a["colors"] == b["colors"] and (len(a["colors"]) == 1 or same(a["angle"], b["angle"]))
     return a == b
 
@@ -384,6 +401,7 @@ def try_out(changes):
         HT.try_out(more, _known["was"])
         if not changes:
             return True, ""
+    changes.pop(KEEP, None)                                # (the screens wait for Save, and its question)
     h = DT.hypr()
     if h is None:
         return False, "Hyprland didn't answer"
@@ -451,10 +469,9 @@ def _module(name):
     return next((os.path.normpath(x) for x in (p + ".lua", os.path.join(p, "init.lua")) if os.path.isfile(x)), None)
 
 
-def sites(texts):
-    """Every setting your config gives, in the order it runs: {"key", "path", "from", "to", "plain" (a value Orb-it can
-    change where it stands), "block"}. Fills texts ({path: text}) with the files it reads."""
-    leaf = {lua_name(s["key"]): s["key"] for s in _all()}
+def _tables(texts, call):
+    """Every table given to a call (CALL, MONITOR), in the order they run: (path, text, mask, the match, where the table
+    opens and closes, whether it always runs, whether it's in the block). Fills texts ({path: text}) with the files it reads."""
     out, seen = [], set()
 
     def read(path, always):
@@ -470,7 +487,7 @@ def sites(texts):
         mask = HL._mask(text)
         depths = _depths(mask)
         top, end = block_at(text)
-        for m in CALL.finditer(mask):
+        for m in call.finditer(mask):
             sure = always and _inside(depths, m.start()) == 0
             if m.group(3):
                 q = re.match(r'"((?:\\.|[^"\\\n])*)"|\'((?:\\.|[^\'\\\n])*)\'', text[m.end():])
@@ -492,13 +509,48 @@ def sites(texts):
                     b = HL._close(mask, a)
                 except HL.CantEdit:
                     continue
-            for name, va, vb in _items(text, mask, a + 1, b, "", leaf):
-                if name in leaf:
-                    key = leaf[name]
-                    out.append({"key": key, "path": path, "from": va, "to": vb, "block": top is not None and top <= m.start() < end,
-                                "plain": sure and from_lua(spec(key)["kind"], text[va:vb]) is not None})
-    main = HS.main_config("lua")
-    read(main, True)
+            out.append((path, text, mask, m, a, b, sure, top is not None and top <= m.start() < end))
+    read(HS.main_config("lua"), True)
+    return out
+
+
+def sites(texts):
+    """Every setting your config gives, in the order it runs: {"key", "path", "from", "to", "plain" (a value Orb-it can
+    change where it stands), "block"}. Fills texts ({path: text}) with the files it reads."""
+    leaf = {lua_name(s["key"]): s["key"] for s in _all()}
+    out = []
+    for path, text, mask, _m, a, b, sure, block in _tables(texts, CALL):
+        for name, va, vb in _items(text, mask, a + 1, b, "", leaf):
+            if name in leaf:
+                key = leaf[name]
+                out.append({"key": key, "path": path, "from": va, "to": vb, "block": block,
+                            "plain": sure and from_lua(spec(key)["kind"], text[va:vb]) is not None})
+    return out
+
+
+class _Any:
+    def __contains__(self, _x):
+        return True
+
+
+def _value(text):
+    """What a piece of Lua is, if it's plain: a number, text, true or false, a table of those. Else None."""
+    try:
+        return _literal(_plain_text(text))
+    except (ValueError, RecursionError):
+        return None
+
+
+def monitor_rules(texts):
+    """Every hl.monitor({ … }) in your config, in the order they run: {"output" (None: worked out, not written), "texts":
+    {field: its Lua}, "at": {field: (from, to)}, "path", "open", "shut", "plain" (always runs, so it can be changed there), "block"}."""
+    out = []
+    for path, text, mask, _m, a, b, sure, block in _tables(texts, MONITOR):
+        at = {name: (va, vb) for name, va, vb in _items(text, mask, a + 1, b, "", _Any())}
+        put = {k: text[va:vb] for k, (va, vb) in at.items()}
+        name = _value(put.pop("output", "nil"))
+        out.append({"output": name if isinstance(name, str) else None, "texts": put, "at": at, "path": path, "open": a, "shut": b,
+                    "plain": sure, "block": block})
     return out
 
 
@@ -524,36 +576,45 @@ def block_at(text):
 ONE = re.compile(r"^hl\.config\(\{ .* \}\)\s*(--.*)?$")
 
 
-def _block(values, own):
-    """The block. values: {key: Lua text}; own: lines of yours that were in it."""
+SCREEN = re.compile(r"^hl\.monitor\(\{ .* \}\)\s*(--.*)?$")
+SCREENS = ("screens", "Your screens")                      # (the tab and the heading their lines go under)
+
+
+def _block(values, own, screens=()):
+    """The block. values: {key: Lua text}; own: lines of yours that were in it; screens: the lines for the screens."""
     out = [TOP, *INTRO]
     for tab, name, about in tabs():
         first = True
-        for g in _groups(tab):
+        for g in ([SCREENS[1]] if tab == SCREENS[0] else []) + _groups(tab):
             here = [s for s in _all() if s["tab"] == tab and s["group"] == g and s["key"] in values]
-            if not here:
+            mons = list(screens) if (tab, g) == SCREENS else []
+            if not here and not mons:
                 continue
             if first:
                 out += ["", BAR, f"--  {name.upper()}", f"--  {about}", BAR]
                 first = False
             out += ["", f"-- ---- {name}: {g} ----"]
-            out += [f"{_call(s['key'], values[s['key']])}  -- {s['name']}" for s in here]
+            out += mons + [f"{_call(s['key'], values[s['key']])}  -- {s['name']}" for s in here]
     if own:
         out += ["", OWN, *own]
     return "\n".join([*out, "", END])
 
 
 def _in_block(text):
-    """What the block holds now: ({key: Lua text}, your own lines in it)."""
+    """What the block holds now: ({key: Lua text}, your own lines in it, those for the screens)."""
     a, b = block_at(text)
     if a is None:
-        return {}, []
+        return {}, [], []
+    screens = []
     values, own, names = {}, [], {lua_name(s["key"]): s["key"] for s in _all()}
-    made = {TOP, END, BAR, OWN, *INTRO} | {f"--  {n.upper()}" for _t, n, _a in tabs()} | {f"--  {x}" for _t, _n, x in tabs()}
-    heads = {f"-- ---- {n}: {g} ----" for t, n, _a in tabs() for g in _groups(t)}
+    made = {TOP, END, BAR, OWN, *INTRO, "--  Refresh rate, colour, HDR, X11 apps, drawing"} | {f"--  {n.upper()}" for _t, n, _a in tabs()} | {f"--  {x}" for _t, _n, x in tabs()}
+    heads = {f"-- ---- {n}: {g} ----" for t, n, _a in tabs() for g in [SCREENS[1]] * (t == SCREENS[0]) + _groups(t)}
     for line in text[a:b].splitlines():
         l = line.rstrip()
         if not l or l in made or l in heads:
+            continue
+        if SCREEN.match(l):
+            screens.append(l)
             continue
         key = None
         if ONE.match(l):
@@ -566,21 +627,91 @@ def _in_block(text):
                 values[key] = l[got[0][1]:got[0][2]]
         if key is None:
             own.append(l)
-    return values, own
+    return values, own, screens
+
+
+def _with_screens(texts, want, was, all_of=()):
+    """texts, with the screens as wanted: changed on their own lines, or in the block."""
+    main = HS.main_config("lua")
+    for n in want:                                         # (one at a time: each change moves what's after it)
+        got = next((x for x in SC.lines(want, was, monitor_rules(texts), all_of) if x[0] == n), None)
+        if got is None:
+            continue
+        _n, rule, name, about, new = got
+        site = rule and rule["last"]
+        if site and site["plain"] and not site["block"] and n not in all_of and \
+                all(_value(site["texts"][k]) is not None for k in new if k in site["texts"]):
+            t = texts[site["path"]]
+            for k in sorted((k for k in new if k in site["at"]), key=lambda k: -site["at"][k][0]):
+                a, b = site["at"][k]
+                t = t[:a] + new[k] + t[b:]
+            grown = len(t) - len(texts[site["path"]])
+            add = [f"{k} = {x}" for k, x in new.items() if k not in site["at"] and (k in rule["fields"] or x != OFF.get(k))]
+            if add:
+                texts[site["path"]] = _add_fields(t, site["open"], site["shut"] + grown, add)
+            else:
+                texts[site["path"]] = t
+            continue
+        fields = {"mode": '"preferred"', "position": '"auto"', "scale": '"auto"'}
+        fields.update({k: x for k, x in (rule["fields"] if rule else {}).items() if _value(x) is not None})
+        fields.update(new)
+        if site and site["block"] and rule["output"]:
+            name = rule["output"]
+        line = "hl.monitor({ " + ", ".join([f"output = {HL.quote(name)}"] + [f"{k} = {re.sub(chr(10), ' ', _plain_text(x)).strip()}" for k, x in fields.items()
+                                                                              if k in (rule or {"fields": ()})["fields"] or x != OFF.get(k)]) + " })  -- " + about
+        t = texts[main]
+        old, own, mons = _in_block(t)
+        mine = [i for i, l in enumerate(mons) if _output(l) == name]
+        mons = [l for i, l in enumerate(mons) if i not in mine] + [line]
+        a, b = block_at(t)
+        block = _block(old, own, mons)
+        texts[main] = t[:a] + block + t[b:] if a is not None else \
+            t + ("" if not t or t.endswith("\n") else "\n") + ("\n" if t.strip() else "") + block + "\n"
+    return texts
+
+
+OFF = {"disabled": "false", "mirror": '""', "transform": "0", "vrr": "-1"}      # (as if it weren't there: not added)
+
+
+def _output(line):
+    m = re.search(r'\boutput = ("(?:\\.|[^"\\])*")', line)
+    return _value(m.group(1)) if m else None
+
+
+def _add_fields(text, a, b, add):
+    """More fields in the table between a and b, laid out as the others are."""
+    inside = text[a + 1:b]
+    code = HL._mask(inside).rstrip()                       # (without a comment at the end)
+    end = a + 1 + len(code)
+    comma = "" if not code.strip() or code.endswith((",", ";")) else ","
+    if "\n" in inside:
+        lead = re.search(r"\n([ \t]*)\S", inside)
+        pad = lead.group(1) if lead else "    "
+        rest = text[end:b]
+        note, nl, tail = rest.partition("\n")
+        return text[:end] + comma + note + "".join(f"\n{pad}{x}," for x in add) + (nl + tail if nl else "\n") + text[b:]
+    return text[:end] + comma + " " + ", ".join(add) + (text[end:b] or " ") + text[b:]
 
 
 def plan(changes, text=None, force=()):
     """({path: new text}, {path: text it was}) with those changes. text: hyprland.lua as typed, if it was; force: keys for
     the block even though your config gives them itself."""
     changes = _split(changes)[0]
+    screens = changes.pop(KEEP, None)
     main = HS.main_config("lua")
     texts = {}
     disk = HK._read(main)
     texts[main] = disk if text is None else text
     was = dict(texts, **{main: disk})
+    if screens is not None:
+        read = {main: texts[main]}
+        monitor_rules(read)
+        was.update({p: t for p, t in read.items() if p != main})
+        texts = _with_screens(read, screens, _known["screens"], [k[1] for k in force if isinstance(k, tuple)])
     if changes:
+        had = set(texts)
         found, block, cuts = sites(texts), {}, {}
-        was.update({p: t for p, t in texts.items() if p != main})
+        was.update({p: t for p, t in texts.items() if p not in had})
         for key, v in changes.items():
             lua = to_lua(spec(key)["kind"], v)
             last = next((s for s in reversed(found) if s["key"] == key), None)
@@ -593,15 +724,15 @@ def plan(changes, text=None, force=()):
                 texts[path] = texts[path][:a] + lua + texts[path][b:]
         if block:
             t = texts[main]
-            old, own = _in_block(t)
+            old, own, mons = _in_block(t)
             # (a line of yours in the block with several settings: changed there)
             for key in [k for k in block if k not in old and any(s["key"] == k and s["block"] and s["plain"] for s in found)]:
                 s = next(s for s in reversed(sites({**texts})) if s["key"] == key and s["block"])
                 t = t[:s["from"]] + block.pop(key) + t[s["to"]:]
                 texts[main] = t
-                old, own = _in_block(t)
+                old, own, mons = _in_block(t)
             a, b = block_at(t)
-            new = _block({**old, **block}, own)
+            new = _block({**old, **block}, own, mons)
             if a is None:
                 texts[main] = t + ("" if not t or t.endswith("\n") else "\n") + ("\n" if t.strip() else "") + new + "\n"
             else:
@@ -638,24 +769,25 @@ def _copy(path):
     shutil.copy2(path, to)
 
 
-def _read_again():
+def _read_again(keep=True):
+    """keep: the screens stay as they are now, whatever the config says of them (see orb_desktop's reload)."""
     if HK.included():
-        return HK._reload()
+        return HK._reload(keep)
     h = DT.hypr()
     if h is None:
         return False
-    h.reload()
+    h.reload(keep)
     time.sleep(0.5)
     return h.ask("version") is not None
 
 
-def _put(texts, was):
+def _put(texts, was, keep=True):
     """The new files, and Hyprland reading them. Why it didn't work (they're as they were then), or None."""
     before = HK.errors()
     try:
         for p, t in texts.items():
             HK._write_main(p, t)
-        why = None if _read_again() else "Hyprland didn't answer"
+        why = None if _read_again(keep) else "Hyprland didn't answer"
         bad = sorted(HK.errors() - before) if why is None else []
         if bad:
             why = "Hyprland didn't accept it: " + _short(bad[0])
@@ -667,7 +799,7 @@ def _put(texts, was):
                 HK._write_main(p, was[p])
             except OSError:
                 pass
-        _read_again()
+        _read_again(keep)
     return why
 
 
@@ -699,6 +831,7 @@ def _save(changes, text, seen):
         if text is not None and seen is not None and HK._read(HS.main_config("lua")) != seen:
             return False, "changed"
         new, was = plan(changes, text)
+        rest = plan({k: v for k, v in changes.items() if k != KEEP}, text)[0] if KEEP in changes else {}
     except OSError as e:
         return False, f"Orb-it can't read {os.path.basename(e.filename or 'your config')}"
     if not new:
@@ -715,21 +848,128 @@ def _save(changes, text, seen):
             _copy(p)
     except OSError:
         return False, "Orb-it couldn't keep a copy first, so nothing was saved"
-    why = _put(new, was)
+    if KEEP in changes:                                    # (what each file would be without the screens' part, to go back to)
+        _known["back"] = {p: [t, rest.get(p, was[p])] for p, t in new.items()}
+        _keep_back()
+        GUARD.start([sys.executable or "python3", SC.__file__, "back"])
+    why = _put(new, was, keep=KEEP not in changes)
     if why:
+        _forget_back()
         return False, why + ". Your config is as it was"
+    odd = _settle(changes[KEEP]) if KEEP in changes else []
     # one your config sets again further on, or works out: the block has the last word
     left = _not_yet(changes)
     if left:
         more, had = plan({k: changes[k] for k in left}, force=left)
-        if more and not _put(more, had):
+        if more and not _put(more, had, keep=KEEP not in changes):
+            _also_back(more)
             left = _not_yet(changes)
     if left:
         names = ", ".join(spec(k)["name"] for k in left[:3])
         return True, f"Saved, but something else in your config decides: {names}"
+    if odd:
+        return True, f"Saved, but Hyprland has {' and '.join(odd)} another way: it may not manage that, or another program (such as kanshi) decides"
     return True, "Saved. The old file is in your backups"
 
 
+# ------------------------------------------------------------------ the screens, and back
+BACK = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "orbs-screens-back.json")
+
+
+def _wait_for(want, names, secs=3.0):
+    """Hyprland changes the screens a moment after it's told. Those that aren't as they should be by then."""
+    end = time.time() + secs
+    while True:
+        left = SC.not_yet(want, names)
+        if not left or time.time() > end:
+            return left
+        time.sleep(0.2)
+
+
+def _settle(want):
+    """Once saved: a screen that isn't as it should be gets a full rule of its own, last in the config. Those it
+    didn't help."""
+    left = _wait_for(want, list(want))                     # (all of them: one set by hand isn't in the config yet)
+    if left:
+        try:
+            more, had = plan({KEEP: want}, force=[("screen", n) for n in left])
+        except OSError:
+            return left
+        if more and not _put(more, had, keep=False):
+            _also_back(more)
+            left = _wait_for(want, left)
+    return left
+
+
+def _keep_back():
+    try:
+        HK._put(BACK, json.dumps(_known["back"]))
+    except OSError:
+        pass
+
+
+def _also_back(more):
+    if _known["back"]:
+        for p, t in more.items():
+            _known["back"][p] = [t, (_known["back"].get(p) or [None, HK._read(p)])[1]]
+        _keep_back()
+
+
+def _forget_back():
+    GUARD.done()
+    _known["back"] = None
+    try:
+        os.remove(BACK)
+    except OSError:
+        pass
+
+
+def asking(secs):
+    """The page asks if the picture is fine, for this long."""
+    GUARD.asking(secs)
+
+
+def kept():
+    """It is."""
+    _forget_back()
+
+
+def put_back(was):
+    """The screens as they were before the last save: why not, or None. was: how that was (None: only the files are known)."""
+    back = _known["back"]
+    if back is None:
+        try:
+            with open(BACK) as f:
+                back = json.load(f)
+        except (OSError, ValueError):
+            back = None
+    GUARD.done()
+    try:
+        new = {p: b for p, (a, b) in (back or {}).items() if HK._read(p) == a and a != b}
+        if len(new) == len(back or {}) and new:
+            had = {p: HK._read(p) for p in new}
+        elif was is None:
+            return "your config was changed since"
+        else:                                              # (changed meanwhile: only the screens' part goes back)
+            settings()
+            new, had = plan({KEEP: was})
+        why = _put(new, had, keep=False) if new else None
+    except OSError as e:
+        why = str(e)
+    if why is None and was is not None:
+        settings()
+        left = _wait_for(was, list(was))
+        for n in left:                                     # (one that was set by hand, not in the config: by hand again)
+            s, h = was[n], DT.hypr()
+            if h is not None and s["on"] and not s["like"]:
+                h.ask(f"eval hl.monitor({{ output = {HL.quote(n)}, disabled = false, mode = {HL.quote(s['mode'])}, position = \"{s['x']}x{s['y']}\", "
+                      f"scale = {s['scale']:.6f}, transform = {SC.TURN.index(s['turn'])} }})")
+        why = "Hyprland has " + " and ".join(left) + " another way" if left and _wait_for(was, left) else None
+    _forget_back()
+    return why
+
+
 def _not_yet(changes):
+    changes = {k: v for k, v in changes.items() if k != KEEP}
     v = now(changes) or {}
     return [k for k in changes if k in v and not same(v[k], changes[k])]
