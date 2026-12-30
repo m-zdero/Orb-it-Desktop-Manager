@@ -292,6 +292,9 @@ switch:checked slider { background-color: #0b1013; }
 .picklist row:hover { background-color: alpha(@teal, 0.12); }
 .picklist row:selected { background-color: alpha(@teal, 0.30); }
 .chip.ordered { padding-left: 4px; }
+.rulebox { background-color: @bg; border: 1px solid @line; border-radius: 10px; padding: 10px 14px; }
+.applist, .applist row { background-color: transparent; color: @text; border-radius: 8px; }
+.applist row:hover, .applist row:focus { background-color: @control; }
 .chipx:disabled { opacity: 0.3; }
 .chipx { min-width: 18px; min-height: 18px; padding: 0; border-radius: 9px; background-image: none;
          background-color: @control; border: none; box-shadow: none; }

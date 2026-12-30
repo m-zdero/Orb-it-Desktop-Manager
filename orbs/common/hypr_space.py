@@ -14,11 +14,14 @@ the files go back as they were.
 The screens are one setting, "screens/all" (hypr_screens): each has an hl.monitor({ … }), changed where it stands or added to
 the block. Hyprland keeps them only once they're confirmed: put_back() takes the last change back.
 
+Rules for apps ("rules/all") and the programs that start by themselves ("start/programs") are one setting each too (hypr_apps).
+
 Wallpaper, lock screen, sleep timers and night light belong to other programs, each with its own file: those are
 hypr_tools' (their keys have a / in them), and are offered, tried and saved along with the rest.
 
 Values: True/False, a number, text, [x, y], a gap (a number, or [top, right, bottom, left]), a colour "#rrggbbaa", a
 gradient {"colors": ["#rrggbbaa", …], "angle": degrees}."""
+import copy
 import json
 import os
 import re
@@ -26,6 +29,7 @@ import shutil
 import sys
 import time
 
+import hypr_apps as APPS
 import hypr_keys as HK
 import hypr_lines as HL
 import hypr_screens as SC
@@ -42,10 +46,11 @@ INTRO = ["-- Orb-it saves your Hyprspace settings here. You can edit the values 
 BAR = "-- " + "=" * 66
 OWN = "-- ---- Your own lines ----"
 KEEP = "screens/all"               # (once saved, the page asks if the picture is fine, and puts it back if not)
+WHOLE = (KEEP, "rules/all", "start/programs")              # (settings that are several lines of the config)
 MONITOR = re.compile(r"(?<![\w.:])(?:(hl\s*\.\s*monitor)\s*([({])|(require)\s*\(?\s*(?=x))")
 CALL = re.compile(r"(?<![\w.:])(?:(hl\s*\.\s*config)\s*([({])|(require)\s*\(?\s*(?=x))")
 OPENS, SHUTS = {"function", "if", "do", "repeat"}, {"end", "until"}
-_known = {"file": None, "new": [], "tools": [], "was": {}, "screens": {}, "back": None}
+_known = {"file": None, "new": [], "tools": [], "was": {}, "screens": {}, "back": None, "rules/all": [], "start/programs": []}
 
 
 # ------------------------------------------------------------------ what there is
@@ -252,6 +257,15 @@ def settings():
         _known["tools"] = [one] + _known["tools"]
         _known["screens"] = screens
         more = {**more, KEEP: screens}
+    for key, load in (("start/programs", _load_programs), ("rules/all", lambda: _load_rules(screens if one else {}))):
+        try:
+            one_, v_ = load()
+        except Exception as e:
+            print(f"Hyprspace: {key}: {e!r}")
+            continue
+        _known["tools"] = [one_] + _known["tools"]
+        _known[key] = v_
+        more = {**more, key: copy.deepcopy(v_)}
     return _known["tools"] + [s for s in _all() if s["key"] in v], {**v, **more}
 
 
@@ -314,6 +328,21 @@ def to_lua(kind, v):
         cs = [f'"rgba({c[1:]})"' for c in v["colors"]]
         return cs[0] if len(cs) == 1 else f"{{ colors = {{ {', '.join(cs)} }}, angle = {_num(v['angle'])} }}"
     return _num(v)
+
+
+def _load_rules(screens):
+    v = APPS.rules({})
+    h = DT.hypr()
+    named = [w.get("name") for w in (h.workspaces() if h is not None else None) or [] if w.get("name") and not str(w["name"]).isdigit()]
+    desks = [[f"Workspace {n}", str(n)] for n in range(1, 11)] + [[n.split(":", 1)[1].capitalize() + " (special)", n] if n.startswith("special:") else
+                                                                 [n, "name:" + n] for n in named if n != "special"] + [["The special one", "special"]]
+    return {"key": "rules/all", "tab": "rules", "group": APPS.RULES[1], "name": APPS.RULES[1], "kind": "Rules", "everyday": True, "wide": True,
+            "desks": desks, "screens": list(screens), "can_off": True, "sets": [r[0] for r in APPS.RULE_SETS]}, v
+
+
+def _load_programs():
+    return {"key": "start/programs", "tab": "start", "group": APPS.START[1], "name": APPS.START[1], "kind": "Programs", "everyday": True, "bare": True}, \
+        APPS.programs({})
 
 
 LIT = re.compile(r'''\s*(?:(?P<num>-?(?:0[xX][0-9a-fA-F]+|\d*\.?\d+(?:[eE][-+]?\d+)?))|(?P<word>true|false)|"(?P<dq>(?:\\.|[^"\\\n])*)"|'(?P<sq>(?:\\.|[^'\\\n])*)')\s*''')
@@ -401,7 +430,7 @@ def try_out(changes):
         HT.try_out(more, _known["was"])
         if not changes:
             return True, ""
-    changes.pop(KEEP, None)                                # (the screens wait for Save, and its question)
+    changes = {k: v for k, v in changes.items() if k not in WHOLE}     # (those wait for Save)
     h = DT.hypr()
     if h is None:
         return False, "Hyprland didn't answer"
@@ -576,45 +605,52 @@ def block_at(text):
 ONE = re.compile(r"^hl\.config\(\{ .* \}\)\s*(--.*)?$")
 
 
-SCREEN = re.compile(r"^hl\.monitor\(\{ .* \}\)\s*(--.*)?$")
-SCREENS = ("screens", "Your screens")                      # (the tab and the heading their lines go under)
+SCREENS = ("screens", "Your screens")
+PARTS = {SCREENS: re.compile(r"^hl\.monitor\(\{ .* \}\)\s*(--.*)?$"),     # (the tab, the heading: what their lines look like)
+         APPS.RULES: APPS.RULE_LINE, APPS.START: APPS.START_LINE}
 
 
-def _block(values, own, screens=()):
-    """The block. values: {key: Lua text}; own: lines of yours that were in it; screens: the lines for the screens."""
+def _headings(tab):
+    return [p[1] for p in PARTS if p[0] == tab] + _groups(tab)
+
+
+def _block(values, own, parts=None):
+    """The block. values: {key: Lua text}; own: lines of yours that were in it; parts: {one of PARTS: its lines}."""
     out = [TOP, *INTRO]
     for tab, name, about in tabs():
         first = True
-        for g in ([SCREENS[1]] if tab == SCREENS[0] else []) + _groups(tab):
+        for g in _headings(tab):
             here = [s for s in _all() if s["tab"] == tab and s["group"] == g and s["key"] in values]
-            mons = list(screens) if (tab, g) == SCREENS else []
-            if not here and not mons:
+            lines = (parts or {}).get((tab, g)) or []
+            if not here and not lines:
                 continue
             if first:
                 out += ["", BAR, f"--  {name.upper()}", f"--  {about}", BAR]
                 first = False
             out += ["", f"-- ---- {name}: {g} ----"]
-            out += mons + [f"{_call(s['key'], values[s['key']])}  -- {s['name']}" for s in here]
+            out += lines + [f"{_call(s['key'], values[s['key']])}  -- {s['name']}" for s in here]
     if own:
         out += ["", OWN, *own]
     return "\n".join([*out, "", END])
 
 
 def _in_block(text):
-    """What the block holds now: ({key: Lua text}, your own lines in it, those for the screens)."""
+    """What the block holds now: ({key: Lua text}, your own lines in it, {one of PARTS: its lines})."""
     a, b = block_at(text)
+    parts = {p: [] for p in PARTS}
     if a is None:
-        return {}, [], []
-    screens = []
+        return {}, [], parts
     values, own, names = {}, [], {lua_name(s["key"]): s["key"] for s in _all()}
-    made = {TOP, END, BAR, OWN, *INTRO, "--  Refresh rate, colour, HDR, X11 apps, drawing"} | {f"--  {n.upper()}" for _t, n, _a in tabs()} | {f"--  {x}" for _t, _n, x in tabs()}
-    heads = {f"-- ---- {n}: {g} ----" for t, n, _a in tabs() for g in [SCREENS[1]] * (t == SCREENS[0]) + _groups(t)}
+    made = {TOP, END, BAR, OWN, *INTRO, "--  Refresh rate, colour, HDR, X11 apps, drawing",
+            "--  Permissions, notices, lock screen, language"} | {f"--  {n.upper()}" for _t, n, _a in tabs()} | {f"--  {x}" for _t, _n, x in tabs()}
+    heads = {f"-- ---- {n}: {g} ----" for t, n, _a in tabs() for g in _headings(t)}
     for line in text[a:b].splitlines():
         l = line.rstrip()
         if not l or l in made or l in heads:
             continue
-        if SCREEN.match(l):
-            screens.append(l)
+        mine = next((p for p, looks in PARTS.items() if looks.match(l)), None)
+        if mine:
+            parts[mine].append(l)
             continue
         key = None
         if ONE.match(l):
@@ -627,7 +663,25 @@ def _in_block(text):
                 values[key] = l[got[0][1]:got[0][2]]
         if key is None:
             own.append(l)
-    return values, own, screens
+    return values, own, parts
+
+
+def lines_in(text, part):
+    return _in_block(text)[2][part]
+
+
+def reblock(text, part, lines):
+    """text with these lines for one of PARTS in the block (made if there's none yet; gone when nothing's left in it)."""
+    old, own, parts = _in_block(text)
+    parts[part] = lines
+    a, b = block_at(text)
+    if a is not None and not old and not own and not any(parts.values()):
+        return text[:a].rstrip("\n") + ("\n" if text[:a].strip() else "") + text[b:].lstrip("\n")
+    if a is not None:
+        return text[:a] + _block(old, own, parts) + text[b:]
+    if not lines:
+        return text
+    return text + ("" if not text or text.endswith("\n") else "\n") + ("\n" if text.strip() else "") + _block(old, own, parts) + "\n"
 
 
 def _with_screens(texts, want, was, all_of=()):
@@ -659,14 +713,7 @@ def _with_screens(texts, want, was, all_of=()):
             name = rule["output"]
         line = "hl.monitor({ " + ", ".join([f"output = {HL.quote(name)}"] + [f"{k} = {re.sub(chr(10), ' ', _plain_text(x)).strip()}" for k, x in fields.items()
                                                                               if k in (rule or {"fields": ()})["fields"] or x != OFF.get(k)]) + " })  -- " + about
-        t = texts[main]
-        old, own, mons = _in_block(t)
-        mine = [i for i, l in enumerate(mons) if _output(l) == name]
-        mons = [l for i, l in enumerate(mons) if i not in mine] + [line]
-        a, b = block_at(t)
-        block = _block(old, own, mons)
-        texts[main] = t[:a] + block + t[b:] if a is not None else \
-            t + ("" if not t or t.endswith("\n") else "\n") + ("\n" if t.strip() else "") + block + "\n"
+        texts[main] = reblock(texts[main], SCREENS, [l for l in lines_in(texts[main], SCREENS) if _output(l) != name] + [line])
     return texts
 
 
@@ -697,17 +744,23 @@ def plan(changes, text=None, force=()):
     """({path: new text}, {path: text it was}) with those changes. text: hyprland.lua as typed, if it was; force: keys for
     the block even though your config gives them itself."""
     changes = _split(changes)[0]
-    screens = changes.pop(KEEP, None)
+    whole = {k: copy.deepcopy(changes.pop(k)) for k in WHOLE if k in changes}
     main = HS.main_config("lua")
     texts = {}
     disk = HK._read(main)
     texts[main] = disk if text is None else text
     was = dict(texts, **{main: disk})
-    if screens is not None:
+    if whole:
         read = {main: texts[main]}
-        monitor_rules(read)
+        monitor_rules(read)                                # (every file it loads)
         was.update({p: t for p, t in read.items() if p != main})
-        texts = _with_screens(read, screens, _known["screens"], [k[1] for k in force if isinstance(k, tuple)])
+        texts = read
+        if KEEP in whole:
+            texts = _with_screens(texts, whole[KEEP], _known["screens"], [k[1] for k in force if isinstance(k, tuple)])
+        if "rules/all" in whole:
+            texts = APPS.with_rules(texts, whole["rules/all"], _known["rules/all"])
+        if "start/programs" in whole:
+            texts = APPS.with_programs(texts, whole["start/programs"], _known["start/programs"])
     if changes:
         had = set(texts)
         found, block, cuts = sites(texts), {}, {}
@@ -724,15 +777,15 @@ def plan(changes, text=None, force=()):
                 texts[path] = texts[path][:a] + lua + texts[path][b:]
         if block:
             t = texts[main]
-            old, own, mons = _in_block(t)
+            old, own, parts = _in_block(t)
             # (a line of yours in the block with several settings: changed there)
             for key in [k for k in block if k not in old and any(s["key"] == k and s["block"] and s["plain"] for s in found)]:
                 s = next(s for s in reversed(sites({**texts})) if s["key"] == key and s["block"])
                 t = t[:s["from"]] + block.pop(key) + t[s["to"]:]
                 texts[main] = t
-                old, own, mons = _in_block(t)
+                old, own, parts = _in_block(t)
             a, b = block_at(t)
-            new = _block({**old, **block}, own, mons)
+            new = _block({**old, **block}, own, parts)
             if a is None:
                 texts[main] = t + ("" if not t or t.endswith("\n") else "\n") + ("\n" if t.strip() else "") + new + "\n"
             else:
@@ -834,8 +887,18 @@ def _save(changes, text, seen):
         rest = plan({k: v for k, v in changes.items() if k != KEEP}, text)[0] if KEEP in changes else {}
     except OSError as e:
         return False, f"Orb-it can't read {os.path.basename(e.filename or 'your config')}"
+    try:
+        auto = APPS.with_auto(changes["start/programs"], _known["start/programs"]) if "start/programs" in changes else []
+        for p, t in auto:
+            _copy(p)
+            if t is None:
+                os.remove(p)
+            else:
+                HK._put(p, t)
+    except OSError as e:
+        return False, f"Orb-it can't change {os.path.basename(e.filename or 'a program there')}"
     if not new:
-        return True, "Nothing to save"
+        return True, "Saved. The old file is in your backups" if auto else "Nothing to save"
     real = [os.path.realpath(p) for p in new]
     if any(not os.access(r, os.W_OK) or not os.access(os.path.dirname(r), os.W_OK) for r in real):
         return False, "Orb-it isn't allowed to change that file"
@@ -970,6 +1033,6 @@ def put_back(was):
 
 
 def _not_yet(changes):
-    changes = {k: v for k, v in changes.items() if k != KEEP}
+    changes = {k: v for k, v in changes.items() if k not in WHOLE}
     v = now(changes) or {}
     return [k for k in changes if k in v and not same(v[k], changes[k])]

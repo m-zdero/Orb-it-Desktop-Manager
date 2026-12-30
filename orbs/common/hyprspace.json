@@ -16,6 +16,11 @@
 "Tiling layouts, focus, resizing, snapping, tab groups, full screen"
 ],
 [
+"rules",
+"App rules",
+"What each app's windows do"
+],
+[
 "spaces",
 "Workspaces",
 "Switching, the special workspace, where new windows open"
@@ -33,7 +38,7 @@
 [
 "start",
 "Startup",
-"Permissions, notices, lock screen, language"
+"Programs, permissions, notices, lock screen, language"
 ],
 [
 "debug",
@@ -72,6 +77,7 @@
 "Master layout",
 "Scrolling layout"
 ],
+"rules": [],
 "spaces": [
 "Switching",
 "Special workspace",

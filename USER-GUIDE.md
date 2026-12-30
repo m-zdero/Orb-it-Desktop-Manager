@@ -144,6 +144,19 @@ The list on the left has a search box, the **Advanced** switch and the tabs. Wit
 - **hyprland.lua:** type in the file as you would in any editor (Ctrl+Z undoes). Values you change there show on the other tabs, and changes there show in the file. Save checks how it's written first, and goes to the line if something's wrong. If something else changed the file meanwhile, it asks before replacing it.
 - **After an update:** settings that a newer Hyprland adds show under Advanced, in Hyprland's words, until Orb-it has a plain name for them.
 
+### App rules
+
+What an app's windows do: the workspace or screen they open on, floating, their size and place, how solid they are, keeping the screen awake and more.
+
+- **Add a rule:** choose the app. Those with a window open now come first, because then Orb-it knows for sure what the app is called. Then add what it does.
+- **Which rule decides:** every rule that fits an app counts. Where two say something different, the lower one decides. The arrow moves one of Orb-it's own rules up.
+- **When it counts:** looks change straight away. Where and how a window opens counts from the next time it opens.
+- **Rules already in your config** are listed too, and changed where they stand. What a rule holds that Orb-it doesn't show is kept. A rule your config works out by itself (in a loop, say) is only shown.
+
+### Programs that start by themselves
+
+On **Startup**: what your config starts when Hyprland does, each with a switch. Turning one off keeps its line in the config, marked `(off)`. **Add a program** picks an app, and **Add a command** takes anything you'd type in a terminal. If your session also starts what's in `~/.config/autostart`, those are listed too. Changes count from your next login.
+
 ### Screens
 
 The map shows where your screens stand. Drag one to where it stands beside the others. With the keyboard, Page Up and Page Down choose one and the arrows move it. The settings under the map are for the one chosen: resolution, refresh rate, scale, turning, mirroring, variable refresh, colours and HDR.

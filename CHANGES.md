@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-30 09:58
+Hyprspace: rules for apps, and choose which programs start by themselves.
+
 ## 2026-12-30 09:18
 Hyprspace: arrange your screens and set their resolution, scale, refresh rate, mirroring and HDR, with a 15-second safety check.
 
