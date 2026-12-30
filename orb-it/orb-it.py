@@ -233,6 +233,17 @@ entry.bad { border-color: #ff5a6e; }
 textview.txt, textview.txt text { background-color: @bg; color: @text; caret-color: @teal; }
 textview.txt { border: 1px solid @line; border-radius: 8px; padding: 8px 10px; }
 .num { font-size: 14px; }
+.blurb.trial { color: #ffc247; }
+scale { padding: 6px 4px; }
+scale trough { background-image: none; background-color: @line; border: none; border-radius: 3px; min-height: 5px; box-shadow: none; }
+scale highlight { background-image: none; background-color: @teal; border: none; border-radius: 3px; min-height: 5px; }
+scale slider { background-image: none; background-color: @teal; border: none; border-radius: 50%; box-shadow: none;
+               min-width: 14px; min-height: 14px; margin: -5px; }
+scale:disabled highlight, scale:disabled slider { background-color: @control; }
+button.color { background-image: none; background-color: @bg; border: 1px solid @line; border-radius: 8px; box-shadow: none;
+               padding: 3px; min-height: 22px; min-width: 34px; }
+button.color:hover { border-color: @teal; }
+button.color colorswatch, button.color colorswatch overlay { border-radius: 5px; box-shadow: none; border: none; }
 .unit { font-size: 13px; color: #93a1ac; }
 switch { background-image: none; background-color: @line; border: none; border-radius: 12px; min-width: 40px;
          min-height: 22px; padding: 0; font-size: 0; color: transparent; }
@@ -674,12 +685,16 @@ class Window(Gtk.ApplicationWindow):
         GLib.idle_add(lambda: (P.set_system_rings(pages.visible_rings()), False)[1])   # the System icon's rings
         import launchpad
         import mission
+        import kspace_page
+        self.spaces = {}                             # (K-space: its tabs)
         for key, build in (("all", pages.universe), ("trajectory", pages.trajectory),
                            ("launchpad", launchpad.launchpad), ("mission", mission.mission),
                            ("inbox", pages.inbox), ("system", pages.system),
                            ("workspace", pages.workspace), ("time", pages.time_), ("focus", pages.focus),
-                           ("doctor", pages.doctor)):
+                           ("doctor", pages.doctor), ("kspace", kspace_page.kspace)):
             page = build(self)
+            if hasattr(page, "space"):
+                self.spaces[key] = page
             line_up(page)
             narrow_combos(page)
             sw = Gtk.ScrolledWindow()
@@ -818,6 +833,7 @@ class Window(Gtk.ApplicationWindow):
         pages_.pack_start(item("trajectory", "Trajectory", "trajectory"), False, False, 0)
         pages_.pack_start(item("launchpad", "Launchpad", "launchpad"), False, False, 0)
         pages_.pack_start(item("mission", "Mission Control", "mission"), False, False, 0)
+        pages_.pack_start(item("kspace", "K-space", "kspace"), False, False, 0)
         for key in ("inbox", "system", "workspace", "time", "focus"):
             pages_.pack_start(item(key, key.capitalize(), key), False, False, 0)
         doctor = item("doctor", "Doctor", "doctor")
@@ -1217,7 +1233,7 @@ class Window(Gtk.ApplicationWindow):
         return self._navigate(ev)
 
     # -- the keyboard
-    PAGE_KEYS = ("all", "trajectory", "launchpad", "mission", "inbox", "system", "workspace", "time", "focus", "doctor")
+    PAGE_KEYS = ("all", "trajectory", "launchpad", "mission", "kspace", "inbox", "system", "workspace", "time", "focus", "doctor")
     MOVE_KEYS = {Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab, Gdk.KEY_Up, Gdk.KEY_Down, Gdk.KEY_Left, Gdk.KEY_Right,
                  Gdk.KEY_KP_Up, Gdk.KEY_KP_Down, Gdk.KEY_KP_Left, Gdk.KEY_KP_Right, Gdk.KEY_Home, Gdk.KEY_End,
                  Gdk.KEY_Page_Up, Gdk.KEY_Page_Down, Gdk.KEY_F6}
@@ -1686,6 +1702,10 @@ class Window(Gtk.ApplicationWindow):
         # screen (GTK's own looks only inside the card first, and misses the card beside or below)
         if kv in self.ARROWS and not ctrl and not alt and f is not None and self._sheet is None and \
                 not f.get_style_context().has_class("spot") and not isinstance(f, (Gtk.Entry, Gtk.TextView)):
+            if kv in (Gdk.KEY_Right, Gdk.KEY_KP_Right) and getattr(f, "into", None) is not None:
+                self.set_focus(None)
+                f.into().child_focus(Gtk.DirectionType.TAB_FORWARD)      # (a page's own tab: into what it shows)
+                return True
             if isinstance(f, Gtk.Scale) and kv in (Gdk.KEY_Left, Gdk.KEY_Right, Gdk.KEY_KP_Left, Gdk.KEY_KP_Right):
                 return False                      # (a slider: left and right move it)
             self._spatial(f, self.ARROWS[kv])
@@ -1776,6 +1796,9 @@ class App(Gtk.Application):
         if card is not None:
             self.win.go("all")
             GLib.timeout_add(150, lambda: (self.win._scroll_to_top(card), False)[1])   # (once it's laid out)
+        elif page == "shortcuts":                              # (a tab of K-space)
+            self.win.go("kspace")
+            self.win.spaces["kspace"].space["go"]("shortcuts")
         elif page in getattr(self.win, "nav_buttons", {}):
             self.win.go(page)
 

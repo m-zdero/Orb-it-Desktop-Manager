@@ -208,6 +208,25 @@ Turn a step off to skip it, or drag it by its handle (⠿) to move it earlier or
 
 **Back up now** saves the launcher's files and settings to `/customizations/backups` (the latest 5 are kept), and **Restore…** puts a backup back. Open, Restart and Stop are at the top of the page.
 
+## K-space
+
+KDE's own settings for windows, motion, workspaces, screens, keyboard and mouse, and every KDE shortcut, on one page. Workspaces are what KDE calls virtual desktops.
+
+The list on the left has a search box, the **Advanced** switch and the tabs. Without Advanced you see the everyday settings. With it, you see all of them. Search finds any setting, everyday or not. Rest the pointer on a setting to see where KDE keeps it.
+
+- **Change:** nothing happens until you save. The page says how many changes are waiting, and **Undo** takes them back. So does closing Orb-it.
+- **Save** writes them to KDE's own settings and asks KDE to use them. Some need you to sign out and in, and say so. The old files are copied to `~/.config/orbs/kde-backups` first. If KDE doesn't take one, everything goes back as it was and the page says which.
+- **Open** goes to a page of KDE's System Settings, for things that need it: wallpaper, colours, fonts, window rules, and arranging screens.
+- Settings your computer has no use for, such as a touchpad's without a touchpad, aren't shown.
+
+### Shortcuts
+
+Every shortcut KDE knows, grouped by app. Those with keys are listed, and search finds the rest, so you can give them some. Changes here are saved straight away.
+
+- **Change one:** click its keys, hold the new ones for 3 seconds, and confirm. If something else has them, it says what.
+- **Undo a change** with ↺, which goes back to KDE's own keys for it.
+- **Take its keys away** with ×.
+
 ## Universe-all
 
 Universe-all holds the settings every orb shares; a change here applies to the whole suite. The style is saved in `~/.config/orbs/theme.json`.

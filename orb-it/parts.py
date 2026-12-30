@@ -12,7 +12,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
-from gi.repository import Gtk, Gdk, GdkPixbuf, GLib  # noqa: E402
+from gi.repository import Gtk, Gdk, GdkPixbuf, GLib, Pango  # noqa: E402
 
 C = os.environ.get("CUSTOMIZATIONS") or "/customizations"
 CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
@@ -557,6 +557,7 @@ ICONS = {
     "focus": ("#f27fe0", '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/>'),
     "trajectory": ("#ff9f5a", '<path d="M3.5 19.5C6 11 12 6 20 4.5"/><path d="M16.2 3.2 20 4.5l-1.6 3.6"/><circle cx="7.2" cy="13.6" r="2.4" fill="#ff9f5a" stroke="none"/>'),
     "mission": ("#f5a524", '<path d="M3 11h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm0 0a9 9 0 1 1 18 0m0 0v5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2z"/><path d="M21 16v2a4 4 0 0 1-4 4h-5"/>'),
+    "kspace": ("#8ad36b", '<path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h7M15 17h5"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="13" cy="17" r="2"/>'),
     "launchpad": ("#4fb3ff", '<path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/>'),
     "doctor": ("#ff5a6e", '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7"/><path d="M12 10.5v6M9 13.5h6"/>'),
     "close": ("#93a1ac", '<path d="M6 6l12 12M18 6 6 18"/>'),
@@ -913,7 +914,9 @@ def card(title):
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
     box.get_style_context().add_class("card")
     if title:
-        box.pack_start(label(title.upper(), "h"), False, False, 0)
+        h = label(title.upper(), "h")
+        h.set_ellipsize(Pango.EllipsizeMode.END)          # (or a title of several words is given two lines' height)
+        box.pack_start(h, False, False, 0)
     return box
 
 
