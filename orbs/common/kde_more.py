@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import uuid
+import zlib
 import xml.etree.ElementTree as ET
 
 import kde_space as K
@@ -1195,7 +1196,11 @@ class Programs:
                 path = os.path.join(AUTO, p["file"])
                 if p.get("from"):
                     shutil.copyfile(p["from"], path)
-                if p.get("from") or was.get(p["file"], {}).get("on") != p["on"]:
+                elif p.get("new"):
+                    run = p["cmd"].replace("%", "%%")      # (through a shell, as it was typed: Exec has no pipes of its own)
+                    run = 'sh -c "' + re.sub(r'(["`$\\])', lambda m: "\\\\" + ("\\\\" if m.group(1) == "\\" else m.group(1)), run) + '"'
+                    _swap(path, f"[Desktop Entry]\nType=Application\nName={_esc(p['name'])}\nExec={run}\nX-KDE-autostart-after=panel\n")
+                if p.get("from") or p.get("new") or was.get(p["file"], {}).get("on") != p["on"]:
                     self._hide(path, not p["on"])
             for f in set(was) - {p["file"] for p in want}:
                 os.remove(os.path.join(AUTO, f))           # (its copy is in your backups)
@@ -1212,6 +1217,14 @@ class Programs:
         j = next((j for j in range(i + 1, len(ls)) if ls[j].startswith("[")), len(ls))
         body = [l for l in ls[i + 1:j] if not re.match(r"Hidden\s*=", l)]
         _swap(path, "\n".join(ls[:i + 1] + (["Hidden=true"] if off else []) + body + ls[j:]))
+
+
+def starting(a):
+    """One to add: an app of installed(), or {"name", "cmd"} (it gets a launcher of its own there)."""
+    if a.get("path"):
+        return {"file": os.path.basename(a["path"]), "name": a["name"], "on": True, "from": a["path"]}
+    word = re.sub(r"[^\w.-]+", "-", os.path.basename(a["cmd"].split()[0])).strip("-") or "command"
+    return {"file": f"orb-it-{word}-{zlib.crc32(a['cmd'].encode()):08x}.desktop", "name": a["name"], "on": True, "cmd": a["cmd"], "new": True}
 
 
 def installed():

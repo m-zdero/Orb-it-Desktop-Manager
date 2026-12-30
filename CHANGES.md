@@ -1,5 +1,8 @@
 # What's new in Orb-it
 
+## 2026-12-30 09:58
+K-space: add any command to what starts by itself.
+
 ## 2026-12-30 09:17
 K-space: new screen settings go back by themselves if you don't confirm them, even if Orb-it stops.
 

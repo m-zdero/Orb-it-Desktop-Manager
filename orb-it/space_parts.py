@@ -575,8 +575,9 @@ def _wide(w):
 
 
 # ------------------------------------------------------------------ choosing an app
-def choose_app(win, title, text, took, buttons=()):
-    """A sheet with the apps you have, to pick one from: took({"id", "name", "path", "class", …})."""
+def choose_app(win, title, text, took, buttons=(), open_too=False):
+    """A sheet with the apps you have, to pick one from: took({"id", "name", "path", "class", …}). open_too: those with a
+    window open now come first (where they can be asked)."""
     import kde_more as M
     body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
     find = Gtk.SearchEntry()
@@ -611,6 +612,8 @@ def choose_app(win, title, text, took, buttons=()):
                 ic.set_pixel_size(22)
             b.pack_start(ic, False, False, 0)
             b.pack_start(label(a["name"], "rowlabel"), True, True, 0)
+            if a.get("open"):
+                b.pack_end(label("Open now", "sub"), False, False, 0)
             r.add(b)
             r.app = a
             ls.add(r)
@@ -629,7 +632,7 @@ def choose_app(win, title, text, took, buttons=()):
             chose(None, r)
     find.connect("activate", enter)
     find.grab_focus()
-    P.in_background(M.installed, got)
+    P.in_background((lambda: M.installed(True)) if open_too and hasattr(M, "windows") else M.installed, got)
 
 
 # ------------------------------------------------------------------ rules for apps
@@ -641,10 +644,11 @@ def _rules(ctl):
     import kde_more as M
     s = ctl.s
     outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-    outer.pack_start(label("What an app's windows always do, or do when they open. The first rule that fits decides.", "sub", wrap=True), False, False, 0)
+    outer.pack_start(label(getattr(M, "SAID", "What an app's windows always do, or do when they open. The first rule that fits decides."), "sub", wrap=True), False, False, 0)
     lines = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
     outer.pack_start(lines, False, False, 0)
     st = {"v": [], "open": None}
+    hyprland = hasattr(M, "SAID")                          # (there the lower rule decides, and some stand in your own files)
     bottom = Gtk.Box(spacing=10)
     outer.pack_start(bottom, False, False, 0)
     bottom.pack_start(button("Add a rule", lambda: add()), False, False, 0)
@@ -653,9 +657,10 @@ def _rules(ctl):
         _k, name, kind, opens, kw = M.RULE[k]
         x = {"key": k, "name": name, "kind": kind, "win": _shell(ctl), "d": None, **kw}
         if kind in ("Desk", "Screen", "Scheme"):
-            x["kind"] = "Int" if kind == "Screen" else "String"
-            x["options"] = {"Desk": [["Every workspace", ""]] + s["desks"], "Screen": [[n, i] for i, n in enumerate(s["screens"])] or [["Screen 1", 0]],
-                            "Scheme": s["schemes"]}[kind]
+            x["kind"] = "Int" if kind == "Screen" and not hyprland else "String"
+            x["options"] = {"Desk": ([] if hyprland else [["Every workspace", ""]]) + s["desks"],
+                            "Screen": [[n, n if hyprland else i] for i, n in enumerate(s["screens"])] or [["Screen 1", 0]],
+                            "Scheme": s.get("schemes")}[kind]
         return x, opens
 
     def words(k, v):
@@ -686,15 +691,14 @@ def _rules(ctl):
         nm = label(r["name"], "rowlabel")
         nm.set_ellipsize(Pango.EllipsizeMode.END)
         left.pack_start(nm, False, False, 0)
-        does = " · ".join(words(k, v[0]) for k, v in r["set"].items() if k in M.RULE) or "Does nothing yet"
-        if r.get("more"):
-            does += f" · {r['more']} more, kept as {'it is' if r['more'] == 1 else 'they are'}"
+        does = saying(r)
         sm = label(does, "sub")
         sm.set_ellipsize(Pango.EllipsizeMode.END)
         sm.set_tooltip_text(does)
         left.pack_start(sm, False, False, 0)
         top.pack_start(left, True, True, 0)
         is_open = st["open"] == i
+        place = r.get("place", "")                         # (Hyprland: where it's written)
 
         def fold():
             st["open"] = None if is_open else i
@@ -705,8 +709,12 @@ def _rules(ctl):
             sw.set_valign(Gtk.Align.CENTER)
             sw.set_tooltip_text("On or off")
             sw.connect("notify::active", lambda w, _p: (r.__setitem__("on", w.get_active()), tell()))
-        if i:
-            top.pack_start(_tiny("↑", "Sooner: it decides before the one above", lambda: (st["v"].insert(i - 1, st["v"].pop(i)), st.__setitem__("open", None), fill(), tell())), False, False, 0)
+        if i and (not hyprland or place in ("block", "") and st["v"][i - 1].get("place", "") in ("block", "")):
+            top.pack_start(_tiny("↑", getattr(M, "SOONER", "Sooner: it decides before the one above"), lambda: (st["v"].insert(i - 1, st["v"].pop(i)), st.__setitem__("open", None), fill(), tell())), False, False, 0)
+        if place == "fixed":                               # (your config works it out: only shown)
+            top.pack_start(label("Set in your config", "sub"), False, False, 0)
+            box.pack_start(top, False, False, 0)
+            return box
         top.pack_start(button("Done" if is_open else "Change", fold), False, False, 0)
         if s.get("can_off"):
             top.pack_start(sw, False, False, 0)
@@ -716,18 +724,30 @@ def _rules(ctl):
             st["open"] = None
             fill()
             tell()
-        top.pack_start(_tiny("×", "Remove this rule", gone), False, False, 0)
+        if r.get("can_go", True):
+            top.pack_start(_tiny("×", "Remove this rule", gone), False, False, 0)
         box.pack_start(top, False, False, 0)
         if is_open:
             box.pack_start(editor(r, nm, sm), False, False, 0)
         return box
+
+    def saying(r):
+        does = " · ".join(words(k, v[0]) for k, v in r["set"].items() if k in M.RULE) or ("" if r.get("more") else "Does nothing yet")
+        if r.get("more"):
+            does += (" · " if does else "") + f"{r['more']} {'more' if does else 'setting' if r['more'] == 1 else 'settings'}, kept as {'it is' if r['more'] == 1 else 'they are'}"
+        if r.get("only"):
+            does += f" · Only when: {r['only']}"
+        if hyprland and r.get("place") != "fixed" and not r["app"] and not r["title"] and not r.get("only"):
+            does += " · Needs an app or a title"
+        return does
 
     def editor(r, nm, sm):
         ed = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
 
         def resay():
             nm.set_text(r["name"])
-            sm.set_text(" · ".join(words(k, v[0]) for k, v in r["set"].items() if k in M.RULE) or "Does nothing yet")
+            sm.set_text(saying(r))
+            sm.set_tooltip_text(saying(r))
 
         def field(name, key, sub=None):
             def put(v):
@@ -778,13 +798,13 @@ def _rules(ctl):
             k = w.get_active_id()
             if k:
                 _k, _n, kind, opens, kw = M.RULE[k]
-                first = M.FIRST[kind] if not kw.get("options") else kw["options"][0][1]
+                first = getattr(M, "FIRSTS", {}).get(k, M.FIRST[kind] if not kw.get("options") else kw["options"][0][1])
                 if k in ("acceptfocus", "closeable"):
                     first = False
                 if kind == "Screen" or kind == "Desk":
-                    first = spec(k)[0]["options"][-1 if kind == "Desk" else 0][1]
+                    first = spec(k)[0]["options"][-1 if kind == "Desk" and not hyprland else 0][1]
                 if kind == "Point":
-                    first = r.get("seen", {}).get(k) or ("0,0" if k == "position" else "1000,700")
+                    first = r.get("seen", {}).get(k) or ("0,0" if k in ("position", "move") else "1000,700")
                 r["set"][k] = [first, M.APPLY if k in ("position", "size", "desktops", "screen", "maximized") else M.FORCE]
                 fill()
                 tell()
@@ -797,8 +817,9 @@ def _rules(ctl):
         return ed
 
     def new(name, app, how=1, seen=None):
-        st["v"].insert(0, {"id": "", "name": name, "on": True, "app": app, "how": how, "title": "", "thow": 0, "set": {}, "more": 0, "seen": seen or {}})
-        st["open"] = 0
+        at = len(st["v"]) if hyprland else 0               # (where it decides over the others)
+        st["v"].insert(at, {"id": "", "name": name, "on": True, "app": app, "how": how, "title": "", "thow": 0, "set": {}, "more": 0, "seen": seen or {}})
+        st["open"] = at
         fill()
         tell()
 
@@ -818,8 +839,11 @@ def _rules(ctl):
                         seen={"position": f"{round(w.get('x', 0))},{round(w.get('y', 0))}", "size": f"{round(w.get('width', 0))},{round(w.get('height', 0))}"})
                 win.present()
             P.in_background(M.point_at, got)
-        choose_app(win, "A rule for which app?", "Click one of its windows, or choose it here.",
-                   lambda a: new(a["name"], a["class"] or a["id"]), [button("Click a window", point, primary=True)])
+        took = lambda a: new(a["name"], a["class"] or a["id"], seen=a.get("seen"))
+        if hasattr(M, "point_at"):
+            choose_app(win, "A rule for which app?", "Click one of its windows, or choose it here.", took, [button("Click a window", point, primary=True)])
+        else:
+            choose_app(win, "A rule for which app?", "Those with a window open now come first: then Orb-it knows for sure what the app is called.", took, open_too=True)
 
     def show(v):
         mine = [{k: x for k, x in r.items() if k != "seen"} for r in st["v"]]
@@ -835,6 +859,7 @@ def _rules(ctl):
 
 # ------------------------------------------------------------------ programs that start by themselves
 def _programs(ctl):
+    import kde_more as M
     outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
     lines = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
     outer.pack_start(lines, False, False, 0)
@@ -850,25 +875,63 @@ def _programs(ctl):
             lines.pack_start(label("None yet.", "sub"), False, False, 0)
         for i, p in enumerate(st["v"] or []):
             bx = Gtk.Box(spacing=10)
+            sub = p["cmd"] if p.get("cmd") and p["cmd"] != p["name"] else None
+            if not p.get("can", True):                     # (your config works it out: only shown)
+                bx.pack_start(label("Set in your config", "sub"), False, False, 0)
+                lines.pack_start(shown(p["name"], sub, bx), False, False, 0)
+                continue
             sw = Gtk.Switch()
             sw.set_active(p["on"])
             sw.set_valign(Gtk.Align.CENTER)
             sw.connect("notify::active", lambda w, _p, p=p: (p.__setitem__("on", w.get_active()), tell()))
             bx.pack_start(sw, False, False, 0)
             bx.pack_start(_tiny("×", f"{p['name']} doesn't start by itself any more", lambda i=i: (st["v"].pop(i), fill(), tell())), False, False, 0)
-            lines.pack_start(P.row(p["name"], None, bx), False, False, 0)
+            lines.pack_start(shown(p["name"], sub, bx), False, False, 0)
         lines.show_all()
 
+    def shown(name, sub, w):
+        """A row whose words stay on one line (a command can be long)."""
+        r = Gtk.Box(spacing=12)
+        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        left.set_valign(Gtk.Align.CENTER)
+        for t, cls in ((name, "rowlabel"), (sub, "sub")):
+            if t:
+                lb = label(t, cls)
+                lb.set_ellipsize(Pango.EllipsizeMode.END)
+                lb.set_tooltip_text(t)
+                left.pack_start(lb, False, False, 0)
+        r.pack_start(left, True, True, 0)
+        r.pack_end(w, False, False, 0)
+        return r
+
     def took(a):
-        f = os.path.basename(a["path"])
-        if any(p["file"] == f for p in st["v"]):
-            _shell(ctl).say(f"{a['name']} already starts by itself", 4)
+        p = M.starting(a)
+        same = next((x for x in st["v"] if x.get("file", x.get("cmd")) == p.get("file", p.get("cmd"))), None)
+        if same:
+            _shell(ctl).say(f"{a['name']} already starts by itself" if same["on"] else f"{a['name']} is there, turned off", 4)
             return
-        st["v"].append({"file": f, "name": a["name"], "on": True, "from": a["path"]})
+        st["v"].append(p)
         fill()
         tell()
-    bx = Gtk.Box()
+
+    def typed():
+        """A command of your own."""
+        win = _shell(ctl)
+        e = Gtk.Entry()
+        e.get_style_context().add_class("txt")
+        e.set_placeholder_text("For example: nm-applet --indicator")
+
+        def go(*_):
+            c = " ".join(e.get_text().split())
+            if c:
+                win._close_sheet()
+                took({"id": "", "name": c, "path": "", "cmd": c})
+        e.connect("activate", go)
+        win.sheet("Which command starts by itself?", "It runs each time you log in.", e, [button("Add it", go, primary=True)])
+        e.grab_focus()
+    bx = Gtk.Box(spacing=10)
     bx.pack_start(button("Add a program", lambda: choose_app(_shell(ctl), "Which one starts by itself?", None, took)), False, False, 0)
+    bx.pack_start(button("Add a command", typed), False, False, 0)
     outer.pack_start(bx, False, False, 0)
 
     def show(v):
