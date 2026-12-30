@@ -1,5 +1,8 @@
 # What's new in Orb-it
 
+## 2026-12-30 07:41
+sleep settings for low battery, following the Time orb's level. Plus power mode and brightness to k-space.
+
 ## 2026-12-30 00:00
 fixed focus orb jumping
 

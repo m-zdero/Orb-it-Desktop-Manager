@@ -242,6 +242,9 @@ What an app's windows always do, or do when they open: stay on top, open on a ce
 
 **Startup** has the programs that start by themselves, the lock screen, and when the computer dims, sleeps and turns the screen off.
 
+- **Sleep and power:** a laptop has three sets of times: plugged in, on battery, and battery low. Battery low starts where the Time orb's **Battery low** does, once you save a change in that card. The lock screen has one time for all three, because KDE has only one.
+- **Power mode and brightness:** each of the three can also set these (for plugged in and on battery, turn on Advanced). KDE doesn't put yours back afterwards, so if you set one for battery low, set one for plugged in too.
+
 ### Shortcuts
 
 Every shortcut KDE knows, grouped by app. Those with keys are listed, and search finds the rest, so you can give them some. Changes here are saved straight away.

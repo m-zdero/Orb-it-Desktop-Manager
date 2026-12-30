@@ -989,8 +989,9 @@ PRESS = [["Do nothing", 0], ["Sleep", 1], ["Hibernate", 2], ["Shut down", 8], ["
 
 
 class Sleep:
-    WAIT = {"dim": ("DimDisplayWhenIdle", "DimDisplayIdleTimeoutSec", {"AC": 300, "Battery": 120}),
-            "dark": ("TurnOffDisplayWhenIdle", "TurnOffDisplayIdleTimeoutSec", {"AC": 600, "Battery": 300})}
+    WAIT = {"dim": ("DimDisplayWhenIdle", "DimDisplayIdleTimeoutSec", {"AC": 300, "Battery": 120, "LowBattery": 60}),
+            "dark": ("TurnOffDisplayWhenIdle", "TurnOffDisplayIdleTimeoutSec", {"AC": 600, "Battery": 300, "LowBattery": 120})}
+    MODES = [["Power saver", "power-saver"], ["Balanced", "balanced"], ["Performance", "performance"]]
     PM = ("/org/kde/Solid/PowerManagement", "org.kde.Solid.PowerManagement")
 
     def files(self, changes):
@@ -1004,18 +1005,38 @@ class Sleep:
             return [], {}
         specs, v = [], {}
         bat = _battery()
-        for prof, group in [("AC", "Sleep and power" + (", plugged in" if bat else ""))] + ([("Battery", "Sleep and power, on battery")] if bat else []):
+        modes, bright = (self._modes(), self._has_brightness()) if bat else ([], False)
+        for prof, group in [("AC", "Sleep and power" + (", plugged in" if bat else ""))] + \
+                ([("Battery", "Sleep and power, on battery"), ("LowBattery", "Sleep and power, battery low")] if bat else []):
             d = lambda k, x: _get(ctx["cache"], "powerdevilrc", prof + "][Display", k, x)
             s = lambda k, x: _get(ctx["cache"], "powerdevilrc", prof + "][SuspendAndShutdown", k, x)
-            p = f"sleep/{prof}/"
+            p, low = f"sleep/{prof}/", prof == "LowBattery"
+            if low:
+                specs.append(_s(p + "at", "start", group, "Starts below", "Elsewhere", True, sub=low_words(), page="time", read=lambda: f"{low_at()}%"))
+                v[p + "at"] = low_at()
             for f, name in (("dim", "Dim the screen after"), ("dark", "Turn the screen off after")):
                 on, secs, usual = self.WAIT[f]
                 n = int(float(d(secs, usual[prof]))) if _yes(d(on, "true")) else 0
                 specs.append(_s(p + f, "start", group, name, "Int", True, options=_after(n)))
                 v[p + f] = n
-            n = int(float(s("AutoSuspendIdleTimeoutSec", {"AC": 900, "Battery": 600}[prof]))) if int(float(s("AutoSuspendAction", 1))) else 0
+            n = int(float(s("AutoSuspendIdleTimeoutSec", {"AC": 900, "Battery": 600, "LowBattery": 300}[prof]))) if int(float(s("AutoSuspendAction", 1))) else 0
             specs.append(_s(p + "sleep", "start", group, "Sleep after", "Int", True, options=_after(n)))
             v[p + "sleep"] = n
+            if low and self._can_hibernate():
+                specs.append(_s(p + "deep", "start", group, "Hibernate instead of sleeping", "Bool", True, sub="Uses no power. It takes longer to come back"))
+                v[p + "deep"] = int(float(s("AutoSuspendAction", 1))) == 2
+            keeps = "KDE leaves it there afterwards, unless you choose one for plugged in (Advanced)"
+            if modes:
+                m = _get(ctx["cache"], "powerdevilrc", prof + "][Performance", "PowerProfile", "")
+                specs.append(_s(p + "mode", "start", group, "Power mode", "String", low, options=[["Leave it", ""]] + [x for x in self.MODES if x[1] in modes or x[1] == m],
+                                **({"sub": keeps} if low else {})))
+                v[p + "mode"] = m
+            if bright:
+                b = int(float(d("DisplayBrightness", 30 if low else 70))) if _yes(d("UseProfileSpecificDisplayBrightness", "true" if low else "false")) else 0
+                specs.append(_s(p + "bright", "start", group, "Screen brightness", "Int", low,
+                                options=[["Leave it", 0]] + [[f"{x}%", x] for x in sorted({10, 20, 30, 40, 50, 60, 70, 80, 90, 100} | ({b} if b else set()))],
+                                **({"sub": keeps} if low else {})))
+                v[p + "bright"] = b
             if bat:
                 specs.append(_s(p + "lid", "start", group, "Closing the lid", "Int", True, options=PRESS))
                 v[p + "lid"] = int(float(s("LidAction", 1)))
@@ -1025,8 +1046,32 @@ class Sleep:
             v[p + "button"] = int(float(s("PowerButtonAction", 16)))
         return specs, v
 
-    def save(self, changes, now):
+    def _modes(self):
         try:
+            return list(K._call(self.PM[0] + "/Actions/PowerProfile", self.PM[1] + ".Actions.PowerProfile", "profileChoices", None, None, "(as)", self.PM[1])[0])
+        except Exception:
+            return []
+
+    def _has_brightness(self):
+        try:
+            return K._call(self.PM[0] + "/Actions/BrightnessControl", self.PM[1] + ".Actions.BrightnessControl", "brightnessMax", None, None, "(i)", self.PM[1])[0] > 0
+        except Exception:
+            return False
+
+    def _can_hibernate(self):
+        try:
+            return bool(K._call("/org/freedesktop/PowerManagement", "org.freedesktop.PowerManagement", "CanHibernate", None, None, "(b)", "org.freedesktop.PowerManagement")[0])
+        except Exception:
+            return False
+
+    def hidden(self, key, value):
+        return key.endswith("/deep") and not value(key[:-4] + "sleep")
+
+    def save(self, changes, now):
+        v_ = {**now, **changes}
+        try:
+            if any(k.startswith("sleep/LowBattery/") for k in changes):
+                low_follows()
             for k, v in changes.items():
                 _x, prof, f = k.split("/")
                 one = lambda key, text, sect="SuspendAndShutdown": _put("powerdevilrc", f"{prof}][{sect}", key, text)
@@ -1037,20 +1082,67 @@ class Sleep:
                         one(secs, str(int(v)), "Display")
                 elif f == "sleep":
                     if not v or not now.get(k):
-                        one("AutoSuspendAction", "1" if v else "0")
+                        one("AutoSuspendAction", ("2" if v_.get(f"sleep/{prof}/deep") else "1") if v else "0")
                     if v:
                         one("AutoSuspendIdleTimeoutSec", str(int(v)))
+                elif f == "deep":
+                    if v_.get(f"sleep/{prof}/sleep"):
+                        one("AutoSuspendAction", "2" if v else "1")
+                elif f == "mode":
+                    one("PowerProfile", v, "Performance")
+                elif f == "bright":
+                    one("UseProfileSpecificDisplayBrightness", "true" if v else "false", "Display")
+                    if v:
+                        one("DisplayBrightness", str(int(v)), "Display")
                 elif f == "lidmore":
                     one("InhibitLidActionWhenExternalMonitorPresent", "true" if v else "false")
                 else:
                     one("LidAction" if f == "lid" else "PowerButtonAction", str(int(v)))
         except Exception as e:
             return [f"sleep and power ({str(e)[:120]})"]
+        return [] if self.again() else ["sleep and power right away (it starts at your next login)"]
+
+    def again(self):
+        """KDE reads them again."""
         try:
             K._call(self.PM[0], self.PM[1], "refreshStatus", svc=self.PM[1])
+            return True
         except Exception:
-            return ["sleep and power right away (it starts at your next login)"]
-        return []
+            return False
+
+
+def low_at():
+    """The Time orb's "Battery low", in percent."""
+    try:
+        with open(os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "time-orb", "settings.json"), encoding="utf-8") as f:
+            n = json.load(f).get("battery_low")
+    except (OSError, ValueError, AttributeError):
+        n = None
+    return n if isinstance(n, int) and not isinstance(n, bool) else 25
+
+
+def _level(at):
+    """KDE counts a level as low itself; the orb only what's below it."""
+    return max(int(float(_get({}, "powerdevilrc", "BatteryManagement", "BatteryCriticalLevel", 5))), at - 1)
+
+
+def _kde_low():
+    return int(float(_get({}, "powerdevilrc", "BatteryManagement", "BatteryLowLevel", 10)))
+
+
+def low_words():
+    """Where that comes from, for the page, and whether KDE goes by it yet."""
+    return "The Time orb's Battery low" + ("" if _kde_low() == _level(low_at()) else f". KDE's is {_kde_low()}% until you save a change in this card")
+
+
+def low_follows(was=None):
+    """KDE's "battery low" starts where the Time orb's does. was: the orb's until now: only if KDE's went by it."""
+    if was is not None and _kde_low() != _level(was):
+        return
+    if _kde_low() != _level(low_at()):
+        _put("powerdevilrc", "BatteryManagement", "BatteryLowLevel", str(_level(low_at())))
+        if was is not None:
+            PARTS["sleep"].again()
 
 
 # ================================================================== programs that start by themselves

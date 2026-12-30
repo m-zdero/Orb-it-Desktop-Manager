@@ -5354,7 +5354,23 @@ def time_(win):
     bt.pack_start(row("Battery moon", "Dynamic: only while charging or low. The open panel always "
                       "shows the battery",
                       choice_combo(TIME, "battery_moon", modes)), False, False, 0)
-    bt.pack_start(row("Battery low @", None, P.number(TIME, "battery_low", 5, 50, unit="%")),
+    low = P.number(TIME, "battery_low", 5, 50, unit="%")
+    was = [TIME.get("battery_low")]
+
+    def low_changed(*_):
+        """KDE's own "battery low" goes along, once K-space's times for it have been saved."""
+        old, was[0] = was[0], TIME.get("battery_low")
+
+        def go():
+            import kde_more
+            kde_more.low_follows(old)
+        if old != was[0]:
+            try:
+                go()
+            except Exception as e:
+                win.say(f"KDE didn't take the new level ({e})", 5, error=True)
+    low.spin.connect_after("value-changed", low_changed)
+    bt.pack_start(row("Battery low @", None, low),
                   False, False, 0)
     left.pack_start(bt, False, False, 0)
 

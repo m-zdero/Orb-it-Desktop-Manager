@@ -44,10 +44,10 @@ def _batch(name):
                 self.set_wrap_width(1)
                 return False
 
-            def gone(*_):                               # (taken away before then: nothing to put back)
-                if getattr(self, "_wrap_back", 0):
-                    GLib.source_remove(self._wrap_back)
-                    self._wrap_back = 0
+            def gone(w):                                # (taken away before then: nothing to put back)
+                if getattr(w, "_wrap_back", 0):
+                    GLib.source_remove(w._wrap_back)
+                    w._wrap_back = 0
             self._wrap_back = GLib.idle_add(back)
             if not getattr(self, "_wrap_watch", False):
                 self._wrap_watch = True

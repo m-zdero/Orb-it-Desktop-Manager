@@ -856,5 +856,15 @@ def _programs(ctl):
     return outer, show
 
 
+def _elsewhere(ctl):
+    """Something set on another page of Orb-it: what it is now, and the way there."""
+    box = Gtk.Box(spacing=10)
+    words = label("", "rowlabel")
+    box.pack_start(words, False, False, 0)
+    box.pack_start(button("Change", lambda *_: _shell(ctl).go(ctl.s["page"])), False, False, 0)
+    box.connect("map", lambda *_: words.set_text(ctl.s["read"]()))
+    return box, lambda v: words.set_text(ctl.s["read"]())
+
+
 PARTS.update({"Picture": _picture, "Folder": _folder, "Font": _font, "Time": _time, "Point": _point, "Screens": _screens,
-              "Rules": _rules, "Programs": _programs})
+              "Rules": _rules, "Programs": _programs, "Elsewhere": _elsewhere})
