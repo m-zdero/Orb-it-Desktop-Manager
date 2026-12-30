@@ -1,5 +1,8 @@
 # What's new in Orb-it
 
+## 2026-12-30 10:38
+K-space: the lists for each touchpad gesture are all one size.
+
 ## 2026-12-30 10:33
 K-space: add your own touchpad gestures, and set how long window effects take.
 
