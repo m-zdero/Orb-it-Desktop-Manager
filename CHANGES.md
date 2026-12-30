@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-29 23:23
+updated hyprspace icon
+
 ## 2026-12-29 23:04
 added desktop environment controls straight in orb-it
 
