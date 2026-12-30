@@ -153,6 +153,19 @@ On **Motion**: how windows open, close and move, how workspaces change, and how 
 - **How it moves:** choose one, or drag the two round handles in the picture to shape your own. The dot beside it moves the same way. A spring takes the time it needs, so it has no length to set.
 - **Quicker** and **Slower** change the length of every animation at once.
 
+### Each workspace
+
+On **Workspaces**: settings that only some workspaces have, such as the screen it stays on, its name, its layout, its gaps, or being there even when it's empty. **Choose a workspace**, then add what it should have. **×** beside a setting makes it like everywhere else again.
+
+- Besides one workspace, you can choose every workspace on a screen, or any with a single tiled window. Give the last one gaps of 0 for no gaps when there's only one window.
+- Where two say something different, the lower one decides.
+
+### Each device
+
+On **Keyboard & mouse**: settings for one mouse, touchpad, keyboard, touchscreen or drawing tablet. Anything you don't add goes by the settings on the rest of the page. **Use it** turns a device off, but not the only keyboard or the only thing that moves the pointer.
+
+Both count when you save. Those already in your config are listed and changed where they stand.
+
 ### Touchpad gestures
 
 On **Keyboard & mouse**, under **What gestures do**: what a swipe or a pinch with three to five fingers does. It can change workspace, show the special workspace, move, resize or close a window, make it full screen, zoom, open an orb or Mission Control, or run a command. You can ask for a key to be held too.

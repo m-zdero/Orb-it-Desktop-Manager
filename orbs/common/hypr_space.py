@@ -30,6 +30,7 @@ import sys
 import time
 
 import hypr_apps as APPS
+import hypr_each as EACH
 import hypr_moves as MOVES
 import hypr_keys as HK
 import hypr_lines as HL
@@ -48,7 +49,8 @@ BAR = "-- " + "=" * 66
 OWN = "-- ---- Your own lines ----"
 KEEP = "screens/all"               # (once saved, the page asks if the picture is fine, and puts it back if not)
 ANIM, GEST = "motion/animations", "input/gestures"
-WHOLE = (KEEP, "rules/all", "start/programs", ANIM, GEST)  # (settings that are several lines of the config)
+WSPS, DEVS = "spaces/each", "input/each"
+WHOLE = (KEEP, "rules/all", "start/programs", ANIM, GEST, WSPS, DEVS)      # (settings that are several lines of the config)
 LIVE = (ANIM,)                                             # (those of them that are tried out too)
 MONITOR = re.compile(r"(?<![\w.:])(?:(hl\s*\.\s*monitor)\s*([({])|(require)\s*\(?\s*(?=x))")
 CALL = re.compile(r"(?<![\w.:])(?:(hl\s*\.\s*config)\s*([({])|(require)\s*\(?\s*(?=x))")
@@ -70,10 +72,11 @@ def tabs():
 
 
 def groups(tab):
-    mine = list(dict.fromkeys(s["group"] for s in _known["tools"] if s["tab"] == tab and s["key"] != GEST))
+    mine = list(dict.fromkeys(s["group"] for s in _known["tools"] if s["tab"] == tab and s["key"] not in (GEST, DEVS)))
     rest = [g for g in _groups(tab) if g not in mine]
-    if tab == "input" and spec(GEST):                      # (beside the settings of the swipes)
-        rest.insert(rest.index("Gestures and swipes") if "Gestures and swipes" in rest else 0, MOVES.GESTURES[1])
+    if tab == "input":                                     # (beside the settings of the swipes)
+        at = rest.index("Gestures and swipes") if "Gestures and swipes" in rest else 0
+        rest[at:at] = [g for k, g in ((DEVS, EACH.DEVICES.part[1]), (GEST, MOVES.GESTURES[1])) if spec(k)]
     return mine + rest
 
 
@@ -264,7 +267,7 @@ def settings():
         _known["screens"] = screens
         more = {**more, KEEP: screens}
     for key, load in (("start/programs", _load_programs), ("rules/all", lambda: _load_rules(screens if one else {})),
-                      (GEST, _load_gestures), (ANIM, _load_animations)):
+                      (GEST, _load_gestures), (ANIM, _load_animations), (WSPS, lambda: _load_spaces(screens if one else {})), (DEVS, _load_devices)):
         _known[key] = None
         try:
             one_, v_ = load()
@@ -366,6 +369,20 @@ def _load_animations():
 def _load_gestures():
     return {"key": GEST, "tab": "input", "group": MOVES.GESTURES[1], "name": MOVES.GESTURES[1], "kind": "Gestures", "everyday": True, "bare": True}, \
         MOVES.gestures({})
+
+
+def _load_spaces(screens):
+    h = DT.hypr()
+    all_ = (h.all_monitors() if h is not None else None) or []
+    EACH.SPACES.screens = [[m["name"], SC.selector(m, all_)] for m in all_ if m.get("name")]
+    return {"key": WSPS, "tab": "spaces", "group": EACH.SPACES.part[1], "name": EACH.SPACES.part[1], "kind": "Each", "everyday": True, "wide": True,
+            "each": EACH.SPACES}, EACH.SPACES.read({})
+
+
+def _load_devices():
+    EACH.DEVICES.look()
+    return {"key": DEVS, "tab": "input", "group": EACH.DEVICES.part[1], "name": EACH.DEVICES.part[1], "kind": "Each", "everyday": True, "bare": True,
+            "each": EACH.DEVICES}, EACH.DEVICES.read({})
 
 
 LIT = re.compile(r'''\s*(?:(?P<num>-?(?:0[xX][0-9a-fA-F]+|\d*\.?\d+(?:[eE][-+]?\d+)?))|(?P<word>true|false)|"(?P<dq>(?:\\.|[^"\\\n])*)"|'(?P<sq>(?:\\.|[^'\\\n])*)')\s*''')
@@ -631,7 +648,7 @@ ONE = re.compile(r"^hl\.config\(\{ .* \}\)\s*(--.*)?$")
 
 SCREENS = ("screens", "Your screens")
 PARTS = {SCREENS: re.compile(r"^hl\.monitor\(\{ .* \}\)\s*(--.*)?$"),     # (the tab, the heading: what their lines look like)
-         MOVES.MOTION: MOVES.ANIM_LINE, APPS.RULES: APPS.RULE_LINE, MOVES.GESTURES: MOVES.GEST_LINE, APPS.START: APPS.START_LINE}
+         EACH.SPACES.part: EACH.SPACES.line, EACH.DEVICES.part: EACH.DEVICES.line, MOVES.MOTION: MOVES.ANIM_LINE, APPS.RULES: APPS.RULE_LINE, MOVES.GESTURES: MOVES.GEST_LINE, APPS.START: APPS.START_LINE}
 
 
 def _headings(tab):
@@ -789,6 +806,9 @@ def plan(changes, text=None, force=()):
             texts = MOVES.with_animations(texts, whole[ANIM], _known[ANIM], _known["curves"])
         if GEST in whole:
             texts = MOVES.with_gestures(texts, whole[GEST], _known[GEST])
+        for k, e in ((WSPS, EACH.SPACES), (DEVS, EACH.DEVICES)):
+            if k in whole:
+                texts = e.write(texts, whole[k], _known[k])
     if changes:
         had = set(texts)
         found, block, cuts = sites(texts), {}, {}
