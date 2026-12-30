@@ -344,8 +344,8 @@ class Pomodoro(Gtk.Window):
                                        f"Plans {self.settings['work_start']}–{self.settings['work_end']} around your events",
                                        "calendar")
         self.plan_hint = label("", "plan-note")             # (nothing planned: said here, with no empty column)
-        self.plan_hint.set_line_wrap(True)
-        self.plan_hint.set_max_width_chars(40)
+        # (its lines are broken by hand: a label that wraps by itself is measured at one width and drawn at another, and
+        # the line it doesn't need in the end made the whole panel jump up and down at every tick)
         self.plan_hint.set_no_show_all(True)
         ctrl.pack_start(self.plan_hint, False, False, 0)
         self._plan_has = True                               # today's plan has rows to show
@@ -366,8 +366,6 @@ class Pomodoro(Gtk.Window):
         self.plan_rows.set_margin_top(6)
         self.plan_col.pack_start(self.plan_rows, False, False, 0)
         self.plan_note = label("", "plan-note")
-        self.plan_note.set_line_wrap(True)
-        self.plan_note.set_max_width_chars(40)
         self.plan_note.set_margin_top(4)
         self.plan_col.pack_start(self.plan_note, False, False, 0)
         self.body.add_block(self.ring_col)
@@ -1100,9 +1098,10 @@ class Pomodoro(Gtk.Window):
         plan = self._plan(now)
         has = bool(plan)
         if not has:                                       # nothing to list: a line under "Follow my calendar"
-            self.plan_hint.set_text(("No calendar found: the plan uses your work hours. " if self.cal_found is False
-                                     else "") + "Nothing more planned today (work hours "
-                                    f"{self.settings['work_start']}–{self.settings['work_end']}).")
+            hint = ("No calendar found: the plan uses your work hours.\n" if self.cal_found is False else "") + \
+                f"Nothing more planned today (work hours {self.settings['work_start']}–{self.settings['work_end']})."
+            if hint != self.plan_hint.get_text():
+                self.plan_hint.set_text(hint)
         if has != self._plan_has:
             self._plan_has = has
             if self._show_plan_col() and self.open:
@@ -1113,12 +1112,13 @@ class Pomodoro(Gtk.Window):
         self.plan_count.set_text(f"{upcoming_focus} focus session{'s' if upcoming_focus != 1 else ''} to go"
                                  if upcoming_focus else "")
         if self.cal_found is False:
-            note = "No calendar found, so the plan only uses your work hours."
+            note = "No calendar found, so the\nplan only uses your work hours."
         elif not plan:
-            note = f"Nothing more planned today (work hours {self.settings['work_start']}–{self.settings['work_end']})."
+            note = f"Nothing more planned today\n(work hours {self.settings['work_start']}–{self.settings['work_end']})."
         else:
             note = ""
-        self.plan_note.set_text(note)
+        if note != self.plan_note.get_text():
+            self.plan_note.set_text(note)
         self.plan_note.set_visible(bool(note))
         full, with_more = self._plan_capacity()
         if len(plan) <= full:

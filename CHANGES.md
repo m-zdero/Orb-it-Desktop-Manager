@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-30 00:01
+fixed focus orb jumping
+
 ## 2026-12-29 23:45
 added wallpaper, night light, lock screen, and sleep timer controls.
 
