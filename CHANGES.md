@@ -1,5 +1,8 @@
 # What's new in Orb-it
 
+## 2026-12-30 00:00
+fixed focus orb jumping
+
 ## 2026-12-29 23:23
 updated k-space icon
 
