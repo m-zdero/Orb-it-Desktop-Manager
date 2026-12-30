@@ -10,7 +10,7 @@ This is the `hyprland` branch: Orb-it made for Hyprland, built on Hyprland's own
 - **Time orb:** the clock, with a calendar, weather, the moon, what's playing and the tray. Super+F11.
 - **Focus orb:** a focus timer with breaks. Super+F12.
 - **Orb-it:** where the orbs go on each screen (the Trajectory map), their colours and rings, and the Doctor, which checks everything and fixes what it safely can.
-- **Hyprspace:** a page in Orb-it for Hyprland itself: its settings, your shortcuts, rules for apps, what starts by itself, your screens, the wallpaper, lock screen, sleep timers and night light, and `hyprland.lua` to type in.
+- **Hyprspace:** a page in Orb-it for Hyprland itself: its settings, each animation, touchpad gestures, your shortcuts, rules for apps, what starts by itself, your screens, the wallpaper, lock screen, sleep timers and night light, and `hyprland.lua` to type in.
 - **Mission Control:** one box for everything (apps, files, folders, settings, sums and `$` commands), built on Ulauncher. Super.
 - **Launchpad:** a dock that rests as Launchpad's rocket orb and opens out when you point at it: your apps either side of the rocket (the rocket opens the app grid).
 - **Lines:** a line icon theme that draws a matching icon for every app you install.

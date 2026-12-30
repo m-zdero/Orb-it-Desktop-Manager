@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-30 10:33
+Hyprspace: set each animation your way, and choose what touchpad gestures do.
+
 ## 2026-12-30 09:58
 Hyprspace: rules for apps, and choose which programs start by themselves.
 

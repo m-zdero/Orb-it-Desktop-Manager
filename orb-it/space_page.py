@@ -409,6 +409,7 @@ class LuaEditor(Gtk.Box):
 
 
 import space_parts                                 # noqa: E402,F401  (it needs what's above, and fills PARTS)
+import space_moves                                 # noqa: E402,F401  (the same)
 
 
 def build(win, E, icon, title, blurb, extra=None, file_tab=None, saved_in=""):
@@ -525,7 +526,7 @@ def build(win, E, icon, title, blurb, extra=None, file_tab=None, saved_in=""):
         undo_b.set_sensitive(d)
         save_b.set_sensitive(d)
         for w in words:
-            w.set_text(say or (f"{n} change{'' if n == 1 else 's'} {'on trial' if tries and set(st['changes']) - set(getattr(E, 'WHOLE', ())) else 'to save'}" if n else
+            w.set_text(say or (f"{n} change{'' if n == 1 else 's'} {'on trial' if tries and set(st['changes']) - (set(getattr(E, 'WHOLE', ())) - set(getattr(E, 'LIVE', ()))) else 'to save'}" if n else
                                f"{file_tab} is edited. Save to keep it" if d else blurb))
             c = w.get_style_context()
             (c.add_class if d else c.remove_class)("trial")

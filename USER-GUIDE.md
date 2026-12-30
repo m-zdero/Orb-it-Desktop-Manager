@@ -144,6 +144,23 @@ The list on the left has a search box, the **Advanced** switch and the tabs. Wit
 - **hyprland.lua:** type in the file as you would in any editor (Ctrl+Z undoes). Values you change there show on the other tabs, and changes there show in the file. Save checks how it's written first, and goes to the line if something's wrong. If something else changed the file meanwhile, it asks before replacing it.
 - **After an update:** settings that a newer Hyprland adds show under Advanced, in Hyprland's words, until Orb-it has a plain name for them.
 
+### Each animation
+
+On **Motion**: how windows open, close and move, how workspaces change, and how panels and menus come and go. Each has a switch, and **Change** has the rest. **Show them all** lists the smaller ones too, such as shadows and dimming.
+
+- **Try:** each change shows on the desktop straight away. Undo takes it back, and Save keeps it.
+- **As another, or its own way:** opening goes as Windows does until you change it, for example. If some below go their own way, a change above doesn't reach them, and the page says so: **Make them follow** puts them back in line.
+- **How it moves:** choose one, or drag the two round handles in the picture to shape your own. The dot beside it moves the same way. A spring takes the time it needs, so it has no length to set.
+- **Quicker** and **Slower** change the length of every animation at once.
+
+### Touchpad gestures
+
+On **Keyboard & mouse**, under **What gestures do**: what a swipe or a pinch with three to five fingers does. It can change workspace, show the special workspace, move, resize or close a window, make it full screen, zoom, open an orb or Mission Control, or run a command. You can ask for a key to be held too.
+
+- **Two the same:** a wide movement (sideways) and an exact one (left) with the same fingers can both be there: the exact one goes first. Two that are the same can't, and the page says which.
+- **When it counts:** when you save.
+- **Your own:** gestures already in your config are listed, and changed where they stand. One that runs Lua of yours keeps it.
+
 ### App rules
 
 What an app's windows do: the workspace or screen they open on, floating, their size and place, how solid they are, keeping the screen awake and more.

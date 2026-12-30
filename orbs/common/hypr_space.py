@@ -30,6 +30,7 @@ import sys
 import time
 
 import hypr_apps as APPS
+import hypr_moves as MOVES
 import hypr_keys as HK
 import hypr_lines as HL
 import hypr_screens as SC
@@ -46,7 +47,9 @@ INTRO = ["-- Orb-it saves your Hyprspace settings here. You can edit the values 
 BAR = "-- " + "=" * 66
 OWN = "-- ---- Your own lines ----"
 KEEP = "screens/all"               # (once saved, the page asks if the picture is fine, and puts it back if not)
-WHOLE = (KEEP, "rules/all", "start/programs")              # (settings that are several lines of the config)
+ANIM, GEST = "motion/animations", "input/gestures"
+WHOLE = (KEEP, "rules/all", "start/programs", ANIM, GEST)  # (settings that are several lines of the config)
+LIVE = (ANIM,)                                             # (those of them that are tried out too)
 MONITOR = re.compile(r"(?<![\w.:])(?:(hl\s*\.\s*monitor)\s*([({])|(require)\s*\(?\s*(?=x))")
 CALL = re.compile(r"(?<![\w.:])(?:(hl\s*\.\s*config)\s*([({])|(require)\s*\(?\s*(?=x))")
 OPENS, SHUTS = {"function", "if", "do", "repeat"}, {"end", "until"}
@@ -67,8 +70,11 @@ def tabs():
 
 
 def groups(tab):
-    mine = list(dict.fromkeys(s["group"] for s in _known["tools"] if s["tab"] == tab))
-    return mine + [g for g in _groups(tab) if g not in mine]
+    mine = list(dict.fromkeys(s["group"] for s in _known["tools"] if s["tab"] == tab and s["key"] != GEST))
+    rest = [g for g in _groups(tab) if g not in mine]
+    if tab == "input" and spec(GEST):                      # (beside the settings of the swipes)
+        rest.insert(rest.index("Gestures and swipes") if "Gestures and swipes" in rest else 0, MOVES.GESTURES[1])
+    return mine + rest
 
 
 def _groups(tab):
@@ -257,11 +263,15 @@ def settings():
         _known["tools"] = [one] + _known["tools"]
         _known["screens"] = screens
         more = {**more, KEEP: screens}
-    for key, load in (("start/programs", _load_programs), ("rules/all", lambda: _load_rules(screens if one else {}))):
+    for key, load in (("start/programs", _load_programs), ("rules/all", lambda: _load_rules(screens if one else {})),
+                      (GEST, _load_gestures), (ANIM, _load_animations)):
+        _known[key] = None
         try:
             one_, v_ = load()
         except Exception as e:
             print(f"Hyprspace: {key}: {e!r}")
+            continue
+        if v_ is None:                                     # (this Hyprland can't say)
             continue
         _known["tools"] = [one_] + _known["tools"]
         _known[key] = v_
@@ -343,6 +353,19 @@ def _load_rules(screens):
 def _load_programs():
     return {"key": "start/programs", "tab": "start", "group": APPS.START[1], "name": APPS.START[1], "kind": "Programs", "everyday": True, "bare": True}, \
         APPS.programs({})
+
+
+def _load_animations():
+    texts = {}
+    v, known = MOVES.animations(texts)
+    _known["curves"] = known
+    return {"key": ANIM, "tab": "motion", "group": MOVES.MOTION[1], "name": MOVES.MOTION[1], "kind": "Animations", "everyday": True, "wide": True,
+            "known": known, "stuck": MOVES.stuck(texts)}, v
+
+
+def _load_gestures():
+    return {"key": GEST, "tab": "input", "group": MOVES.GESTURES[1], "name": MOVES.GESTURES[1], "kind": "Gestures", "everyday": True, "bare": True}, \
+        MOVES.gestures({})
 
 
 LIT = re.compile(r'''\s*(?:(?P<num>-?(?:0[xX][0-9a-fA-F]+|\d*\.?\d+(?:[eE][-+]?\d+)?))|(?P<word>true|false)|"(?P<dq>(?:\\.|[^"\\\n])*)"|'(?P<sq>(?:\\.|[^'\\\n])*)')\s*''')
@@ -430,13 +453,14 @@ def try_out(changes):
         HT.try_out(more, _known["was"])
         if not changes:
             return True, ""
+    moves = changes.get(ANIM)
     changes = {k: v for k, v in changes.items() if k not in WHOLE}     # (those wait for Save)
     h = DT.hypr()
     if h is None:
         return False, "Hyprland didn't answer"
-    if not changes:
+    if not changes and not moves:
         return True, ""
-    out = h.ask("eval " + " ".join(_call(k, to_lua(spec(k)["kind"], v)) for k, v in changes.items()), timeout=3.0)
+    out = h.ask("eval " + " ".join((MOVES.tries(moves) if moves else []) + [_call(k, to_lua(spec(k)["kind"], v)) for k, v in changes.items()]), timeout=3.0)
     if out is None:
         return False, "Hyprland didn't answer"
     return (True, "") if out.strip().lower().startswith("ok") else (False, _short(out))
@@ -607,7 +631,7 @@ ONE = re.compile(r"^hl\.config\(\{ .* \}\)\s*(--.*)?$")
 
 SCREENS = ("screens", "Your screens")
 PARTS = {SCREENS: re.compile(r"^hl\.monitor\(\{ .* \}\)\s*(--.*)?$"),     # (the tab, the heading: what their lines look like)
-         APPS.RULES: APPS.RULE_LINE, APPS.START: APPS.START_LINE}
+         MOVES.MOTION: MOVES.ANIM_LINE, APPS.RULES: APPS.RULE_LINE, MOVES.GESTURES: MOVES.GEST_LINE, APPS.START: APPS.START_LINE}
 
 
 def _headings(tab):
@@ -761,6 +785,10 @@ def plan(changes, text=None, force=()):
             texts = APPS.with_rules(texts, whole["rules/all"], _known["rules/all"])
         if "start/programs" in whole:
             texts = APPS.with_programs(texts, whole["start/programs"], _known["start/programs"])
+        if ANIM in whole:
+            texts = MOVES.with_animations(texts, whole[ANIM], _known[ANIM], _known["curves"])
+        if GEST in whole:
+            texts = MOVES.with_gestures(texts, whole[GEST], _known[GEST])
     if changes:
         had = set(texts)
         found, block, cuts = sites(texts), {}, {}
@@ -880,6 +908,9 @@ def save(changes, text=None, seen=None):
 
 def _save(changes, text, seen):
     """Hyprland's own settings: (ok, what happened)."""
+    two = MOVES.clash(changes[GEST]) if GEST in changes and not MOVES.clash(_known[GEST] or []) else None
+    if two:
+        return False, f"Two gestures are the same movement: {MOVES.words(two[0])[0]}, and {MOVES.words(two[1])[0]}. Change or remove one"
     try:
         if text is not None and seen is not None and HK._read(HS.main_config("lua")) != seen:
             return False, "changed"

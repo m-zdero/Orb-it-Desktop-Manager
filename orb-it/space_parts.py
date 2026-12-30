@@ -958,6 +958,105 @@ def _programs(ctl):
     return outer, show
 
 
+# ------------------------------------------------------------------ what the touchpad's gestures do
+def _gestures(ctl):
+    import hypr_moves as M
+    s = ctl.s
+    does = s.get("does") or M.DOES
+    outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+    outer.pack_start(label(M.SAID, "sub", wrap=True), False, False, 0)
+    lines = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+    outer.pack_start(lines, False, False, 0)
+    st = {"v": [], "open": None}
+
+    def tell():
+        ctl._changed(copy.deepcopy(st["v"]))
+
+    def said(g):
+        how, what = M.words(g, does)
+        two = M.clash(st["v"])
+        return how, what if not two or g not in two else what + " · The same movement as another one here: change or remove one"
+
+    def fill():
+        for ch in lines.get_children():
+            lines.remove(ch)
+        if not st["v"]:
+            lines.pack_start(label("None yet.", "sub"), False, False, 0)
+        for i, g in enumerate(st["v"]):
+            lines.pack_start(line(i, g), False, False, 0)
+        lines.show_all()
+
+    def line(i, g):
+        if g["place"] == "fixed":                          # (only shown)
+            r = Gtk.Box(spacing=10)
+            r.set_tooltip_text(M.FIXED)
+            r.pack_start(label(said(g)[0], "sub", wrap=True), True, True, 0)
+            r.pack_end(label(f"{said(g)[1]} ({M.FIXED})" if M.MODS else said(g)[1], "sub"), False, False, 0)
+            return r
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.get_style_context().add_class("rulebox")
+        top = Gtk.Box(spacing=10)
+        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        for t, cls in zip(said(g), ("rowlabel", "sub")):
+            left.pack_start(label(t, cls, wrap=True), False, False, 0)
+        top.pack_start(left, True, True, 0)
+        box.pack_start(top, False, False, 0)
+        is_open = st["open"] == i
+        b = button("Done" if is_open else "Change", lambda: (st.__setitem__("open", None if is_open else i), fill()))
+        b.set_valign(Gtk.Align.CENTER)
+        top.pack_start(b, False, False, 0)
+        if g["can_go"]:
+            x = _tiny("×", "Remove this gesture", lambda: (st["v"].pop(i), st.__setitem__("open", None), fill(), tell()))
+            x.set_valign(Gtk.Align.CENTER)
+            top.pack_start(x, False, False, 0)
+        if is_open:
+            box.pack_start(editor(g), False, False, 0)
+        return box
+
+    def editor(g):
+        ed = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+
+        def pick(name, key, options, kind="String"):
+            def put(v):
+                g[key] = v
+                if key == "act":
+                    g["arg"] = "2" if v == "zoom" else ""
+                GLib.idle_add(lambda: (fill(), False)[1])
+                tell()
+            c = Control({"key": key, "name": name, "kind": kind, "options": options, "win": _shell(ctl)}, g[key], put)
+            ed.pack_start(P.row(name, None, c.box), False, False, 0)
+        pick("Fingers", "fingers", [[str(n), n] for n in range(M.FINGERS[0], M.FINGERS[1] + 1)], "Int")
+        pick("Which way", "dir", M.DIRS)
+        if M.MODS:
+            pick("While holding", "mods", M.MODS)
+        pick("What it does", "act", does + ([["Something of your own", "own"]] if g["act"] == "own" else []))
+        if g["act"] in M.LEADS:
+            def put(v):
+                g["arg"] = v
+                fill()
+                tell()
+            c = Control({"key": "arg", "name": "arg", "kind": "String", "win": _shell(ctl)}, g["arg"], put)
+            ed.pack_start(P.row(M.LEADS[g["act"]], None, c.box), False, False, 0)
+        return ed
+
+    def add():
+        st["v"].append(M.fresh(st["v"]))
+        st["open"] = len(st["v"]) - 1
+        fill()
+        tell()
+    bx = Gtk.Box()
+    bx.pack_start(button("Add a gesture", add), False, False, 0)
+    outer.pack_start(bx, False, False, 0)
+
+    def show(v):
+        if v != st["v"]:
+            st["v"] = copy.deepcopy(v)
+            st["open"] = None
+            fill()
+    fill()
+    return outer, show
+
+
 def _elsewhere(ctl):
     """Something set on another page of Orb-it: what it is now, and the way there."""
     box = Gtk.Box(spacing=10)
@@ -968,4 +1067,4 @@ def _elsewhere(ctl):
     return box, lambda v: words.set_text(ctl.s["read"]())
 
 
-PARTS.update({"Picture": _picture, "Folder": _folder, "Time": _time, "Program": _program, "Do": _do, "Elsewhere": _elsewhere, "Screens": _screens, "Rules": _rules, "Point": _point, "Programs": _programs})
+PARTS.update({"Picture": _picture, "Folder": _folder, "Time": _time, "Program": _program, "Do": _do, "Elsewhere": _elsewhere, "Gestures": _gestures, "Screens": _screens, "Rules": _rules, "Point": _point, "Programs": _programs})
