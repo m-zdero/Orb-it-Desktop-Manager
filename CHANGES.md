@@ -1,5 +1,8 @@
 # What's new in Orb-it
 
+## 2026-12-30 08:47
+Panels stay on their orbs whenever they fit, and Focus's switches always take the first click.
+
 ## 2026-12-30 07:41
 sleep settings for low battery, following the Time orb's level. Plus power mode and brightness to k-space.
 

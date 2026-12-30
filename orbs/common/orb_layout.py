@@ -4,7 +4,8 @@ Each orb tells it (D-Bus, org.customizations.OrbLayout) when it opens, closes or
 shapes its panel can take. The manager lays out all the open panels at once and sends everyone the result; each
 orb applies its own part (which shape, which way it opens, whether it opens past the row of orbs, and where).
 
-  - Every orb's spot stays clear (the rows of orbs are never covered).
+  - Every orb's spot stays clear (the rows of orbs are never covered). Launchpad's and Mission Control's count only
+    while there's something to see there (not when the dock hides, or Mission Control waits for its shortcut).
   - The workspace previews keep to their edge, right past the row of orbs (narrower if need be).
   - The other panels go as close to their own orbs as they can all be at once (the smallest total distance), with
     as little of the middle of the screen covered as can be. Any of them may change shape, open the other way, or
@@ -119,6 +120,8 @@ IMPROVE_STARTS = 3                   # the best this many first layouts are impr
 HARD_BUDGET = 450                    # and never more than this, even mid-improvement
 BUDGET = 180                         # places worked out before the search settles for the best layout so far
 BACKTRACK = 4                        # a panel that leaves no room for the next tries this many other places
+HOME_WAYS = 60                       # every panel on its own orb: this many ways each, the best first
+HOME_LOOKS = 2000                    # and this many looks in all
 PAIR_TRIES = 6                       # moving two panels together: the first tries this many of its best places
 
 
@@ -504,6 +507,9 @@ def _solve(orbs, W, H, spots, gap=None, _previews=None, _share=1.0, _quick=False
         if not prev:
             return 0
         shape, (px, py, pw, ph) = prev
+        if spot_of[name] != PL.CENTRE and _line(spot_of[name], c[5], W, H) == "in" \
+                and _line(spot_of[name], (px, py, pw, ph), W, H) == "past":
+            return 0                                      # back to its orb: always welcome
         if str(shape) != str(c[4]):
             return STAY
         x, y, w, h = c[5]
@@ -629,6 +635,39 @@ def _solve(orbs, W, H, spots, gap=None, _previews=None, _share=1.0, _quick=False
             return None
         return go(dict(pick), 0)
 
+    def at_home():
+        """The best layout with every panel on its own orb (in its corner, or along its header), or None: tried one
+        by one, since the search below can miss a tight fit, and then every panel leaves its orb for nothing."""
+        ways, least = [], []
+        for n in sorted(names, key=lambda n: -need(n)):
+            here = []
+            for c in attached[n]:
+                if len(here) < HOME_WAYS and clear(c[5], base[n]):
+                    here.append((c[0] + moved(n, c) - _kw(n) * 2 * (c[5][2] + c[5][3]), c))   # (packed all round)
+            if not here:
+                return None
+            ways.append((n, sorted(here, key=lambda h: h[0])))
+        for i in range(len(ways) + 1):
+            least.append(sum(w[0][0] for _n, w in ways[i:]))
+        top, top_cost, left = None, float("inf"), HOME_LOOKS // (4 if _quick else 1)
+
+        def go(i, pick, so_far):
+            nonlocal top, top_cost, left
+            if i == len(ways):
+                k = cost(pick)
+                if k < top_cost:
+                    top, top_cost = pick, k
+                return
+            n, here = ways[i]
+            for low, c in here:
+                left -= 1
+                if left < 0 or so_far + low + least[i + 1] >= top_cost:
+                    return
+                if clear(c[5], [p[5] for p in pick.values()]):
+                    go(i + 1, {**pick, n: c}, so_far + low)
+        go(0, {}, 0.0)
+        return top
+
     def improve(pick):
         for _ in range(12):
             better = False
@@ -662,6 +701,10 @@ def _solve(orbs, W, H, spots, gap=None, _previews=None, _share=1.0, _quick=False
     orders += list(itertools.permutations(names))     # then the rest, while the budget lasts
     # every order gives a first layout (cheap); the most promising few, all different, are then improved
     starts, seen = [], set()
+    home = at_home()
+    if home is not None:
+        starts.append(home)
+        seen.add(tuple(sorted((k, v[5]) for k, v in home.items())))
     for order in itertools.islice(orders, 2 if _quick else 120):   # (a quick look: two orders, one improved)
         start = fill({}, order)
         if start is None:
@@ -760,7 +803,7 @@ class Manager:
         for key, group in by_screen.items():
             s = screens.get(key) or next(iter(screens.values()), {"w": 1920, "h": 1080})
             W, H = s["w"], s["h"]
-            spots = [(*PL.orb_xy(sp, W, H), TH.ORB, TH.ORB) for sp in PL.layout(d, key)]
+            spots = [(*PL.orb_xy(sp, W, H), TH.ORB, TH.ORB) for sp in PL.showing(d, key)]
             # where the panels are now counts only while the same ones stay open (one growing or shrinking);
             # a panel opening or closing gets the best layout for what's open, wherever things were
             same = {o["name"] for o in group} == self.open_sets.get(key)
