@@ -379,6 +379,8 @@ The Hyprland card looks after Orb-it's part of your Hyprland setup.
 
 A small pill in the orbs' style shows the volume, the screen's and keyboard's brightness, the microphone being muted, and a player starting, pausing or skipping, then fades. It watches the levels themselves, so it works whatever keys or app changed them. **Where** puts it at the bottom, the top or the middle of the screen in use, **Stays for** sets how long, and **Show one** shows how it looks. A song that changes by itself only shows if you turn that on.
 
+The Framework 16's keyboard module changes its light by itself (Fn+Space) without telling Linux. To show it, the card has **Allow** under **The keyboard's light**: after your password, one rule lets you (the person at the computer) ask the keyboard for its light on its settings connection, which can't see what you type. The rule is `/etc/udev/rules.d/70-orbit-keyboard-light.rules`; removing it takes this away again.
+
 ## Doctor
 
 Doctor checks every part of the suite and fixes what it safely can. Open it whenever something seems off; a dot beside it in the side bar means it has already found something.

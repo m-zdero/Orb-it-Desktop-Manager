@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-30 11:42
+The pop-up shows the keyboard's light too, on keyboards that change it by themselves.
+
 ## 2026-12-30 11:26
 A pop-up in the orbs' style for volume, brightness, mute and music.
 

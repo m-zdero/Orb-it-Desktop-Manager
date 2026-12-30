@@ -310,8 +310,28 @@ class Light:
             self.places.append(("keyboard", kbd[0]))
         for kind, p in self.places:
             self.last[kind] = self._read(p)
-        if self.places:
-            GLib.timeout_add(200, self._look)
+        GLib.timeout_add(200, self._look)
+        self.qmk, self.asked = None, 0                     # (a keyboard that keeps its light to itself: asked now and then)
+        if not kbd:
+            GLib.timeout_add(400, self._ask_keyboard)
+
+    def _ask_keyboard(self):
+        import keyboard_light as KL
+        now = time.monotonic()
+        if self.qmk is None and now - self.asked > 10:     # (looked for again: plugged in, or allowed, since)
+            self.asked = now
+            self.qmk = next((d for d, ok in KL.find() if ok), None)
+            if self.qmk:
+                self.last["keyboard"] = KL.level(self.qmk)
+        if self.qmk:
+            got = KL.level(self.qmk)
+            if got is None and not os.path.exists(self.qmk):
+                self.qmk = None
+            elif got is not None and self.last.get("keyboard") is not None and got != self.last["keyboard"]:
+                self.show({"icon": "keyboard", "level": got})
+            if got is not None:
+                self.last["keyboard"] = got
+        return True
 
     def _read(self, p):
         try:

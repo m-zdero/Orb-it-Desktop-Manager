@@ -2940,7 +2940,7 @@ def universe(win):
     left.pack_start(vi, False, False, 0)
 
     # The pop-up for levels (orbs/common/levels.py): volume, brightness, the microphone and players, on Hyprland
-    if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+    if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") or "hyprland" in (os.environ.get("XDG_CURRENT_DESKTOP") or "").lower():
         left.pack_start(levels_card(), False, False, 0)
 
     # Behaviour
@@ -5170,11 +5170,48 @@ def levels_card():
     lv.pack_start(row("Stays for", None, P.number(LEVELS, "secs", 0.5, 5, step=0.5, unit="s", digits=1)), False, False, 0)
     lv.pack_start(row("When the microphone is muted", None, P.switch(LEVELS, "mic")), False, False, 0)
     lv.pack_start(row("When a song changes by itself", "Off: only when you skip, play or pause", P.switch(LEVELS, "songs")), False, False, 0)
+    lv.pack_start(keyboard_light_row(), False, False, 0)
     b = button("Show one", lambda: subprocess.Popen([sys.executable, here, "show", "volume"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                                     stdin=subprocess.DEVNULL))
     lv.pack_start(row("See how it looks", None, b), False, False, 0)
     GLib.idle_add(lambda: (start(), False)[1])
     return lv
+
+
+def keyboard_light_row():
+    """The keyboard module's light: only there for a keyboard that keeps it to itself, and while Orb-it may not ask it yet."""
+    sys.path.insert(0, os.path.join(C, "orbs", "common"))
+    import keyboard_light as KL
+    box = Gtk.Box()
+    there = KL.find()
+    if not there or any(ok for _d, ok in there):
+        box.set_no_show_all(True)
+        return box
+    note = label("", "sub", wrap=True)
+
+    def allow():
+        note.set_text("Waiting for your password…")
+        b.set_sensitive(False)
+        cmd = ["pkexec", "sh", "-c", f"cat > {KL.RULE_PATH} && udevadm control --reload && "
+               "udevadm trigger --action=change --subsystem-match=hidraw && udevadm settle --timeout=5"]
+
+        def done(r):
+            if not isinstance(r, Exception) and r[0]:
+                note.set_text("Done: the pop-up shows the keyboard's light within a few seconds" if any(ok for _d, ok in KL.find())
+                              else "Allowed. It starts once you log in again")
+                b.hide()
+            else:
+                note.set_text("Not allowed: the password prompt was closed, or it didn't take")
+                b.set_sensitive(True)
+        P.in_background(lambda: P.run(cmd, timeout=120, input=KL.RULE), done)
+    b = button("Allow", allow, primary=True)
+    r = row("The keyboard's light", "Your keyboard keeps it to itself. Allow Orb-it to ask it (one rule for the person at this computer: "
+            "its settings connection only, which can't see what you type)", b)
+    box.pack_start(r, True, True, 0)
+    v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+    v.pack_start(box, False, False, 0)
+    v.pack_start(note, False, False, 0)
+    return v
 
 
 def choice_combo(store, key, options):
