@@ -744,7 +744,9 @@ class Pomodoro(Gtk.Window):
             self._show_plan_col()
             self._plan_sig = None
             self.refresh()
-            self._peers_changed()                 # the panel changed size: tall or wide again
+            if self.open:                         # the panel changed size: its new arrangement and place now, before
+                self._choose_shape()              # it's drawn (it would show for a moment in the old one, too tall)
+                self.resize(1, 1)
 
     def _after_change(self):
         self._close_notification()
@@ -1078,9 +1080,9 @@ class Pomodoro(Gtk.Window):
         sessions, secs = t.stats(now)
         self.today_lbl.set_text(f"Today · {sessions} session{'s' if sessions != 1 else ''} · {fmt_duration(secs)} focused"
                                 if sessions else "Today · no sessions yet")
-        self.sw_dnd.set_active(bool(self.settings["dnd"]))
-        self.sw_chime.set_active(bool(self.settings["chime"]))
-        self.sw_cal.set_active(bool(self.settings["calendar"]))
+        for sw, key in ((self.sw_dnd, "dnd"), (self.sw_chime, "chime"), (self.sw_cal, "calendar")):
+            if sw.get_active() != bool(self.settings[key]):   # (setting it, even to what it is, stops a click that's
+                sw.set_active(bool(self.settings[key]))       # still sliding it over: the click was lost)
         if self.settings["calendar"]:
             self._refresh_plan(now)
 
@@ -1105,7 +1107,9 @@ class Pomodoro(Gtk.Window):
         if has != self._plan_has:
             self._plan_has = has
             if self._show_plan_col() and self.open:
-                GLib.idle_add(lambda: (self._choose_shape(), self.resize(1, 1), False)[2] if self.open else False)
+                # (before it's next drawn: otherwise it shows for a moment in its old arrangement, too tall)
+                GLib.idle_add(lambda: (self._choose_shape(), self.resize(1, 1), False)[2] if self.open else False,
+                              priority=GLib.PRIORITY_HIGH_IDLE)
         else:
             self._show_plan_col()
         upcoming_focus = sum(1 for i in plan if i["kind"] == PL.FOCUS and i.get("label") != "now")

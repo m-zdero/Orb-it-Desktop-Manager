@@ -252,6 +252,36 @@ def layout(d, screen_key):
     return dict(d["screens"].get(screen_key) or {})      # a screen with no layout of its own yet: empty
 
 
+_shows = {}                                               # what -> (whether it shows, when that was last looked at)
+
+
+def _showing(what):
+    """Whether there's something to see at Launchpad's or Mission Control's spot while nothing uses it: a dock that's
+    running and doesn't hide, Mission Control's orb if it's always on screen."""
+    was = _shows.get(what)
+    if was and time.monotonic() - was[1] < 5:
+        return was[0]
+    try:
+        if what == DOCK:
+            dock = _dock_module()
+            on = not dock.settings().get("autohide") and bool(dock.pids())
+        else:
+            with open(os.path.join(os.path.dirname(os.path.dirname(PATH)), "mission-control", "config.json"), encoding="utf-8") as f:
+                cfg = json.load(f)
+            on = cfg.get("orb_always") is True and cfg.get("bar_orb", True) is not False
+    except FileNotFoundError:
+        on = False
+    except Exception:
+        on = True                                          # (can't tell: kept clear)
+    _shows[what] = (on, time.monotonic())
+    return on
+
+
+def showing(d, screen_key):
+    """The spots on this screen where something is on screen all the time (panels keep clear of these)."""
+    return [s for s, o in layout(d, screen_key).items() if o not in (DOCK, MISSION) or _showing(o)]
+
+
 def _put_dock(lay, spot):
     """The dock moves to spot (its nearest middle spot). Orbs in the spots it takes move to the ones it left, in the
     same order (an orb at its new middle goes to its old middle), else to the nearest free spot on that edge, else
