@@ -32,6 +32,7 @@ import time
 import hypr_apps as APPS
 import hypr_each as EACH
 import hypr_moves as MOVES
+import hypr_vars as VARS
 import hypr_keys as HK
 import hypr_lines as HL
 import hypr_screens as SC
@@ -49,8 +50,8 @@ BAR = "-- " + "=" * 66
 OWN = "-- ---- Your own lines ----"
 KEEP = "screens/all"               # (once saved, the page asks if the picture is fine, and puts it back if not)
 ANIM, GEST = "motion/animations", "input/gestures"
-WSPS, DEVS = "spaces/each", "input/each"
-WHOLE = (KEEP, "rules/all", "start/programs", ANIM, GEST, WSPS, DEVS)      # (settings that are several lines of the config)
+WSPS, DEVS, ENV, PERM = "spaces/each", "input/each", "start/variables", "start/permissions"
+WHOLE = (KEEP, "rules/all", "start/programs", ANIM, GEST, WSPS, DEVS, ENV, PERM)      # (settings that are several lines of the config)
 LIVE = (ANIM,)                                             # (those of them that are tried out too)
 MONITOR = re.compile(r"(?<![\w.:])(?:(hl\s*\.\s*monitor)\s*([({])|(require)\s*\(?\s*(?=x))")
 CALL = re.compile(r"(?<![\w.:])(?:(hl\s*\.\s*config)\s*([({])|(require)\s*\(?\s*(?=x))")
@@ -267,7 +268,8 @@ def settings():
         _known["screens"] = screens
         more = {**more, KEEP: screens}
     for key, load in (("start/programs", _load_programs), ("rules/all", lambda: _load_rules(screens if one else {})),
-                      (GEST, _load_gestures), (ANIM, _load_animations), (WSPS, lambda: _load_spaces(screens if one else {})), (DEVS, _load_devices)):
+                      (GEST, _load_gestures), (ANIM, _load_animations), (WSPS, lambda: _load_spaces(screens if one else {})), (DEVS, _load_devices),
+                      (PERM, _load_perms), (ENV, _load_vars)):
         _known[key] = None
         try:
             one_, v_ = load()
@@ -377,6 +379,16 @@ def _load_spaces(screens):
     EACH.SPACES.screens = [[m["name"], SC.selector(m, all_)] for m in all_ if m.get("name")]
     return {"key": WSPS, "tab": "spaces", "group": EACH.SPACES.part[1], "name": EACH.SPACES.part[1], "kind": "Each", "everyday": True, "wide": True,
             "each": EACH.SPACES}, EACH.SPACES.read({})
+
+
+def _load_vars():
+    return {"key": ENV, "tab": "start", "group": "Variables for apps", "name": "Variables for apps", "kind": "Variables", "everyday": True, "bare": True,
+            "vars": VARS.VARS}, VARS.VARS.read({})
+
+
+def _load_perms():
+    return {"key": PERM, "tab": "start", "group": "Permissions", "name": "App permissions", "kind": "Permissions", "everyday": True, "bare": True,
+            "perms": VARS.PERMS}, VARS.PERMS.read({})
 
 
 def _load_devices():
@@ -648,7 +660,7 @@ ONE = re.compile(r"^hl\.config\(\{ .* \}\)\s*(--.*)?$")
 
 SCREENS = ("screens", "Your screens")
 PARTS = {SCREENS: re.compile(r"^hl\.monitor\(\{ .* \}\)\s*(--.*)?$"),     # (the tab, the heading: what their lines look like)
-         EACH.SPACES.part: EACH.SPACES.line, EACH.DEVICES.part: EACH.DEVICES.line, MOVES.MOTION: MOVES.ANIM_LINE, APPS.RULES: APPS.RULE_LINE, MOVES.GESTURES: MOVES.GEST_LINE, APPS.START: APPS.START_LINE}
+         EACH.SPACES.part: EACH.SPACES.line, VARS.VARS.part: VARS.VARS.line, VARS.PERMS.part: VARS.PERMS.line, EACH.DEVICES.part: EACH.DEVICES.line, MOVES.MOTION: MOVES.ANIM_LINE, APPS.RULES: APPS.RULE_LINE, MOVES.GESTURES: MOVES.GEST_LINE, APPS.START: APPS.START_LINE}
 
 
 def _headings(tab):
@@ -806,7 +818,7 @@ def plan(changes, text=None, force=()):
             texts = MOVES.with_animations(texts, whole[ANIM], _known[ANIM], _known["curves"])
         if GEST in whole:
             texts = MOVES.with_gestures(texts, whole[GEST], _known[GEST])
-        for k, e in ((WSPS, EACH.SPACES), (DEVS, EACH.DEVICES)):
+        for k, e in ((WSPS, EACH.SPACES), (DEVS, EACH.DEVICES), (ENV, VARS.VARS), (PERM, VARS.PERMS)):
             if k in whole:
                 texts = e.write(texts, whole[k], _known[k])
     if changes:
@@ -928,6 +940,10 @@ def save(changes, text=None, seen=None):
 
 def _save(changes, text, seen):
     """Hyprland's own settings: (ok, what happened)."""
+    for k, e in ((ENV, VARS.VARS), (PERM, VARS.PERMS)):
+        bad = next((w for i in changes.get(k) or [] if i["place"] != "fixed" for w in [e.why_not(i, changes[k])] if w), None)
+        if bad:
+            return False, bad
     two = MOVES.clash(changes[GEST]) if GEST in changes and not MOVES.clash(_known[GEST] or []) else None
     if two:
         return False, f"Two gestures are the same movement: {MOVES.words(two[0])[0]}, and {MOVES.words(two[1])[0]}. Change or remove one"

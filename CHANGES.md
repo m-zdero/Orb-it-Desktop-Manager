@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-30 11:13
+Hyprspace: variables for your apps, and which apps may record the screen.
+
 ## 2026-12-30 10:59
 Hyprspace: give one workspace, or one mouse, touchpad or keyboard, settings of its own.
 

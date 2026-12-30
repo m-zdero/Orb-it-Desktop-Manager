@@ -2,9 +2,10 @@
 how it looks. The same idea as space_parts' controls."""
 import copy
 import math
+import re
 import time
 
-from gi.repository import Gdk, Gtk, Pango
+from gi.repository import Gdk, GLib, Gtk, Pango
 
 import parts as P
 from parts import button, label
@@ -291,3 +292,121 @@ def _animations(ctl):
 
 
 PARTS["Animations"] = _animations
+
+
+def _permissions(ctl):
+    import hypr_vars as V
+    from space_parts import _pick, _tiny, _shell, choose_app
+    M = ctl.s["perms"]
+    outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+    outer.pack_start(label(M.SAID, "sub", wrap=True), False, False, 0)
+    lines = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+    outer.pack_start(lines, False, False, 0)
+    st = {"v": [], "open": None}
+
+    def tell():
+        ctl._changed(copy.deepcopy(st["v"]))
+
+    def says(i):
+        what = next((w[0] for w in V.WHAT if w[1] == i["what"]), i["what"])
+        mode = next((m[0] for m in V.MODES if m[1] == i["mode"]), i["mode"])
+        return f"{what} · {mode}"
+
+    def fill():
+        for ch in lines.get_children():
+            lines.remove(ch)
+        if not st["v"]:
+            lines.pack_start(label("None yet: every app asks.", "sub"), False, False, 0)
+        for n, i in enumerate(st["v"]):
+            lines.pack_start(line(n, i), False, False, 0)
+        lines.show_all()
+
+    def line(n, i):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.get_style_context().add_class("rulebox")
+        top = Gtk.Box(spacing=10)
+        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        left.set_valign(Gtk.Align.CENTER)
+        nm, sm = label(M.title(i), "rowlabel"), label(says(i), "sub")
+        for w in (nm, sm):
+            w.set_ellipsize(Pango.EllipsizeMode.END)
+        nm.set_tooltip_text(i["app"])
+        left.pack_start(nm, False, False, 0)
+        left.pack_start(sm, False, False, 0)
+        bad = M.why_not(i, st["v"]) if i["place"] != "fixed" else None
+        if bad:
+            w = label(bad, "sub", wrap=True)
+            w.get_style_context().add_class("warn")
+            left.pack_start(w, False, False, 0)
+        top.pack_start(left, True, True, 0)
+        box.pack_start(top, False, False, 0)
+        if i["place"] == "fixed":
+            top.pack_start(label("Set in your config", "sub"), False, False, 0)
+            return box
+        is_open = st["open"] == n
+        b = button("Done" if is_open else "Change", lambda: (st.__setitem__("open", None if is_open else n), fill()))
+        b.set_valign(Gtk.Align.CENTER)
+        top.pack_start(b, False, False, 0)
+        if i["can_go"]:
+            x = _tiny("×", f"{M.title(i)}: asks again", lambda: (st["v"].pop(n), st.__setitem__("open", None), fill(), tell()))
+            x.set_valign(Gtk.Align.CENTER)
+            top.pack_start(x, False, False, 0)
+        if is_open:
+            box.pack_start(_even(editor(i)), False, False, 0)
+        return box
+
+    def editor(i):
+        ed = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+
+        def one(name, key, spec, sub=None):
+            def put(v):
+                i[key] = v
+                tell()
+                GLib.idle_add(lambda: (fill(), False)[1])
+            c = Control({"key": key, "name": name, "win": _shell(ctl), **spec}, i[key], put)
+            ed.pack_start(P.row(name, sub, c.box), False, False, 0)
+        if i["what"] != "keyboard":
+            one("May it", "what", {"kind": "String", "options": [w for w in V.WHAT if w[1] != "keyboard"]})
+        one("Then it's", "mode", {"kind": "String", "options": V.MODES})
+        one("Program", "app", {"kind": "String"}, "Its full path. Patterns work too")
+        return ed
+
+    def add(rule, why=None):
+        if rule is None:
+            _shell(ctl).say(why, 8, error=True)
+            return
+        st["v"].append(rule)
+        st["open"] = len(st["v"]) - 1
+        fill()
+        tell()
+
+    def took(x):
+        if x == "app":
+            choose_app(_shell(ctl), "Which app?", None, lambda a: add(*M.for_app(a)))
+        elif x == "keyboard":
+            import hypr_each as EACH
+            EACH.DEVICES.look()
+            boards = [[EACH.DEVICES.title({"of": n}), "", n] for n, k in EACH.DEVICES.here.items() if k == "keyboard"]
+            _pick(_shell(ctl), "Which keyboard?", "Those plugged in now.", boards,
+                  lambda n: add({"id": "", "app": re.escape(n), "what": "keyboard", "mode": "allow", "place": "new", "can_go": True}))
+        elif x == "path":
+            add({"id": "", "app": "", "what": "screencopy", "mode": "allow", "place": "new", "can_go": True})
+        else:
+            add(copy.deepcopy(x))
+    bx = Gtk.Box()
+    bx.pack_start(button("Add an app", lambda: _pick(_shell(ctl), "Which app?", None,
+                                                     M.common() + [["Another app…", "", "app"], ["A program, by its path…", "", "path"], ["A keyboard…", "", "keyboard"]], took)),
+                  False, False, 0)
+    outer.pack_start(bx, False, False, 0)
+
+    def show(v):
+        if v != st["v"]:
+            st["v"] = copy.deepcopy(v)
+            if st["open"] is not None and st["open"] >= len(v):
+                st["open"] = None
+            fill()
+    fill()
+    return outer, show
+
+
+PARTS["Permissions"] = _permissions

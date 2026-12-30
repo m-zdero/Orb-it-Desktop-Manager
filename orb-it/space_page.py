@@ -728,6 +728,7 @@ def build(win, E, icon, title, blurb, extra=None, file_tab=None, saved_in=""):
         top = []                                           # (cards as wide as the page, over the others)
         for g in E.groups(tab):
             mine = [s for s in st["specs"] if s["tab"] == tab and s["group"] == g]
+            mine.sort(key=lambda s: bool(s.get("bare")))       # (a list goes under the switches beside it)
             if not mine:
                 continue
             day = [s for s in mine if s.get("everyday")]

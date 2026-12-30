@@ -4001,11 +4001,11 @@
 "key": "ecosystem:enforce_permissions",
 "tab": "start",
 "group": "Permissions",
-"name": "Ask before apps record the screen",
+"name": "Apps need permission first",
 "kind": "Bool",
-"sub": "Needs a restart",
+"sub": "To record the screen, know where the pointer is, or load plugins. From your next login",
 "everyday": true,
-"ask": "Programs that record the screen will ask first, or be refused if no question can be shown. It starts after you log in again.",
+"ask": "Apps that record the screen, read where the pointer is, take over the keyboard and mouse or load plugins will ask first, unless they're allowed below. Screen sharing asks too, until you allow it. It starts after you log in again.",
 "restart": true
 },
 {

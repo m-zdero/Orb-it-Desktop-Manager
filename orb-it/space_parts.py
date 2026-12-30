@@ -1246,6 +1246,114 @@ def _each(ctl):
     return outer, show
 
 
+# ------------------------------------------------------------------ variables for apps
+def _variables(ctl):
+    M = ctl.s["vars"]
+    outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+    outer.pack_start(label(M.SAID, "sub", wrap=True), False, False, 0)
+    lines = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+    outer.pack_start(lines, False, False, 0)
+    st = {"v": [], "open": None}
+
+    def tell():
+        ctl._changed(copy.deepcopy(st["v"]))
+
+    def says(i):
+        if i.get("hidden") or M.looks_secret(i):
+            return "Hidden: it looks like a key or a password"
+        return " · ".join(x for x in (i["value"] if i["value"] else "Empty", i.get("about", "")) if x)
+
+    def fill():
+        for ch in lines.get_children():
+            lines.remove(ch)
+        if not st["v"]:
+            lines.pack_start(label("None yet.", "sub"), False, False, 0)
+        for n, i in enumerate(st["v"]):
+            lines.pack_start(line(n, i), False, False, 0)
+        lines.show_all()
+
+    def line(n, i):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.get_style_context().add_class("rulebox")
+        top = Gtk.Box(spacing=10)
+        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        left.set_valign(Gtk.Align.CENTER)
+        nm, sm = label(i["name"] or "A new variable", "rowlabel"), label(says(i), "sub")
+        for w in (nm, sm):
+            w.set_ellipsize(Pango.EllipsizeMode.END)
+        sm.set_tooltip_text(says(i))
+        left.pack_start(nm, False, False, 0)
+        left.pack_start(sm, False, False, 0)
+        bad = M.why_not(i, st["v"]) if i["place"] != "fixed" else None
+        if bad:
+            w = label(bad, "sub", wrap=True)
+            w.get_style_context().add_class("warn")
+            left.pack_start(w, False, False, 0)
+        top.pack_start(left, True, True, 0)
+        box.pack_start(top, False, False, 0)
+        if i["place"] == "fixed":
+            top.pack_start(label(getattr(M, "FIXED", "Set in your config"), "sub"), False, False, 0)
+            return box
+        is_open = st["open"] == n
+        if not i.get("hidden"):
+            b = button("Done" if is_open else "Change", lambda: (st.__setitem__("open", None if is_open else n), fill()))
+            b.set_valign(Gtk.Align.CENTER)
+            top.pack_start(b, False, False, 0)
+        if i["can_go"]:
+            x = _tiny("×", f"Take {i['name'] or 'it'} out", lambda: (st["v"].pop(n), st.__setitem__("open", None), fill(), tell()))
+            x.set_valign(Gtk.Align.CENTER)
+            top.pack_start(x, False, False, 0)
+        if is_open and not i.get("hidden"):
+            box.pack_start(editor(i), False, False, 0)
+        return box
+
+    def editor(i):
+        ed = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+
+        def text(name, key, sub=None):
+            def put(v):
+                i[key] = v.strip() if key == "name" else v
+                tell()
+                GLib.idle_add(lambda: (fill(), False)[1])
+            c = Control({"key": key, "name": name, "kind": "String", "win": _shell(ctl)}, i[key], put)
+            e = c.box.get_children()[0]
+            e.set_width_chars(22)
+            if key == "value" and M.looks_secret(i):
+                e.set_visibility(False)                    # (not shown on screen either)
+            ed.pack_start(P.row(name, sub, c.box), False, False, 0)
+        text("Name", "name")
+        text("Value", "value")
+        if getattr(M, "DBUS", True):
+            c = Control({"key": "dbus", "name": "dbus", "kind": "Bool", "win": _shell(ctl)}, i["dbus"], lambda v: (i.__setitem__("dbus", v), tell()))
+            ed.pack_start(P.row("Background services get it too", "Such as the portal that shares your screen", c.box), False, False, 0)
+        return ed
+
+    def took(name):
+        sug = next((s for s in M.suggestions(st["v"]) if s[2] == name), None)
+        value = next((x[1] for x in getattr(M, "SUGGEST_VALUES", ()) if x[0] == name), None)
+        if value is None:
+            import importlib
+            value = next((x[1] for x in getattr(importlib.import_module(type(M).__module__), "SUGGEST", ()) if x[0] == name), "")
+        st["v"].append({"id": "", "name": name, "value": value, "dbus": False, "place": "new", "can_go": True, "hidden": False,
+                        "about": sug[1] if sug else ""})
+        st["open"] = len(st["v"]) - 1
+        fill()
+        tell()
+    bx = Gtk.Box()
+    bx.pack_start(button("Add a variable", lambda: _pick(_shell(ctl), "Which variable?", "Those apps often look for, or your own.",
+                                                         [["Your own…", "", ""]] + M.suggestions(st["v"]), took)), False, False, 0)
+    outer.pack_start(bx, False, False, 0)
+
+    def show(v):
+        if v != st["v"]:
+            st["v"] = copy.deepcopy(v)
+            if st["open"] is not None and st["open"] >= len(v):
+                st["open"] = None
+            fill()
+    fill()
+    return outer, show
+
+
 def _elsewhere(ctl):
     """Something set on another page of Orb-it: what it is now, and the way there."""
     box = Gtk.Box(spacing=10)
@@ -1256,4 +1364,4 @@ def _elsewhere(ctl):
     return box, lambda v: words.set_text(ctl.s["read"]())
 
 
-PARTS.update({"Picture": _picture, "Folder": _folder, "Time": _time, "Program": _program, "Do": _do, "Elsewhere": _elsewhere, "Gestures": _gestures, "Each": _each, "Screens": _screens, "Rules": _rules, "Point": _point, "Programs": _programs})
+PARTS.update({"Picture": _picture, "Folder": _folder, "Time": _time, "Program": _program, "Do": _do, "Elsewhere": _elsewhere, "Gestures": _gestures, "Each": _each, "Variables": _variables, "Screens": _screens, "Rules": _rules, "Point": _point, "Programs": _programs})

@@ -187,6 +187,22 @@ What an app's windows do: the workspace or screen they open on, floating, their 
 
 On **Startup**: what your config starts when Hyprland does, each with a switch. Turning one off keeps its line in the config, marked `(off)`. **Add a program** picks an app, and **Add a command** takes anything you'd type in a terminal. If your session also starts what's in `~/.config/autostart`, those are listed too. Changes count from your next login.
 
+### Variables for apps
+
+On **Startup**: what Hyprland tells the apps it starts, such as which way Electron, Qt or GTK apps draw, or the pointer's size. **Add a variable** lists the ones apps often look for, or add your own. Apps started after you save get them; everything does after you log in again.
+
+- **Background services get it too** also tells services such as the portal that shares your screen.
+- **Keys and passwords:** Orb-it doesn't write them into files. A variable that looks like one is shown hidden and can't be changed here, only taken out; a new one is refused.
+- What your session itself sets (such as `PATH`, `HOME` or `WAYLAND_DISPLAY`) can't be added, because changing it can stop apps from starting.
+
+### App permissions
+
+On **Startup**, under **Permissions**: **Apps need permission first** makes apps ask before they record the screen, read where the pointer is, take over the keyboard and mouse, or load plugins. Below it, choose which apps are always allowed, always asked or always refused. **Add an app** offers screen sharing and screenshots first, then any app, a program by its path, or a keyboard.
+
+- These count after you log in again.
+- An app that runs through something others share, such as Flatpak or Python, can't be allowed on its own, because that would allow them all.
+- A rule that would leave no keyboard working isn't saved.
+
 ### Screens
 
 The map shows where your screens stand. Drag one to where it stands beside the others. With the keyboard, Page Up and Page Down choose one and the arrows move it. The settings under the map are for the one chosen: resolution, refresh rate, scale, turning, mirroring, variable refresh, colours and HDR.
