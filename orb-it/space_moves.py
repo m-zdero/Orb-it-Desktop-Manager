@@ -9,6 +9,7 @@ from gi.repository import Gdk, Gtk, Pango
 import parts as P
 from parts import button, label
 from space_page import PARTS, Control
+from space_parts import _even
 
 SIZE = (210, 170)
 
@@ -168,9 +169,9 @@ def _animations(ctl):
             deep, up = deep + 1, M.NODE[up][2]
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         box.get_style_context().add_class("rulebox")
-        box.set_margin_start(26 * deep)
         top = Gtk.Box(spacing=10)
         words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        words.set_margin_start(26 * deep)                  # (the words stand in, not the box: all boxes are one size)
         words.pack_start(label(M.NODE[n][1], "rowlabel"), False, False, 0)
         sm = label(says(n), "sub")
         sm.set_ellipsize(Pango.EllipsizeMode.END)
@@ -200,7 +201,9 @@ def _animations(ctl):
         top.pack_start(sw, False, False, 0)
         box.pack_start(top, False, False, 0)
         if is_open:
-            box.pack_start(editor(n), False, False, 0)
+            ed = _even(editor(n))
+            ed.set_margin_start(26 * deep)
+            box.pack_start(ed, False, False, 0)
         return box
 
     def editor(n):

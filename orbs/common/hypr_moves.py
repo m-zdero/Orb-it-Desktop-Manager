@@ -125,6 +125,7 @@ def animations(texts):
     known = curves(texts)
     for n, a in v.items():                                 # (to the thousandth, as it's written: Hyprland says hundredths)
         a["style"] = a["style"] if NODE[n][4] else ""
+    settle(v)                                              # (of one that goes as another, Hyprland only says that it does)
     return {**{n: v[n] for n in NODE if n in v}, "curves": {n: c for n, c in known.items() if n.startswith(OWN)}}, known
 
 

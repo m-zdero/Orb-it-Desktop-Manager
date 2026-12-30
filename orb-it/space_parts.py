@@ -29,6 +29,21 @@ def _tiny(sign, tip, cb):
     return b
 
 
+def _even(box):
+    """The drop-down lists in here, all as wide as the widest."""
+    same = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
+
+    def look(w):
+        if isinstance(w, Gtk.ComboBox):
+            same.add_widget(w)
+        elif isinstance(w, Gtk.Container):
+            for ch in w.get_children():
+                look(ch)
+    look(box)
+    box._same = same                                       # (it lasts as long as the box)
+    return box
+
+
 def _thumb(path, w, h):
     """The picture, filling w × h (None if it can't be read). Not on the main thread: big ones take a moment."""
     try:
@@ -1010,7 +1025,7 @@ def _gestures(ctl):
             x.set_valign(Gtk.Align.CENTER)
             top.pack_start(x, False, False, 0)
         if is_open:
-            box.pack_start(editor(g), False, False, 0)
+            box.pack_start(_even(editor(g)), False, False, 0)
         return box
 
     def editor(g):
