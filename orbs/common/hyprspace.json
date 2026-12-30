@@ -3073,6 +3073,7 @@
 "group": "Touchpad",
 "name": "Two and three finger taps",
 "kind": "String",
+"same": {"": "lrm"},
 "options": [
 [
 "Right, middle",

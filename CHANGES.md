@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-30 10:48
+Hyprspace: no more empty choice in the list for two and three finger taps.
+
 ## 2026-12-30 10:40
 Hyprspace: the animations list lines up, and each name says what it belongs to.
 

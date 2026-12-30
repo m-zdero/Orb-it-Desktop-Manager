@@ -123,7 +123,7 @@ class Control:
         def fill(extra=None):
             cb.remove_all()
             ids.clear()
-            for words, val in self.s["options"] + ([[str(extra), extra]] if extra is not None else []):
+            for words, val in self.s["options"] + ([[str(extra) or "Not set", extra]] if extra is not None else []):
                 ids[str(val)] = val
                 cb.append(str(val), words)
         fill()
@@ -132,6 +132,7 @@ class Control:
             cell.set_property("width-chars", 15)
 
         def set_(v):
+            v = self.s.get("same", {}).get(v, v)           # (another way to say one of them)
             if str(v) not in ids:
                 fill(v)                                   # (one of your own: a Lua layout)
             cb.set_active_id(str(v))
