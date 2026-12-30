@@ -228,6 +228,10 @@ The list on the left has a search box, the **Advanced** switch and the tabs. Wit
 
 Which effects KDE uses when windows open, close, minimize and maximize and when the workspace changes. Advanced has how long some of them take, and how far windows grow and shrink. **Length** makes all of them quicker or slower.
 
+**Each device**
+
+On **Keyboard & mouse**: every mouse, touchpad, touchscreen and drawing tablet with its own settings. The other mouse and touchpad settings change all of them at once. **Use it** turns one off, but not the only thing that moves the pointer.
+
 **Touchpad gestures**
 
 On **Keyboard & mouse**, under **What gestures do**, if there's a touchpad. KDE's own gestures come first. They can't be changed, but you can add others: four fingers pinching, or five swiping, for example.

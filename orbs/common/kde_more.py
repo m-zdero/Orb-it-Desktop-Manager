@@ -1265,8 +1265,26 @@ class Gestures:
         return [bad] if bad else []
 
 
+class EachDevice:
+    """Each mouse, touchpad, touchscreen and tablet by itself (kde_each)."""
+
+    def files(self, changes):
+        return ["kcminputrc"]                              # (KWin writes it, not Orb-it: a copy all the same)
+
+    def load(self, ctx):
+        import kde_each as EACH
+        v = EACH.DEVICES.read([o["name"] for o in ctx.get("screens") or [] if o.get("name")])
+        if not v:
+            return [], {}
+        return [_s("eachdevice/all", "input", "Each device", "Each device", "Each", True, bare=True, each=EACH.DEVICES)], {"eachdevice/all": v}
+
+    def save(self, changes, now):
+        import kde_each as EACH
+        return EACH.DEVICES.save(changes["eachdevice/all"], now["eachdevice/all"])
+
+
 PARTS = {"names": Names(), "wallpaper": Wallpaper(), "colours": Colours(), "fonts": Fonts(), "rules": Rules(), "screens": Screens(),
-         "night": Night(), "edge": Edges(), "lock": Lock(), "sleep": Sleep(), "start": Programs(), "gestures": Gestures()}
+         "night": Night(), "edge": Edges(), "lock": Lock(), "sleep": Sleep(), "start": Programs(), "gestures": Gestures(), "eachdevice": EachDevice()}
 
 
 def part(key):

@@ -211,6 +211,7 @@ ALL = [
     _s("input", "Mouse", "Middle click pastes", "kwinrc", "Wayland", "EnablePrimarySelection", "Bool", True),
     _s("input", "Mouse", "Double-click within", "kdeglobals", "KDE", "DoubleClickInterval", "Int", 400, min=100, max=2000, unit="ms"),
     _s("input", "Mouse", "One click opens files", "kdeglobals", "KDE", "SingleClick", "Bool", False, True),
+    _part("eachdevice"),
     _part("gestures"),
     _fx("input", "Pointer", "Hide the pointer when it rests", "hidecursor", False, True),
     _s("input", "Pointer", "Hide after", "kwinrc", "Effect-hidecursor", "InactivityDuration", "Int", 0, True, min=0, max=60, unit="s", sub="0 never hides it", fx="hidecursor"),

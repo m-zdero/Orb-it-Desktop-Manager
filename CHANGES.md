@@ -1,5 +1,8 @@
 # What's new in Orb-it
 
+## 2026-12-30 10:59
+K-space: each mouse, touchpad, touchscreen and tablet has settings of its own.
+
 ## 2026-12-30 10:38
 K-space: the lists for each touchpad gesture are all one size.
 

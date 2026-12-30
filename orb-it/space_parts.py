@@ -32,7 +32,8 @@ def _even(box):
 
     def look(w):
         if isinstance(w, Gtk.ComboBox):
-            same.add_widget(w)
+            if not hasattr(w, "alone"):
+                same.add_widget(w)
         elif isinstance(w, Gtk.Container):
             for ch in w.get_children():
                 look(ch)
@@ -1055,6 +1056,179 @@ def _gestures(ctl):
     return outer, show
 
 
+# ------------------------------------------------------------------ settings that only some have (one workspace, one device)
+def _pick(win, title, text, items, took):
+    """A sheet with a list to choose from: items [[in words, more about it, value]]."""
+    ls = Gtk.ListBox()
+    ls.set_selection_mode(Gtk.SelectionMode.NONE)
+    ls.get_style_context().add_class("applist")
+    for words, sub, v in items:
+        r = Gtk.ListBoxRow()
+        b = Gtk.Box(spacing=10)
+        b.set_border_width(7)
+        nm = label(words, "rowlabel")
+        nm.set_ellipsize(Pango.EllipsizeMode.END)
+        b.pack_start(nm, True, True, 0)
+        if sub:
+            b.pack_end(label(sub, "sub"), False, False, 0)
+        r.add(b)
+        r.v = v
+        ls.add(r)
+    ls.connect("row-activated", lambda _l, r: (win._close_sheet(), took(r.v)))
+    sc = Gtk.ScrolledWindow()
+    sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+    sc.set_size_request(-1, min(320, 38 * max(1, len(items)) + 6))
+    sc.add(ls)
+    sc.show_all()
+    win.sheet(title, text, sc, [])
+
+
+def _each(ctl):
+    E = ctl.s["each"]
+    always = getattr(E, "ALWAYS", False)                   # (each has all of its settings, always)
+    outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+    outer.pack_start(label(E.SAID, "sub", wrap=True), False, False, 0)
+    lines = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+    outer.pack_start(lines, False, False, 0)
+    st = {"v": None, "open": None}
+
+    def tell():
+        ctl._changed(copy.deepcopy(st["v"]))
+
+    def words(s, v):
+        if s["kind"] == "Bool":
+            return f"{s['name']}: {'no' if bool(v) == bool(s.get('invert')) else 'yes'}"
+        if s.get("options"):
+            v = next((o[0] for o in s["options"] if o[1] == v), v)
+        if isinstance(v, (list, tuple)):
+            v = ", ".join(f"{x:g}" for x in v)
+        return f"{s['name']}: {f'{v:g}' if isinstance(v, float) else v}{s.get('unit', '')}"
+
+    def says(i):
+        if i["place"] == "off":
+            return "Turned off in your config"
+        does = [] if always else [words(s, i["set"][s["key"]]) for s in E.sets(i) if s["key"] in i["set"]]
+        if i["more"]:
+            does.append(f"{i['more']} {'more' if does else 'setting' if i['more'] == 1 else 'settings'}, kept as {'it is' if i['more'] == 1 else 'they are'}")
+        return " · ".join([x for x in [E.about(i)] if x] + does) or ("" if always else "Nothing of its own yet")
+
+    def fill():
+        for ch in lines.get_children():
+            lines.remove(ch)
+        if not st["v"]:
+            lines.pack_start(label(E.NONE, "sub"), False, False, 0)
+        for n, i in enumerate(st["v"] or []):
+            lines.pack_start(line(n, i), False, False, 0)
+        lines.show_all()
+
+    def line(n, i):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.get_style_context().add_class("rulebox")
+        top = Gtk.Box(spacing=10)
+        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        left.set_valign(Gtk.Align.CENTER)
+        nm, sm = label(E.title(i), "rowlabel"), label(says(i), "sub")
+        for w in (nm, sm):
+            w.set_ellipsize(Pango.EllipsizeMode.END)
+        nm.set_tooltip_text(i["of"])
+        sm.set_tooltip_text(says(i))
+        left.pack_start(nm, False, False, 0)
+        if says(i):
+            left.pack_start(sm, False, False, 0)
+        top.pack_start(left, True, True, 0)
+        box.pack_start(top, False, False, 0)
+        if i["place"] == "fixed":                          # (your config works it out: only shown)
+            top.pack_start(label(E.FIXED, "sub"), False, False, 0)
+            return box
+        is_open = st["open"] == n
+        if i["place"] != "off":
+            b = button("Done" if is_open else "Change", lambda: (st.__setitem__("open", None if is_open else n), fill()))
+            b.set_valign(Gtk.Align.CENTER)
+            top.pack_start(b, False, False, 0)
+        if i["can_go"]:
+            x = _tiny("×", f"{E.title(i)}: nothing of its own any more", lambda: (st["v"].pop(n), st.__setitem__("open", None), fill(), tell()))
+            x.set_valign(Gtk.Align.CENTER)
+            top.pack_start(x, False, False, 0)
+        if is_open and i["place"] != "off":
+            box.pack_start(_even(editor(i, sm)), False, False, 0)
+        return box
+
+    def editor(i, sm):
+        ed = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+
+        def put(k, v):
+            i["set"][k] = v
+            sm.set_text(says(i))
+            sm.set_tooltip_text(says(i))
+            tell()
+
+        def one(s):
+            k = s["key"]
+
+            def go(v):
+                no = E.ask(i, k, v, st["v"])
+                if no is None:
+                    put(k, v)
+                    return
+                GLib.idle_add(lambda: (c.show(i["set"][k]), False)[1])
+                if no[0] == "no":
+                    _shell(ctl).say(no[1], 6)
+                else:
+                    _shell(ctl).confirm(f"Turn off “{E.title(i)}”?", no[1], "Turn it off", lambda: (put(k, v), c.show(v)))
+            c = Control({**s, "win": _shell(ctl)}, i["set"][k], go)
+            bx = Gtk.Box(spacing=8)
+            bx.pack_start(c.box, False, False, 0)
+            if not always:
+                bx.pack_start(_tiny("×", f"{s['name']}: as everywhere else", lambda: (i["set"].pop(k), fill(), tell())), False, False, 0)
+            ed.pack_start(P.row(s["name"], s.get("sub"), bx), False, False, 0)
+        mine = E.sets(i)
+        for s in mine:
+            if s["key"] in i["set"]:
+                one(s)
+        if always:
+            return ed
+        more = Gtk.ComboBoxText()
+        more.alone = True
+        more.append("", "Add a setting…")
+        for s in mine:
+            if s["key"] not in i["set"]:
+                more.append(s["key"], s["name"])
+        more.set_active_id("")
+
+        def picked(w):
+            k = w.get_active_id()
+            if k:
+                i["set"][k] = E.first(i, k)
+                fill()
+                tell()
+        more.connect("changed", picked)
+        bx = Gtk.Box()
+        bx.pack_start(more, False, False, 0)
+        ed.pack_start(bx, False, False, 0)
+        return ed
+
+    def took(of):
+        n = next((n for n, i in enumerate(st["v"]) if i["of"] == of and i["place"] not in ("fixed", "off")), None)
+        if n is None:
+            st["v"].append(E.new(of))
+            n = len(st["v"]) - 1
+        st["open"] = n
+        fill()
+        tell()
+    if not always:
+        bx = Gtk.Box()
+        bx.pack_start(button(E.ADD, lambda: _pick(_shell(ctl), *E.choices(), took)), False, False, 0)
+        outer.pack_start(bx, False, False, 0)
+
+    def show(v):
+        if v != st["v"]:
+            st["v"] = copy.deepcopy(v)
+            if st["open"] is not None and st["open"] >= len(v):
+                st["open"] = None
+            fill()
+    return outer, show
+
+
 def _elsewhere(ctl):
     """Something set on another page of Orb-it: what it is now, and the way there."""
     box = Gtk.Box(spacing=10)
@@ -1066,4 +1240,4 @@ def _elsewhere(ctl):
 
 
 PARTS.update({"Picture": _picture, "Folder": _folder, "Font": _font, "Time": _time, "Point": _point, "Screens": _screens,
-              "Rules": _rules, "Programs": _programs, "Elsewhere": _elsewhere, "Gestures": _gestures})
+              "Rules": _rules, "Programs": _programs, "Elsewhere": _elsewhere, "Gestures": _gestures, "Each": _each})
