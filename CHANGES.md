@@ -1,5 +1,8 @@
 # What's new in Orb-it
 
+## 2026-12-30 13:14
+K-space: one search box finds settings and shortcuts.
+
 ## 2026-12-30 11:13
 K-space: variables for your apps, set from Orb-it.
 

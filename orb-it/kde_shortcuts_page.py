@@ -89,16 +89,12 @@ def _set(e, codes, override=False):
 def shortcuts(win):
     pg = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
     st = {"all": []}
-    top = Gtk.Box(spacing=12)
-    find = Gtk.Entry()
-    find.set_placeholder_text("Find a shortcut (what it does, or its keys: Meta+Q)")
-    find.get_style_context().add_class("txt")
+    find = Gtk.Entry()                                     # (not shown: K-space's own search box finds them)
     count = label("", "sub")
-    top.pack_start(find, True, True, 0)
-    top.pack_start(count, False, False, 0)
-    pg.pack_start(top, False, False, 0)
-    note = label("Those with keys are listed. Search finds the rest too, so you can give them some. Changes here are saved straight away.",
-                 "sub", wrap=True)
+    count.set_xalign(0)
+    pg.pack_start(count, False, False, 0)
+    note = label("Those with keys are listed. The search on the left finds the rest too, so you can give them some. Changes here are "
+                 "saved straight away.", "sub", wrap=True)
     pg.pack_start(note, False, False, 0)
     cards = PG.Masonry()
     pg.pack_start(cards, False, False, 0)
@@ -183,7 +179,26 @@ def shortcuts(win):
                 return
             st["all"] = r
             fill()
+            if getattr(pg, "changed", None):
+                pg.changed()
         P.in_background(entries, got)
     find.connect("changed", fill)
+
+    def found(q):
+        """Cards of the shortcuts that fit these words (those without keys too), for K-space's search."""
+        q = q if isinstance(q, list) else q.lower().split()
+        hits = [e for e in st["all"] if all(w in f"{e['name']} {e['group']} {' '.join(map(key_name, e['keys']))}".lower() for w in q)]
+        groups = {}
+        for e in hits[:80]:
+            groups.setdefault(e["group"], []).append(e)
+        out = []
+        for g in sorted(groups, key=lambda x: (x != "KWin", -len(groups[x]), x)):
+            box = card(f"Shortcuts · {g}")
+            box.set_spacing(6)
+            for e in sorted(groups[g], key=lambda e: e["name"].lower())[:25]:
+                box.pack_start(line(e), False, False, 0)
+            out.append(box)
+        return out
+    pg.found = found
     load()
     return pg

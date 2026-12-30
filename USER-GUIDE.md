@@ -212,7 +212,7 @@ Turn a step off to skip it, or drag it by its handle (⠿) to move it earlier or
 
 KDE's own settings in one place: how it looks and moves, windows, rules for apps, workspaces, screens, keyboard and mouse, sleep, what starts by itself, and every KDE shortcut. You don't need KDE's System Settings open for any of them. Workspaces are what KDE calls virtual desktops.
 
-The list on the left has a search box, the **Advanced** switch and the tabs. Without Advanced you see the everyday settings. With it, you see all of them. Search finds any setting, everyday or not. Rest the pointer on a setting to see where KDE keeps it.
+The list on the left has a search box, the **Advanced** switch and the tabs. Without Advanced you see the everyday settings. With it, you see all of them. Search finds any setting, everyday or not, and every KDE shortcut too, by what it does or its keys. Rest the pointer on a setting to see where KDE keeps it.
 
 - **Change:** nothing happens until you save. The page says how many changes are waiting, and **Undo** takes them back. So does closing Orb-it.
 - **Save** writes them to KDE's own settings and asks KDE to use them. Some need you to log out and in, and say so. The old files are copied to `~/.config/orbs/kde-backups` first. If KDE doesn't take something, the page says what.
