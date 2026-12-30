@@ -244,6 +244,10 @@ button.color { background-image: none; background-color: @bg; border: 1px solid 
                padding: 3px; min-height: 22px; min-width: 34px; }
 button.color:hover { border-color: @teal; }
 button.color colorswatch, button.color colorswatch overlay { border-radius: 5px; box-shadow: none; border: none; }
+.picbtn { padding: 4px 8px; }
+.rulebox { background-color: @bg; border: 1px solid @line; border-radius: 10px; padding: 10px 14px; }
+.applist, .applist row { background-color: transparent; color: @text; border-radius: 8px; }
+.applist row:hover, .applist row:focus { background-color: @control; }
 .unit { font-size: 13px; color: #93a1ac; }
 switch { background-image: none; background-color: @line; border: none; border-radius: 12px; min-width: 40px;
          min-height: 22px; padding: 0; font-size: 0; color: transparent; }

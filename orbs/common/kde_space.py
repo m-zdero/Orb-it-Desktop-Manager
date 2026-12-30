@@ -3,8 +3,9 @@
   settings()      ([{"key", "tab", "group", "name", …}], {key: value}): the ones this Plasma has, and what they are
   save(changes)   writes them where KDE keeps them, a copy of each file first, and tells KWin
 
-Most are in KDE's own settings files (kwinrc, breezerc, kcminputrc, kxkbrc, kdeglobals, ksmserverrc), written with
-kwriteconfig6, as System Settings does. Mice, touchpads and the number of virtual desktops are asked of KWin itself,
+Wallpaper, colours, fonts, rules for apps, screens and the like are kde_more's. Most of the rest are in KDE's own
+settings files (kwinrc, breezerc, kcminputrc, kxkbrc, kdeglobals, ksmserverrc), written with kwriteconfig6, as System
+Settings does. Mice, touchpads and the number of virtual desktops are asked of KWin itself,
 which keeps them. Nothing changes until it's saved."""
 import json
 import os
@@ -20,7 +21,7 @@ WHO = "KDE"
 TRIES = False                                      # (KDE has no trying: a change is only made when it's saved)
 KWIN = "org.kde.KWin"
 
-TABS = [["look", "Look", ""], ["motion", "Motion", ""], ["windows", "Windows", ""], ["spaces", "Workspaces", ""],
+TABS = [["look", "Look", ""], ["motion", "Motion", ""], ["windows", "Windows", ""], ["rules", "App rules", ""], ["spaces", "Workspaces", ""],
         ["screens", "Screens", ""], ["input", "Keyboard & mouse", ""], ["start", "Startup", ""]]
 CLICK = [["Nothing", "Nothing"], ["Raise it", "Raise"], ["Lower it", "Lower"], ["Its menu", "Operations menu"],
          ["Raise or lower", "Toggle raise and lower"], ["Focus and raise", "Activate and raise"], ["Focus and lower", "Activate and lower"],
@@ -50,13 +51,15 @@ def _dev(group, name, kind_of, prop, kind, everyday=False, **kw):
             "kind": kind, "d": None, **({"everyday": True} if everyday else {}), **kw}
 
 
-def _open(tab, group, name, page, **kw):
-    return {"key": "open/" + page, "tab": tab, "group": group, "name": name, "kind": "Open", "open": ["systemsettings", page], "everyday": True, **kw}
+def _part(name):
+    """The settings kde_more has for this (wallpaper, screens, …), here."""
+    return {"part": name}
 
 
 DECO, WIN = "org.kde.kdecoration2", "Windows"
 ALL = [
     # ---------------- look
+    _part("wallpaper"), _part("colours"),
     _s("look", "Borders and corners", "KDE picks the border width", "kwinrc", DECO, "BorderSizeAuto", "Bool", True, True),
     _s("look", "Borders and corners", "Border width", "kwinrc", DECO, "BorderSize", "String", "Normal", True, sub="When KDE doesn't pick it",
        options=[["None", "None"], ["No sides", "NoSides"], ["Tiny", "Tiny"], ["Normal", "Normal"], ["Large", "Large"], ["Very large", "VeryLarge"],
@@ -89,9 +92,7 @@ ALL = [
     _s("look", "Shadow", "Size", "breezerc", "Common", "ShadowSize", "String", "ShadowLarge", True, sub="With the Breeze window style",
        options=[["None", "ShadowNone"], ["Small", "ShadowSmall"], ["Medium", "ShadowMedium"], ["Large", "ShadowLarge"], ["Very large", "ShadowVeryLarge"]]),
     _s("look", "Shadow", "Darkness", "breezerc", "Common", "ShadowStrength", "Int", 255, min=25, max=255, sub="With the Breeze window style"),
-    _open("look", "Wallpaper, colours and fonts", "Wallpaper", "kcm_wallpaper"),
-    _open("look", "Wallpaper, colours and fonts", "Colours", "kcm_colors"),
-    _open("look", "Wallpaper, colours and fonts", "Fonts", "kcm_fonts"),
+    _part("fonts"),
     # ---------------- motion
     _s("motion", "Animations", "Length", "kdeglobals", "KDE", "AnimationDurationFactor", "Float", 1.0, True, min=0, max=3, sub="0 is none, 1 is usual, higher is slower", unit="×"),
     _fx("motion", "Opening and closing windows", "Grow and shrink", "scale", True, True),
@@ -148,11 +149,11 @@ ALL = [
     _s("windows", "Window switcher", "Show the window you're choosing", "kwinrc", "TabBox", "HighlightWindows", "Bool", True, True),
     _s("windows", "Window switcher", "Order", "kwinrc", "TabBox", "SwitchingMode", "Int", 0, options=[["Last used first", 0], ["As they're stacked", 1]]),
     _s("windows", "Window switcher", "Windows from", "kwinrc", "TabBox", "DesktopMode", "Int", 1, options=[["Every workspace", 0], ["This workspace", 1], ["Other workspaces", 2]]),
-    _open("windows", "Rules for certain apps", "Window rules", "kcm_kwinrules", sub="What an app's windows always do"),
+    _part("rules"),
     # ---------------- workspaces
     {"key": "desktops/count", "tab": "spaces", "group": "Workspaces", "name": "How many", "kind": "Int", "d": 1, "min": 1, "max": 20, "everyday": True, "vdm": "count"},
     {"key": "desktops/rows", "tab": "spaces", "group": "Workspaces", "name": "Rows", "kind": "Int", "d": 1, "min": 1, "max": 10, "everyday": True, "vdm": "rows"},
-    _open("spaces", "Workspaces", "Names and order", "kcm_kwin_virtualdesktops"),
+    _part("names"),
     _s("spaces", "Switching", "Go round from last to first", "kwinrc", WIN, "RollOverDesktops", "Bool", False, True),
     _s("spaces", "Switching", "Each screen switches by itself", "kwinrc", WIN, "PerOutputVirtualDesktops", "Bool", False, sub="In newer versions of Plasma"),
     _s("spaces", "Switching", "Push the screen's edge to switch", "kwinrc", WIN, "ElectricBorders", "Int", 0, True,
@@ -161,9 +162,7 @@ ALL = [
     _s("spaces", "Switching", "Wait before switching again", "kwinrc", WIN, "ElectricBorderCooldown", "Int", 350, min=0, max=2000, unit="ms"),
     _fx("spaces", "Switching", "Show which one you're on", "desktopchangeosd", False, True),
     # ---------------- screens
-    _open("screens", "Screens", "Arrangement, size, refresh rate and colour", "kcm_kscreen"),
-    _open("screens", "Screens", "Night light", "kcm_nightlight"),
-    _open("screens", "Screens", "Screen edges and corners", "kcm_kwinscreenedges"),
+    _part("screens"), _part("night"), _part("edge"),
     _s("screens", "Several screens", "Edges between screens hold the pointer", "kwinrc", "EdgeBarrier", "EdgeBarrier", "Int", 100, min=0, max=1000, unit="px"),
     _s("screens", "Several screens", "Corners hold the pointer too", "kwinrc", "EdgeBarrier", "CornerBarrier", "Bool", True),
     _s("screens", "Drawing and speed", "Allow tearing in full screen", "kwinrc", "Compositing", "AllowTearing", "Bool", True, True, sub="Less delay in games"),
@@ -213,19 +212,17 @@ ALL = [
     _s("input", "Zoom", "Each step", "kwinrc", "Effect-zoom", "ZoomFactor", "Float", 1.2, min=1.05, max=3, unit="×", fx="zoom"),
     _s("input", "Zoom", "The view follows the pointer", "kwinrc", "Effect-zoom", "MouseTracking", "Int", 0, fx="zoom",
        options=[["In proportion", 0], ["Keeping it centred", 1], ["When pushed at the edge", 2], ["Not at all", 3]]),
-    _open("input", "More", "Touchpad gestures, tablets and game controllers", "kcm_touchpad"),
     # ---------------- startup
     _s("start", "Logging in and out", "When you log in", "ksmserverrc", "General", "loginMode", "String", "restorePreviousLogout", True,
        options=[["Open what was open", "restorePreviousLogout"], ["Open a saved set", "restoreSavedSession"], ["Start empty", "emptySession"]]),
     _s("start", "Logging in and out", "Ask before logging out", "ksmserverrc", "General", "confirmLogout", "Bool", True, True),
-    _open("start", "Logging in and out", "Programs that start by themselves", "kcm_autostart"),
-    _open("start", "Logging in and out", "Lock screen", "kcm_screenlocker"),
-    _open("start", "Logging in and out", "Sleep and power", "kcm_powerdevilprofilesconfig"),
+    _part("start"), _part("lock"), _part("sleep"),
     _s("start", "Notices", "Show volume and brightness changes", "plasmarc", "OSD", "Enabled", "Bool", True, True),
     _s("start", "Notices", "Show keyboard layout changes", "plasmarc", "OSD", "kbdLayoutChangedEnabled", "Bool", True),
     _fx("start", "Notices", "Fade apps that stop answering", "frozenapp", True),
 ]
-BY = {s["key"]: s for s in ALL}
+PLAIN = [s for s in ALL if "part" not in s]
+NOW = {"specs": PLAIN, "by": {s["key"]: s for s in PLAIN}, "values": {}}      # (all of them, once they've been read)
 
 
 # ------------------------------------------------------------------ for the page (space_page)
@@ -234,15 +231,22 @@ def tabs():
 
 
 def groups(tab):
-    return list(dict.fromkeys(s["group"] for s in ALL if s["tab"] == tab))
+    return list(dict.fromkeys(s["group"] for s in NOW["specs"] if s["tab"] == tab))
 
 
 def spec(key):
-    return BY.get(key)
+    return NOW["by"].get(key)
 
 
 def shown(tab, group, value):
     return True
+
+
+def hidden(s, value):
+    """A setting that has nothing to do as the others are now: the slideshow's folder with one picture showing."""
+    import kde_more as M
+    n = M.part(s["key"])
+    return bool(n) and hasattr(M.PARTS[n], "hidden") and M.PARTS[n].hidden(s["key"], value)
 
 
 def why_not():
@@ -412,28 +416,41 @@ def _effects():
 
 
 def settings():
-    cache, v = {}, {}
+    import kde_more as M
+    cache, v, specs = {}, {}, []
     dev, fx = _devices(), _effects()
     try:
         vdm = _props(VDM, VDMI)
     except Exception:
         vdm = {}
+    ctx = {"cache": cache, "vdm": vdm, "screens": M.doctor()}
+    M.PARTS["names"].load(ctx)                             # (the rules offer the workspaces by name)
     for s in ALL:
-        if s["kind"] == "Open":
-            if shutil.which("systemsettings"):
-                v[s["key"]] = None
-        elif "dev" in s:
+        if "part" in s:
+            try:
+                got, now = M.PARTS[s["part"]].load(ctx)
+            except Exception as e:                         # (one that can't be read doesn't take the page with it)
+                print(f"K-space: {s['part']}: {e!r}")
+                continue
+            specs += got
+            v.update(now)
+            continue
+        if "dev" in s:
             has = [p for _path, p in dev[s["dev"]] if _supports(p, s["prop"])]
-            if has:
-                v[s["key"]] = has[0][s["prop"]]
+            if not has:
+                continue
+            v[s["key"]] = has[0][s["prop"]]
         elif "vdm" in s:
-            if s["vdm"] in vdm:
-                v[s["key"]] = int(vdm[s["vdm"]])
+            if s["vdm"] not in vdm:
+                continue
+            v[s["key"]] = int(vdm[s["vdm"]])
         elif fx is not None and (s.get("effect") or s.get("fx")) and (s.get("effect") or s.get("fx")) not in fx:
             continue                                       # (an effect this Plasma doesn't have)
         else:
             v[s["key"]] = _value(s, _raw(cache, s["file"], s["sect"], s["k"]))
-    return [s for s in ALL if s["key"] in v], v
+        specs.append(s)
+    NOW.update(specs=specs, by={s["key"]: s for s in specs}, values=M.clone(v))
+    return specs, v
 
 
 # ------------------------------------------------------------------ saving
@@ -443,6 +460,7 @@ def _copy(files):
     if here:
         os.makedirs(d, exist_ok=True)
         for f in here:
+            os.makedirs(os.path.dirname(os.path.join(d, f)), exist_ok=True)
             shutil.copy2(os.path.join(CONF, f), os.path.join(d, f))
 
 
@@ -460,11 +478,16 @@ def _desktops(n):
 
 def save(changes):
     """(ok, what happened)."""
-    todo = {k: v for k, v in changes.items() if k in BY and BY[k]["kind"] != "Open"}
+    import kde_more as M
+    BY, more = NOW["by"], {}
+    for k, v in changes.items():
+        if k in BY and M.part(k):
+            more.setdefault(M.part(k), {})[k] = v
+    todo = {k: v for k, v in changes.items() if k in BY and not M.part(k)}
     ini = [(BY[k], v) for k, v in todo.items() if "file" in BY[k]]
     files = sorted({s["file"] for s, _v in ini})
     try:
-        _copy(files)
+        _copy(sorted({*files, *(f for n, c in more.items() for f in M.PARTS[n].files(c))}))
     except OSError:
         return False, "Orb-it couldn't keep a copy first, so nothing was saved"
     had = {s["key"]: _parse(os.path.join(CONF, s["file"])).get(s["sect"], {}).get(s["k"]) for s, _v in ini}
@@ -499,11 +522,28 @@ def save(changes):
             _set_prop(VDM, VDMI, "rows", "u", int(todo["desktops/rows"]))
     except Exception:
         bad.append("Workspaces")
-    if not _tell(ini, files):
-        return True, "Saved. It starts at your next login, since KWin didn't answer"
+    told = _tell(ini, files) if ini else True
+    for n in sorted(more, key=lambda n: n == "screens"):  # (the screens last: they may take the picture with them)
+        try:
+            bad += M.PARTS[n].save(more[n], NOW["values"])
+        except Exception as e:
+            bad.append(f"{n} ({str(e)[:120]})")
     if bad:
-        return True, "Saved, but KWin didn't take: " + ", ".join(sorted(set(bad)))
-    return True, "Saved. The old files are in your backups" if files else "Saved"
+        return True, "KDE didn't take " + ", ".join(dict.fromkeys(bad)) + (". The rest is saved" if len(changes) > 1 else "")
+    if not told:
+        return True, "Saved. It starts at your next login, since KWin didn't answer"
+    return True, "Saved. The old files are in your backups" if files or more else "Saved"
+
+
+KEEP = "screens/all"                               # (once saved, the page asks if the picture is fine, and puts it back if not)
+
+
+def put_back(was):
+    """The screens as they were: why not, or None."""
+    import kde_more as M
+    part = M.PARTS["screens"]
+    _specs, now = part.load({"screens": M.doctor()})
+    return part.apply(was, now.get(KEEP) or was)
 
 
 def _tell(ini, files):

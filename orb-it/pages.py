@@ -2564,6 +2564,18 @@ def universe(win):
     sync.connect("notify::active", sync_toggled)
     st._sync_off = sync_off
 
+    def sync_from_elsewhere(on):
+        """Turned on or off on another page (K-space): on is done here as if by this switch, off is already done."""
+        if on:
+            sync.set_active(True)
+            return
+        busy[0] = True
+        sync.set_active(False)
+        busy[0] = False
+        pushed[0] = None
+        render_apps()
+    P.kde_sync = sync_from_elsewhere
+
     def reset():
         busy[0] = True
         group.set_active(True)                       # the orbs' own colours: none of the styles

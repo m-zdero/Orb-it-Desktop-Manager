@@ -1,5 +1,8 @@
 # What's new in Orb-it
 
+## 2026-12-29 23:20
+added more settings to the k-space tab
+
 ## 2026-12-29 23:03
 added desktop environment controls straight in orb-it
 

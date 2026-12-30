@@ -210,14 +210,37 @@ Turn a step off to skip it, or drag it by its handle (⠿) to move it earlier or
 
 ## K-space
 
-KDE's own settings for windows, motion, workspaces, screens, keyboard and mouse, and every KDE shortcut, on one page. Workspaces are what KDE calls virtual desktops.
+KDE's own settings in one place: how it looks and moves, windows, rules for apps, workspaces, screens, keyboard and mouse, sleep, what starts by itself, and every KDE shortcut. You don't need KDE's System Settings open for any of them. Workspaces are what KDE calls virtual desktops.
 
 The list on the left has a search box, the **Advanced** switch and the tabs. Without Advanced you see the everyday settings. With it, you see all of them. Search finds any setting, everyday or not. Rest the pointer on a setting to see where KDE keeps it.
 
 - **Change:** nothing happens until you save. The page says how many changes are waiting, and **Undo** takes them back. So does closing Orb-it.
-- **Save** writes them to KDE's own settings and asks KDE to use them. Some need you to sign out and in, and say so. The old files are copied to `~/.config/orbs/kde-backups` first. If KDE doesn't take one, everything goes back as it was and the page says which.
-- **Open** goes to a page of KDE's System Settings, for things that need it: wallpaper, colours, fonts, window rules, and arranging screens.
+- **Save** writes them to KDE's own settings and asks KDE to use them. Some need you to log out and in, and say so. The old files are copied to `~/.config/orbs/kde-backups` first. If KDE doesn't take something, the page says what.
 - Settings your computer has no use for, such as a touchpad's without a touchpad, aren't shown.
+
+**Look**
+
+- **Wallpaper:** a picture, a slideshow from a folder, or one colour. With several screens, turn off **Same on every screen** to give each its own.
+- **Colours:** the colour scheme, and an accent from the scheme, from the wallpaper, or your own. **Take the orbs' style** is the same switch as Keep KDE in sync on Universe-all. While it's on, the orbs' style decides the colours.
+- **Fonts:** one for each kind of text. Advanced has how letters are smoothed, which starts at your next login.
+
+**App rules**
+
+What an app's windows always do, or do when they open: stay on top, open on a certain workspace or screen, at a size and place, without a title bar, see-through and more.
+
+- **Add a rule**, then click one of the app's windows, or choose the app from the list. **Add something it does…** adds a setting to the rule.
+- **Always** keeps it that way, **When it opens** only starts it that way, and **As you last left it** remembers.
+- The first rule that fits decides. ↑ moves one up. Its switch turns it off without removing it (Plasma 6.3 and newer).
+- Your rules from KDE's settings are here too. What Orb-it has no control for is kept as it is.
+
+**Screens**
+
+- Drag a screen to where it stands beside the others. With the keyboard, Page Up and Page Down choose one and the arrows move it.
+- The settings under the map are for the one chosen: resolution, refresh rate, scale, turning, mirroring, variable refresh, HDR and colour.
+- After saving, press **Keep them** within 15 seconds. If you don't, the screens go back to how they were, in case the picture is gone.
+- **Night light**, and what happens when you push the pointer into a corner, are below.
+
+**Startup** has the programs that start by themselves, the lock screen, and when the computer dims, sleeps and turns the screen off.
 
 ### Shortcuts
 

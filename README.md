@@ -8,7 +8,7 @@ Small round panels ("orbs") that sit at the edges of a KDE Plasma desktop, plus 
 - **Time orb:** the clock, with a calendar, weather, the moon and what's playing. Meta+F11.
 - **Focus orb:** a focus timer with breaks. Meta+F12.
 - **Orb-it:** where the orbs go on each screen (the Trajectory map), their colours, rings and shortcuts, and the Doctor, which checks everything and fixes what it safely can.
-- **K-space:** a page in Orb-it for the desktop itself: how windows, workspaces, screens, keyboard and mouse behave, and every KDE shortcut.
+- **K-space:** a page in Orb-it for the desktop itself: wallpaper, colours, fonts, windows, rules for apps, workspaces, screens, keyboard, mouse and sleep, and every KDE shortcut.
 - **Mission Control:** one box for everything (apps, files, folders, settings, sums and `$` commands), built on Ulauncher.
 - **Launchpad:** a dock of Orb-it's own: a rocket that opens out into your apps, either side of it.
 - **Lines:** a line icon theme that draws a matching icon for every app you install.
