@@ -237,7 +237,7 @@ What an app's windows always do, or do when they open: stay on top, open on a ce
 
 - Drag a screen to where it stands beside the others. With the keyboard, Page Up and Page Down choose one and the arrows move it.
 - The settings under the map are for the one chosen: resolution, refresh rate, scale, turning, mirroring, variable refresh, HDR and colour.
-- After saving, press **Keep them** within 15 seconds. If you don't, the screens go back to how they were, in case the picture is gone.
+- After saving, press **Keep them** within 15 seconds. If you don't, the screens go back to how they were, in case the picture is gone. That works even if Orb-it stops meanwhile.
 - **Night light**, and what happens when you push the pointer into a corner, are below.
 
 **Startup** has the programs that start by themselves, the lock screen, and when the computer dims, sleeps and turns the screen off.

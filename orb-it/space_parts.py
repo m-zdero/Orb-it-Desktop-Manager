@@ -268,6 +268,8 @@ def _screens(ctl):
     area.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK | Gdk.EventMask.POINTER_MOTION_MASK)
     area.set_tooltip_text("Drag a screen to where it stands. With the keyboard: arrows move the one chosen, Page Up and Page Down choose")
     outer.pack_start(area, False, False, 0)
+    if hasattr(M, "scales"):                               # (the other settings there show as you change them)
+        outer.pack_start(label("The screens change when you save, and go back by themselves unless you confirm.", "sub", xalign=0.5), False, False, 0)
     away = Gtk.Box(spacing=8)                              # (the ones that aren't on the map: a button each)
     outer.pack_start(away, False, False, 0)
     rows = Gtk.FlowBox()
@@ -502,11 +504,13 @@ def _screens(ctl):
                         s["main"] = False
                         next(x for x in st["v"].values() if x["on"])["main"] = True
             grown(go)
-        rows.add(_wide(label(n + (f" · {about[n]['inches']}″" if about[n]["inches"] else ""), "rowlabel")))
+        head = label(" · ".join(x for x in (n, about[n].get("model"), f"{about[n]['inches']}″" if about[n]["inches"] else "") if x), "rowlabel")
+        head.set_ellipsize(Pango.EllipsizeMode.END)
+        rows.add(_wide(head))
         if len(st["v"]) > 1:
             if has["off"]:
                 add("Switched on", "Bool", s["on"], on)
-            if s["on"]:
+            if s["on"] and has.get("main", True):
                 add("The main one", "Bool", s["main"], main, "New windows and the panel go there")
         if s["on"] and here:
             sizes = list(dict.fromkeys((m["w"], m["h"]) for m in sorted(modes, key=lambda m: (-m["w"] * m["h"], -m["w"]))))
@@ -515,23 +519,41 @@ def _screens(ctl):
                 w, h = map(int, v.split("x"))
                 same = [m for m in modes if (m["w"], m["h"]) == (w, h)]
                 best = min(same, key=lambda m: (abs(m["hz"] - here["hz"]) > 0.6, -m["hz"]))
-                grown(lambda: s.update(mode=best["id"]))
+                fits = M.scales(w, h) if hasattr(M, "scales") else [s["scale"]]
+                grown(lambda: s.update(mode=best["id"], scale=min(fits, key=lambda x: abs(x - s["scale"]))))
             add("Resolution", "String", f"{here['w']}x{here['h']}", size, options=[[f"{w} × {h}", f"{w}x{h}"] for w, h in sizes])
             rates = sorted((m for m in modes if (m["w"], m["h"]) == (here["w"], here["h"])), key=lambda m: -m["hz"])
             add("Refresh rate", "String", s["mode"], simple("mode"), options=[[f"{m['hz']:g} Hz", m["id"]] for m in rates])
-            add("Scale", "Int", round(s["scale"] * 100), scaled, min=50, max=300, step=5, unit="%")
+            if hasattr(M, "scales"):                       # (only those that divide the screen into whole pixels)
+                fits = M.scales(here["w"], here["h"], s["scale"])
+                add("Scale", "Float", min(fits, key=lambda x: abs(x - s["scale"])), lambda v: grown(lambda: s.update(scale=v)),
+                    options=[[f"{x * 100:.0f}%", x] for x in fits])
+            else:
+                add("Scale", "Int", round(s["scale"] * 100), scaled, min=50, max=300, step=5, unit="%")
             add("Turned", "String", s["turn"], lambda v: grown(lambda: s.update(turn=v)), options=TURNS)
             if len(ons) > 1:
                 add("Shows the same as", "String", s["like"], lambda v: grown(lambda: s.update(like=v)),
                     options=[["Itself", ""]] + [[m, m] for m in ons if m != n and not st["v"][m]["like"]])
             if has["vrr"]:
-                add("Variable refresh", "String", s["vrr"], simple("vrr"), options=[["In full screen", "automatic"], ["Always", "always"], ["Never", "never"]])
-            if has["hdr"]:
+                add("Variable refresh", "String", s["vrr"], simple("vrr"), options=getattr(M, "VRRS", None) or
+                    [["In full screen", "automatic"], ["Always", "always"], ["Never", "never"]])
+            if "cm" in s:                                  # (Hyprland: HDR is one of the kinds of colour)
+                def colours(v):
+                    s["cm"] = v
+                    if v.startswith("hdr"):
+                        s["deep"] = True
+                    fill()
+                    tell()
+                add("Colours", "String", s["cm"], colours, options=[c for c in M.COLOURS if has["hdr"] or not c[1].startswith("hdr") or c[1] == s["cm"]])
+                add("10-bit colour", "Bool", s["deep"], simple("deep"), "Smoother shades, if the screen can")
+                if s["cm"].startswith("hdr"):
+                    add("Brightness of ordinary colours", "Int", s["sdr"], simple("sdr"), "While HDR is on", min=50, max=200, step=5, unit="%")
+            elif has["hdr"]:
                 add("HDR", "Bool", s["hdr"], simple("hdr"))
                 add("Brightness of ordinary colours", "Int", s["sdr"], simple("sdr"), "While HDR is on", min=50, max=600, step=10, unit=" nits")
-            if has["wide"]:
+            if has.get("wide"):
                 add("Wide colours", "Bool", s["wide"], simple("wide"))
-            if has["range"]:
+            if has.get("range"):
                 add("Colour range", "String", s["range"], simple("range"), options=[["By itself", "automatic"], ["Full", "full"], ["Limited", "limited"]])
         rows.show_all()
 

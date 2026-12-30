@@ -643,8 +643,13 @@ def build(win, E, icon, title, blurb, extra=None, file_tab=None, saved_in=""):
         """The screens changed: if nobody says they're fine, they go back (the picture may be gone)."""
         left = {"n": secs, "done": False}
 
+        if hasattr(E, "asking"):
+            E.asking(secs)
+
         def keep():
             left["done"] = True
+            if hasattr(E, "kept"):
+                E.kept()
             win._close_sheet()
         ok = button("Keep them", keep, primary=True)
         words = label("", "sheettext", wrap=True)
@@ -971,6 +976,23 @@ def build(win, E, icon, title, blurb, extra=None, file_tab=None, saved_in=""):
         pg._watch = mon
     if file_tab:
         elsewhere()
+
+    # a screen plugged in or out, or changed by something else: the same
+    plug = {"id": 0}
+
+    def screens_changed(*_):
+        def now():
+            plug["id"] = 0
+            if st["ready"] and not dirty() and not st["running"]:
+                load()
+            return False
+        if plug["id"]:
+            GLib.source_remove(plug["id"])
+        plug["id"] = GLib.timeout_add(1500, now)
+    if getattr(E, "KEEP", None):
+        scr = win.get_screen()
+        hid = scr.connect("monitors-changed", screens_changed)
+        win.connect("destroy", lambda *_: scr.disconnect(hid))
 
     def closing(*_):
         """Orb-it closes with changes still on trial: they weren't saved, so the desktop goes back."""

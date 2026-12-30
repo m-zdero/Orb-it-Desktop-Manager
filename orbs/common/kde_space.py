@@ -14,6 +14,8 @@ import shutil
 import subprocess
 import time
 
+import screens_guard as GUARD
+
 HOME = os.path.expanduser("~")
 CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
 SEEN = os.path.join(CONF, "orbs", "kspace.json")
@@ -538,9 +540,20 @@ def save(changes):
 KEEP = "screens/all"                               # (once saved, the page asks if the picture is fine, and puts it back if not)
 
 
+def asking(secs):
+    """The page asks if the picture is fine, for this long."""
+    GUARD.asking(secs)
+
+
+def kept():
+    """It is."""
+    GUARD.done()
+
+
 def put_back(was):
     """The screens as they were: why not, or None."""
     import kde_more as M
+    GUARD.done()
     part = M.PARTS["screens"]
     _specs, now = part.load({"screens": M.doctor()})
     return part.apply(was, now.get(KEEP) or was)

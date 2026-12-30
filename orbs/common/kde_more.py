@@ -17,6 +17,7 @@ import uuid
 import xml.etree.ElementTree as ET
 
 import kde_space as K
+import screens_guard as GUARD
 
 HOME, CONF = K.HOME, K.CONF
 DATA = os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share")
@@ -744,13 +745,24 @@ class Screens:
                    sub="Arrangement, resolution, refresh rate, scale, HDR")], {"screens/all": v}
 
     def save(self, changes, now):
-        why = self.apply(changes["screens/all"], now["screens/all"])
+        want, was = changes["screens/all"], now["screens/all"]
+        GUARD.start(["kscreen-doctor", *self._args(was, want)])    # (if Orb-it goes before anyone says they're fine)
+        why = self.apply(want, was)
+        if why:
+            GUARD.done()
         return [f"the screens ({why})"] if why else []
 
     def apply(self, want, was):
         """None, or why KDE didn't take it."""
         if not any(s["on"] for s in want.values()):
             return "one has to stay on"
+        ok, out = _run(["kscreen-doctor", *self._args(want, was)], 20)
+        if not ok or "failed" in out.lower() or "unable to parse" in out.lower() or "not found" in out.lower():
+            return (out.splitlines()[-1][:160] if out else "no reason given")
+        return None
+
+    def _args(self, want, was):
+        """What kscreen-doctor is told."""
         args, off = [], []
         prio = sorted((n for n in want if want[n]["on"]), key=lambda n: (not want[n]["main"], n))
         for n, s in want.items():
@@ -771,10 +783,7 @@ class Screens:
             if s["like"] != o.get("like", ""):
                 args.append(a + "mirror." + (s["like"] or "none"))
             args += [f"{a}position.{s['x']},{s['y']}", f"{a}priority.{prio.index(n) + 1}"]
-        ok, out = _run(["kscreen-doctor", *args, *off], 20)
-        if not ok or "failed" in out.lower() or "unable to parse" in out.lower() or "not found" in out.lower():
-            return (out.splitlines()[-1][:160] if out else "no reason given")
-        return None
+        return args + off
 
 
 # ================================================================== night light
