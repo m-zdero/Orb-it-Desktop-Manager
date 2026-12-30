@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-30 07:42
+sleep settings for low battery, following the Time orb's level. Plus power mode and brightness to hyprspace.
+
 ## 2026-12-30 00:01
 fixed focus orb jumping
 

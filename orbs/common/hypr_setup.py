@@ -24,6 +24,7 @@ import shutil
 import time
 
 import orb_desktop as DT
+import power
 
 C = os.environ.get("CUSTOMIZATIONS") or "/customizations"
 HOME = os.path.expanduser("~")
@@ -124,7 +125,7 @@ def _startup(st):
     cmds = [f"{_sh_quote(os.path.join(C, 'orbs', 'orbs'))} start",
             _sh_quote(os.path.join(C, "mission-control", "ulauncher-clean")) + " --hide-window"]
     cmds.append(_sh_quote(os.path.join(C, "hyprland", "hide-bars.sh")))   # (the bars you turned off, again)
-    if st.get("programs"):
+    if st.get("programs") or power.chosen():
         cmds.append(_sh_quote(os.path.join(C, "hyprland", "start-tools.sh")))   # (the wallpaper, timers and night light)
     if st.get("dock"):
         cmds.append(_sh_quote(os.path.join(C, "hyprland", "start-dock.sh")))

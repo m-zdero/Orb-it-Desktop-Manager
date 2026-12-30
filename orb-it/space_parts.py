@@ -251,4 +251,14 @@ def _do(ctl):
     return button(ctl.s["do"], go), lambda v: None
 
 
-PARTS.update({"Picture": _picture, "Folder": _folder, "Time": _time, "Program": _program, "Do": _do})
+def _elsewhere(ctl):
+    """Something set on another page of Orb-it: what it is now, and the way there."""
+    box = Gtk.Box(spacing=10)
+    words = label("", "rowlabel")
+    box.pack_start(words, False, False, 0)
+    box.pack_start(button("Change", lambda *_: _shell(ctl).go(ctl.s["page"])), False, False, 0)
+    box.connect("map", lambda *_: words.set_text(ctl.s["read"]()))
+    return box, lambda v: words.set_text(ctl.s["read"]())
+
+
+PARTS.update({"Picture": _picture, "Folder": _folder, "Time": _time, "Program": _program, "Do": _do, "Elsewhere": _elsewhere})

@@ -4,7 +4,8 @@ programs, and there are several for each. Orb-it looks at which one does the job
   using(job)   {"name", "how": "running" | "starts" | "installed" | None, "can"}   can: Orb-it can change its settings
 
   wallpaper  hyprpaper (~/.config/hypr/hyprpaper.conf), awww or swww (they keep it themselves)
-  idle       hypridle (~/.config/hypr/hypridle.conf)
+  idle       hypridle (~/.config/hypr/hypridle.conf), with times of its own for plugged in, on battery and battery low; the
+             power mode and brightness for each are power.py's
   lock       hyprlock (~/.config/hypr/hyprlock.conf)
   night      hyprsunset (~/.config/hypr/hyprsunset.conf)
 
@@ -21,6 +22,7 @@ import json
 import math
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -30,6 +32,7 @@ import time
 import hypr_setup as HS
 import orb_desktop as DT
 import pictures as PIC
+import power as P
 from hypr_lang import Conf, yes
 
 HOME = os.path.expanduser("~")
@@ -624,12 +627,18 @@ class Lock:
 # ================================================================== the timers
 OFF = """hyprctl dispatch 'hl.dsp.dpms({ action = "disable" })'"""
 ON = """hyprctl dispatch 'hl.dsp.dpms({ action = "enable" })'"""
-ON_BATTERY = "systemd-ac-power || "
+OLD_BATTERY = "systemd-ac-power || "                       # (how "only on battery" was written before there was power.py)
+POWER = os.path.join(C, "orbs", "common", "power.py")
+ASK = "python3 -S " + POWER
+STATE_WORDS = {"ac": "plugged in", "battery": "on battery", "low": "battery low"}
+MODE_WORDS = {"power-saver": "Power saver", "balanced": "Balanced", "performance": "Performance"}
 
 
 class Idle:
     WHAT = {"dim": ("dim the screen", "brightnessctl -s set 10%", "brightnessctl -r"), "lock": ("lock the screen", "loginctl lock-session", ""),
             "dark": ("turn the screen off", OFF, ON), "sleep": ("go to sleep", "systemctl suspend", "")}
+    ASKS = re.compile(r"python3 -S \S*/power\.py on ([a-z ]+) for \d+")
+    WAITS = re.compile(r"python3 -S \S*/power\.py when ([a-z ]+) for \d+ ")
 
     def path(self):
         return _here("hypridle.conf")
@@ -649,54 +658,150 @@ class Idle:
             return "dim"
         return None
 
+    def _read(self, b):
+        """(what it does, when: all three unless it asks, its own command, what puts it back), or None."""
+        cmd, back, when = b.get("on-timeout", ""), b.get("on-resume", ""), P.STATES
+        asks = b.get("condition_cmd", "")
+        if asks:
+            m = self.ASKS.fullmatch(asks.strip())
+            if not m:
+                return None                                # (a condition of your own: left alone)
+            when = tuple(m.group(1).split())
+        elif cmd.startswith(OLD_BATTERY):
+            cmd, when = cmd[len(OLD_BATTERY):], ("battery", "low")
+        else:
+            m = self.WAITS.match(cmd)
+            if m:
+                cmd, when = self._bare(cmd), tuple(m.group(1).split())
+        cmd, back = self._bare(cmd), self._bare(back)
+        w = self._which(cmd)
+        return (w, when, cmd, back) if w else None
+
+    @staticmethod
+    def _bare(cmd):
+        """What power.py was given to run."""
+        m = re.fullmatch(r"python3 -S \S*/power\.py (?:when [a-z ]+ for \d+(?: dim)?|dim|undim|back(?: undim)?)( .+)?", cmd)
+        try:
+            return (shlex.split(m.group(1) or "") or [""])[0] if m else cmd
+        except ValueError:
+            return cmd
+
     def _found(self, c):
-        """{what: its listener} (the first of each)."""
+        """{what: [(its listener, when, its command, what puts it back)]}"""
         out = {}
         for b in c.blocks("listener"):
-            w = self._which(b.get("on-timeout", ""))
-            if w and w not in out:
-                out[w] = b
+            got = self._read(b)
+            if got:
+                out.setdefault(got[0], []).append((b, *got[1:]))
+        return out
+
+    def _times(self, found, w):
+        """{state: (after how many seconds, its command)}: the first that's for it."""
+        out = {}
+        for b, when, cmd, _back in found.get(w, []):
+            for s in when:
+                out.setdefault(s, (int(float(b.get("timeout", 0) or 0)), cmd))
         return out
 
     def load(self, ctx):
-        G = "Sleep"
         locks = ctx["lock"]["can"]
-        u, prog, name = program("idle", "start", G, ctx, ["hypridle"])
-        if not u["can"]:
-            return [prog], {prog["key"]: name}
+        states = P.STATES if P.batteries() else ("ac",)
+        u, prog, name = program("idle", "start", "Sleep", ctx, ["hypridle"])
+        specs, v = [prog], {prog["key"]: name}
         c = Conf(_text(self.path()))
-        found = self._found(c)
-        v = {"idle/" + w: int(float(found[w].get("timeout", 0) or 0)) if w in found else 0 for w in self.WHAT}
-        specs = [prog]
-        if shutil.which("brightnessctl") or v["idle/dim"]:
-            specs.append(_s("idle/dim", "start", G, "Dim the screen after", "Int", options=after(v["idle/dim"])))
-        specs.append(_s("idle/dark", "start", G, "Turn the screen off after", "Int", options=after(v["idle/dark"])))
-        specs.append(_s("idle/sleep", "start", G, "Sleep after", "Int", options=after(v["idle/sleep"])))
-        cmd = found["sleep"].get("on-timeout") if "sleep" in found else "systemctl suspend"
-        if shutil.which("systemd-ac-power") and _battery() and cmd in ("systemctl suspend", ON_BATTERY + "systemctl suspend"):
-            specs.append(_s("idle/ac", "start", G, "Sleep when plugged in too", "Bool"))
-            v["idle/ac"] = not cmd.startswith(ON_BATTERY)
-        L = "Lock screen"
-        if locks:
-            lock = c.get("general:lock_cmd", "")
-            specs += [_s("idle/lock", "start", L, "Lock after", "Int", options=after(v["idle/lock"]), sub="With no key or mouse used"),
-                      _s("idle/wake", "start", L, "Lock when it sleeps", "Bool"),
+        if u["can"]:
+            found = self._found(c)
+            times = {w: self._times(found, w) for w in self.WHAT}
+            sleeps = self._can_hibernate()
+        chosen, modes, bright = P.chosen(), P.modes() if len(states) > 1 else [], P.bright() if len(states) > 1 else None
+        for s in states:
+            G = f"Sleep, {STATE_WORDS[s]}" if len(states) > 1 else "Sleep"
+            if s == "low" and (u["can"] or modes or bright is not None):
+                specs.append(_s("idle/low/at", "start", G, "Starts below", "Elsewhere", sub="The Time orb's Battery low", page="time",
+                                read=lambda: f"{P.low_at()}%"))
+                v["idle/low/at"] = P.low_at()
+
+            def add(what, name, kind, value, everyday=True, s=s, G=G, **kw):
+                specs.append(_s(f"idle/{s}/{what}", "start", G, name, kind, everyday, **kw))
+                v[f"idle/{s}/{what}"] = value
+            if u["can"]:
+                n = {w: times[w].get(s, (0, ""))[0] for w in self.WHAT}
+                if shutil.which("brightnessctl") or n["dim"]:
+                    add("dim", "Dim the screen after", "Int", n["dim"], options=after(n["dim"]))
+                if locks:
+                    add("lock", "Lock after", "Int", n["lock"], options=after(n["lock"]), **({} if len(states) > 1 else {"G": "Lock screen"}))
+                add("dark", "Turn the screen off after", "Int", n["dark"], options=after(n["dark"]))
+                add("sleep", "Sleep after", "Int", n["sleep"], options=after(n["sleep"]))
+                if s == "low" and sleeps:
+                    deep = "hibernate" in times["sleep"].get(s, (0, ""))[1]
+                    add("deep", "Hibernate instead of sleeping", "Bool", deep, sub="Uses no power. It takes longer to come back")
+            mine = chosen.get(s, {})
+            if modes:
+                add("mode", "Power mode", "String", mine.get("mode", ""), s == "low", options=[["Leave it", ""]] + [[MODE_WORDS[m], m] for m in modes],
+                    sub="Yours comes back afterwards")
+            if bright is not None:
+                b = int(mine.get("bright") or 0)
+                add("bright", "Screen brightness", "Int", b, s == "low", options=[["Leave it", 0]] + [[f"{x}%", x] for x in sorted({10, 20, 30, 40, 50, 60, 70, 80, 90, 100} | ({b} if b else set()))],
+                    sub="Yours comes back afterwards")
+        if u["can"] and locks:
+            L = "Lock screen"
+            m = re.search(r"--grace[ =](\d+)", c.get("general:lock_cmd", ""))
+            specs += [_s("idle/wake", "start", L, "Lock when it sleeps", "Bool"),
                       _s("idle/grace", "start", L, "No password for the first", "Int", False, min=0, max=60, unit="s", sub="After it locks by itself")]
-            v["idle/wake"] = "lock" in c.get("general:before_sleep_cmd", "")
-            m = re.search(r"--grace[ =](\d+)", lock)
-            v["idle/grace"] = int(m.group(1)) if m else 0
-        return specs, {prog["key"]: name, **{s["key"]: v[s["key"]] for s in specs[1:]}}
+            v["idle/wake"], v["idle/grace"] = "lock" in c.get("general:before_sleep_cmd", ""), int(m.group(1)) if m else 0
+        return specs, v
+
+    @staticmethod
+    def _can_hibernate():
+        ok, said = _run(["busctl", "--system", "call", "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "CanHibernate"], 3)
+        return ok and '"yes"' in said
 
     def hidden(self, key, value):
-        return key == "idle/ac" and not value("idle/sleep") or key == "idle/grace" and not value("idle/lock")
+        if key == "idle/grace":
+            return not any(value(f"idle/{s}/lock") for s in P.STATES)
+        return key == "idle/low/deep" and not value("idle/low/sleep")
 
     def save(self, changes, now):
-        v = {**now, **changes}
+        bad = []
+        fits = {k: x for k, x in changes.items() if k.split("/")[-1] in ("mode", "bright")}
+        if fits:
+            d = P.chosen()
+            for k, x in fits.items():
+                _i, s, what = k.split("/")
+                d.setdefault(s, {})[what] = x
+            remember("power", {s: {k: x for k, x in m.items() if x} for s, m in d.items()})
+            self.look_after()
+        dims = any(x.get("bright") for x in P.chosen().values())
+        asks = dims and any(now.get(f"idle/{s}/dim") for s in P.STATES)
+        if len(fits) < len(changes) or asks and any(k.endswith("/bright") for k in fits):
+            bad += self._timers({**changes}, {**now, **changes}, dims)
+        return bad
+
+    @staticmethod
+    def look_after():
+        """The power mode and brightness, now and from now on."""
+        _run(["python3", "-S", POWER, "fits"], 10)
+        try:
+            subprocess.Popen(["python3", "-S", POWER, "watch"], start_new_session=True, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
+        HS.write()
+
+    @staticmethod
+    def _asks_itself():
+        """hypridle 0.1.8 asks before it does something, and again every so often while you're away."""
+        m = re.search(r"(\d+)\.(\d+)\.(\d+)", _run(["hypridle", "--version"], 3)[1])
+        return bool(m) and tuple(map(int, m.groups())) >= (0, 1, 8)
+
+    def _timers(self, changes, v, dims):
+        """dims: the brightness changes by itself too, so what dims the screen has to know."""
         new = not os.path.isfile(self.path())
         c = Conf(_text(self.path()) or "# Orb-it wrote this (Hyprspace, Startup): what happens when you're away. Change it there, or here.\n")
+        states = [s for s in P.STATES if f"idle/{s}/sleep" in v]
         if new:
             c.add("general", [("after_sleep_cmd", ON, "the screen comes back on without a second key")])
-        if v.get("idle/lock") or v.get("idle/wake"):       # (what locking is, for the timer, for sleeping, and for anything that asks)
+        if v.get("idle/wake") or any(v.get(f"idle/{s}/lock") for s in states):   # (what locking is, for the timers, for sleeping, and for anything that asks)
             grace = int(v.get("idle/grace") or 0)
             had = c.get("general:lock_cmd", "")
             if not had or "idle/grace" in changes and "hyprlock" in had:
@@ -704,32 +809,56 @@ class Idle:
             PARTS["lock"].ready()
         if "idle/wake" in changes:
             c.set("general:before_sleep_cmd", "loginctl lock-session" if changes["idle/wake"] else "")
-        for w, (about, cmd, back) in self.WHAT.items():
-            if "idle/" + w not in changes and not (w == "sleep" and "idle/ac" in changes):
-                continue
-            b, n = self._found(c).get(w), int(v.get("idle/" + w) or 0)
-            if w == "sleep" and v.get("idle/ac") is False:
-                cmd = ON_BATTERY + cmd
-            if not n:
-                while b is not None:
-                    c.drop(b)
-                    b = self._found(c).get(w)
-            elif b is None:
-                c.add("listener", [("timeout", n), ("on-timeout", cmd)] + ([("on-resume", back)] if back else []), about)
-            else:
-                b = c.put(b, "timeout", n)
-                if w == "sleep" and "idle/ac" in changes:
-                    c.put(b, "on-timeout", cmd)
+        for w in self.WHAT:
+            if any(k.split("/")[-1] == w or w == "sleep" and k.endswith("/deep") for k in changes) or w == "dim" and dims:
+                self._lay(c, w, states, changes, v, dims and w == "dim")
         _put(self.path(), c.text())
         at_login("hypridle")
+        try:
+            os.rmdir(P.DIMMED)
+        except OSError:
+            pass
         return [] if again("hypridle") else ["the timers (hypridle didn't start)"]
 
-
-def _battery():
-    for p in glob.glob("/sys/class/power_supply/*/type"):
-        if _text(p).strip() == "Battery" and not os.path.exists(os.path.join(os.path.dirname(p), "scope")):
-            return True
-    return False
+    def _lay(self, c, w, states, changes, v, wrap):
+        """One listener for each different time (one in all when they're the same), in the place of the ones that were there."""
+        about, usual, usual_back = self.WHAT[w]
+        found, times = self._found(c).get(w, []), self._times(self._found(c), w)
+        own = {s: x[1] for s, x in times.items()}
+        cmd0, back = (found[0][2], found[0][3]) if found else (usual, usual_back)
+        want = {}
+        for s in states:
+            n = int(v.get(f"idle/{s}/{w}") or 0)
+            cmd = own.get(s, cmd0)
+            if w == "sleep":
+                if s != "low" and "hibernate" in cmd and s not in own:
+                    cmd = usual
+                if f"idle/{s}/deep" in v and v[f"idle/{s}/deep"] != ("hibernate" in cmd):
+                    cmd = "systemctl hibernate" if v[f"idle/{s}/deep"] else usual
+            if n:
+                want.setdefault((n, cmd), []).append(s)
+        plain = len(want) == 1 and len(next(iter(want.values()))) == len(states)
+        first = found[0][0] if found else None
+        if plain and found and found[0][1] == P.STATES and not wrap and first.get("on-timeout") == next(iter(want))[1]:
+            c.put(first, "timeout", next(iter(want))[0])   # (as you wrote it, with another time)
+            return
+        itself = self._asks_itself()
+        left = len(found)
+        for (n, cmd), when in sorted(want.items()):
+            ask = "" if plain else f"{ASK} on {' '.join(when)} for {n}"
+            back_, dim = back, w == "dim" and bool(back) and (wrap or not plain)
+            if ask and not itself:
+                cmd = f"{ASK} when {' '.join(when)} for {n} {'dim ' if dim else ''}{shlex.quote(cmd)}"
+                back_ = f"{ASK} back" + (f" {'undim ' if dim else ''}{shlex.quote(back)}" if back else "")
+            elif dim:
+                cmd, back_ = f"{ASK} dim {shlex.quote(cmd)}", f"{ASK} undim {shlex.quote(back)}"
+            keys = [("timeout", n)] + ([("condition_cmd", ask), ("condition_retry", 30)] if ask and itself else []) + \
+                [("on-timeout", cmd)] + ([("on-resume", back_)] if back_ else [])
+            says = about if plain else f"{about}, {' or '.join(STATE_WORDS[s] for s in when)}"
+            extra = [(k, x) for k, x in ((k, first.get(k)) for k in ("ignore_inhibit",)) if x is not None] if first is not None else []
+            c.add("listener", keys + extra, says)
+        for _ in range(left):                              # (the ones that were there come first)
+            c.drop(self._found(c)[w][0][0])
 
 
 # ================================================================== night light

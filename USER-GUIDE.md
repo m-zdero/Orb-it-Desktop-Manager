@@ -162,6 +162,8 @@ Hyprland leaves these to separate programs. Orb-it looks at which one does each 
 - **Wallpaper:** a picture, a slideshow from a folder (hyprpaper), or one colour. With several screens, turn off **Same on every screen** to give each its own.
 - **Lock screen:** what's behind it, how blurred, the time and the date. **Your wallpaper** follows the wallpaper when you change it.
 - **Night light:** by the sun, at set times, or always. Sunset and sunrise are worked out from the place in the Time orb's weather, or your time zone's main city.
+- **Sleep:** on a laptop, dimming, locking, turning the screen off and sleeping each have their own time for plugged in, on battery, and battery low. Battery low starts where the Time orb's **Battery low** does. If the charger comes or goes after a time was already up, that time starts over, so unplugging it doesn't put it to sleep at once.
+- **Power mode and brightness:** each of the three can also set these (for plugged in and on battery, turn on Advanced). Yours come back afterwards, unless you changed them yourself in the meantime.
 - **A key to lock:** Shortcuts, Add shortcut, Lock the screen.
 
 ### Shortcuts
