@@ -1283,8 +1283,29 @@ class EachDevice:
         return EACH.DEVICES.save(changes["eachdevice/all"], now["eachdevice/all"])
 
 
+class Variables:
+    """Variables for the apps you start (kde_vars)."""
+
+    def files(self, changes):
+        return ["plasma-workspace/env/orbit-variables.sh"]
+
+    def load(self, ctx):
+        import kde_vars as V
+        return [_s("variables/all", "start", "Variables for apps", "Variables for apps", "Variables", True, bare=True, vars=V.VARS)], {"variables/all": V.VARS.read()}
+
+    def save(self, changes, now):
+        import kde_vars as V
+        bad = V.VARS.save(changes["variables/all"], now["variables/all"])
+        return [bad] if bad else []
+
+    def check(self, changes):
+        import kde_vars as V
+        want = changes["variables/all"]
+        return next((w for i in want for w in [V.VARS.why_not(i, want)] if w), None)
+
+
 PARTS = {"names": Names(), "wallpaper": Wallpaper(), "colours": Colours(), "fonts": Fonts(), "rules": Rules(), "screens": Screens(),
-         "night": Night(), "edge": Edges(), "lock": Lock(), "sleep": Sleep(), "start": Programs(), "gestures": Gestures(), "eachdevice": EachDevice()}
+         "night": Night(), "edge": Edges(), "lock": Lock(), "sleep": Sleep(), "start": Programs(), "gestures": Gestures(), "eachdevice": EachDevice(), "variables": Variables()}
 
 
 def part(key):

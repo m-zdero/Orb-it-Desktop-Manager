@@ -258,6 +258,7 @@ What an app's windows always do, or do when they open: stay on top, open on a ce
 **Startup** has the programs that start by themselves, the lock screen, and when the computer dims, sleeps and turns the screen off.
 
 - **Programs:** **Add a program** picks an app, and **Add a command** takes anything you'd type in a terminal.
+- **Variables for apps:** what your apps are told when they start, such as which way they draw. **Add a variable** lists the ones apps often look for. Orb-it keeps them in `~/.config/plasma-workspace/env/orbit-variables.sh`, and they count after you log in again. Orb-it doesn't write keys or passwords into files: one that looks like that is refused.
 - **Sleep and power:** a laptop has three sets of times: plugged in, on battery, and battery low. Battery low starts where the Time orb's **Battery low** does, once you save a change in that card. The lock screen has one time for all three, because KDE has only one.
 - **Power mode and brightness:** each of the three can also set these (for plugged in and on battery, turn on Advanced). KDE doesn't put yours back afterwards, so if you set one for battery low, set one for plugged in too.
 

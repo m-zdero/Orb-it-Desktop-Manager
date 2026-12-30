@@ -226,7 +226,7 @@ ALL = [
     _s("start", "Logging in and out", "When you log in", "ksmserverrc", "General", "loginMode", "String", "restorePreviousLogout", True,
        options=[["Open what was open", "restorePreviousLogout"], ["Open a saved set", "restoreSavedSession"], ["Start empty", "emptySession"]]),
     _s("start", "Logging in and out", "Ask before logging out", "ksmserverrc", "General", "confirmLogout", "Bool", True, True),
-    _part("start"), _part("lock"), _part("sleep"),
+    _part("start"), _part("variables"), _part("lock"), _part("sleep"),
     _s("start", "Notices", "Show volume and brightness changes", "plasmarc", "OSD", "Enabled", "Bool", True, True),
     _s("start", "Notices", "Show keyboard layout changes", "plasmarc", "OSD", "kbdLayoutChangedEnabled", "Bool", True),
     _fx("start", "Notices", "Fade apps that stop answering", "frozenapp", True),
@@ -493,6 +493,10 @@ def save(changes):
     for k, v in changes.items():
         if k in BY and M.part(k):
             more.setdefault(M.part(k), {})[k] = v
+    for n, c in more.items():                              # (one that can't be saved as it is: nothing is)
+        why = getattr(M.PARTS[n], "check", lambda c: None)(c)
+        if why:
+            return False, why
     todo = {k: v for k, v in changes.items() if k in BY and not M.part(k)}
     ini = [(BY[k], v) for k, v in todo.items() if "file" in BY[k]]
     files = sorted({s["file"] for s, _v in ini})

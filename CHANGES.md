@@ -1,5 +1,8 @@
 # What's new in Orb-it
 
+## 2026-12-30 11:13
+K-space: variables for your apps, set from Orb-it.
+
 ## 2026-12-30 10:59
 K-space: each mouse, touchpad, touchscreen and tablet has settings of its own.
 
