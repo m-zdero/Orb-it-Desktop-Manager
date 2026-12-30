@@ -5,6 +5,7 @@ import json
 import math
 import os
 import subprocess
+import sys
 
 import gi
 gi.require_version("Gtk", "3.0")
@@ -2938,6 +2939,10 @@ def universe(win):
     vi.pack_start(orbs_on_screen(win), False, False, 0)
     left.pack_start(vi, False, False, 0)
 
+    # The pop-up for levels (orbs/common/levels.py): volume, brightness, the microphone and players, on Hyprland
+    if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        left.pack_start(levels_card(), False, False, 0)
+
     # Behaviour
     be = card("Behaviour")
     be.pack_start(row("Pulse to get attention", "Off: the orb turns yellow and stays that way",
@@ -5132,6 +5137,44 @@ def calendar_installed(cmds, did):
             os.path.expanduser("~/.local/share/flatpak/exports/share/applications"),
             "/var/lib/flatpak/exports/share/applications"]
     return any(P.which(c) for c in cmds) or any(os.path.exists(os.path.join(d, did + ".desktop")) for d in dirs)
+
+
+LEVELS = P.Store(os.path.join(M.CFG, "orbs", "levels.json"), {"on": True, "where": "bottom", "secs": 1.5, "songs": False, "mic": True}, [])
+
+
+def levels_running():
+    lock = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/{os.getuid()}", "orbit-levels.lock")
+    try:
+        import fcntl
+        with open(lock, "a") as f:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(f, fcntl.LOCK_UN)
+        return False
+    except OSError:
+        return True
+
+
+def levels_card():
+    """Pop-ups: a small pill that shows the volume, brightness, microphone and what's playing as they change. It reads
+    levels.json every few seconds, so a change shows from the next pop-up; turned on, it's started if it isn't running."""
+    here = os.path.join(C, "orbs", "common", "levels.py")
+
+    def start():
+        if LEVELS.get("on") and not levels_running():
+            subprocess.Popen(["setsid", "-f", sys.executable, here], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+    lv = card("Pop-ups for levels")
+    on = P.switch(LEVELS, "on")
+    on.connect("notify::active", lambda w, _p: start())
+    lv.pack_start(row("Show volume, brightness and music", "A small pill when they change, from the keys or anything else", on), False, False, 0)
+    lv.pack_start(row("Where", None, choice_combo(LEVELS, "where", [("bottom", "Bottom"), ("top", "Top"), ("middle", "Middle")])), False, False, 0)
+    lv.pack_start(row("Stays for", None, P.number(LEVELS, "secs", 0.5, 5, step=0.5, unit="s", digits=1)), False, False, 0)
+    lv.pack_start(row("When the microphone is muted", None, P.switch(LEVELS, "mic")), False, False, 0)
+    lv.pack_start(row("When a song changes by itself", "Off: only when you skip, play or pause", P.switch(LEVELS, "songs")), False, False, 0)
+    b = button("Show one", lambda: subprocess.Popen([sys.executable, here, "show", "volume"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                                    stdin=subprocess.DEVNULL))
+    lv.pack_start(row("See how it looks", None, b), False, False, 0)
+    GLib.idle_add(lambda: (start(), False)[1])
+    return lv
 
 
 def choice_combo(store, key, options):

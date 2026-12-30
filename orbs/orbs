@@ -917,6 +917,9 @@ def main(argv):
     if cmd == "doctor":
         return status(fix=True, dry="--dry-run" in rest)
     if cmd == "start":
+        if not rest and os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):      # (the pop-up for levels, with them: one at a time)
+            subprocess.Popen(["setsid", "-f", sys.executable, os.path.join(C, "orbs", "common", "levels.py")],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
         for o in chosen:
             if procs(o):
                 print(f"{o[1]}: already running")

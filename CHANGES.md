@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-30 11:26
+A pop-up in the orbs' style for volume, brightness, mute and music.
+
 ## 2026-12-30 11:13
 Hyprspace: variables for your apps, and which apps may record the screen.
 

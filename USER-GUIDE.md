@@ -375,6 +375,10 @@ The Hyprland card looks after Orb-it's part of your Hyprland setup.
 - **Other bars:** the orbs take the place of a bar, and Orb-it has none of its own. Other bars on screen (Waybar, Noctalia's…) each get a switch: off, Orb-it hides it at each login and the orbs take its place; on, the orbs sit below it.
 - **Title bars on windows:** Hyprland's hyprbars plugin, with a close button, in the orbs' colours. **Install hyprbars** builds it for your Hyprland once.
 
+### Pop-ups for levels
+
+A small pill in the orbs' style shows the volume, the screen's and keyboard's brightness, the microphone being muted, and a player starting, pausing or skipping, then fades. It watches the levels themselves, so it works whatever keys or app changed them. **Where** puts it at the bottom, the top or the middle of the screen in use, **Stays for** sets how long, and **Show one** shows how it looks. A song that changes by itself only shows if you turn that on.
+
 ## Doctor
 
 Doctor checks every part of the suite and fixes what it safely can. Open it whenever something seems off; a dot beside it in the side bar means it has already found something.
