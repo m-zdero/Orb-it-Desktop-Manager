@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Id": "orbit-gestures",
+        "Name": "Orb-it's touchpad gestures",
+        "Description": "Does what you chose in Orb-it (K-space, Keyboard & mouse) when you swipe or pinch on the touchpad",
+        "Version": "1.0",
+        "License": "GPL-2.0-or-later",
+        "Authors": [{ "Name": "m-zdero" }]
+    },
+    "X-Plasma-API": "declarativescript",
+    "KPackageStructure": "KWin/Script"
+}

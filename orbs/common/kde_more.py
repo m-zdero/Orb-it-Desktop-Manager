@@ -1246,8 +1246,27 @@ def installed():
     return sorted(out.values(), key=lambda a: a["name"].lower())
 
 
+class Gestures:
+    """What swipes and pinches do (kde_moves), on a computer with a touchpad."""
+
+    def files(self, changes):
+        return ["kwinrc"]
+
+    def load(self, ctx):
+        import kde_moves as MV
+        if not K._devices()["touchpad"]:
+            return [], {}
+        return [_s("gestures/all", "input", "What gestures do", "What gestures do", "Gestures", True, bare=True, does=MV.does())], \
+            {"gestures/all": MV.gestures(ctx["cache"])}
+
+    def save(self, changes, now):
+        import kde_moves as MV
+        bad = MV.save(changes["gestures/all"])
+        return [bad] if bad else []
+
+
 PARTS = {"names": Names(), "wallpaper": Wallpaper(), "colours": Colours(), "fonts": Fonts(), "rules": Rules(), "screens": Screens(),
-         "night": Night(), "edge": Edges(), "lock": Lock(), "sleep": Sleep(), "start": Programs()}
+         "night": Night(), "edge": Edges(), "lock": Lock(), "sleep": Sleep(), "start": Programs(), "gestures": Gestures()}
 
 
 def part(key):

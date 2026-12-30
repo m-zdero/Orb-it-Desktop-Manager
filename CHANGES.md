@@ -1,5 +1,8 @@
 # What's new in Orb-it
 
+## 2026-12-30 10:33
+K-space: add your own touchpad gestures, and set how long window effects take.
+
 ## 2026-12-30 09:58
 K-space: add any command to what starts by itself.
 

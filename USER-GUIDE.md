@@ -224,6 +224,17 @@ The list on the left has a search box, the **Advanced** switch and the tabs. Wit
 - **Colours:** the colour scheme, and an accent from the scheme, from the wallpaper, or your own. **Take the orbs' style** is the same switch as Keep KDE in sync on Universe-all. While it's on, the orbs' style decides the colours.
 - **Fonts:** one for each kind of text. Advanced has how letters are smoothed, which starts at your next login.
 
+**Motion**
+
+Which effects KDE uses when windows open, close, minimize and maximize and when the workspace changes. Advanced has how long some of them take, and how far windows grow and shrink. **Length** makes all of them quicker or slower.
+
+**Touchpad gestures**
+
+On **Keyboard & mouse**, under **What gestures do**, if there's a touchpad. KDE's own gestures come first. They can't be changed, but you can add others: four fingers pinching, or five swiping, for example.
+
+- Each does one thing with a window or a workspace, or opens an orb, Mission Control or any command that has a shortcut in KDE.
+- They work once you save. A small KWin script (Orb-it's touchpad gestures) does them. It's removed from use when you take the last one out.
+
 **App rules**
 
 What an app's windows always do, or do when they open: stay on top, open on a certain workspace or screen, at a size and place, without a title bar, see-through and more.
