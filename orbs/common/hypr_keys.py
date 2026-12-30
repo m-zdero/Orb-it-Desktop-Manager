@@ -1,7 +1,7 @@
 """Every keyboard shortcut in Hyprland, for Orb-it's Shortcuts page: what each does, its keys, and changing them.
 
-A change is written into your Hyprland config, on the shortcut's own line (hypr_lines), and a new one is a new line at
-the end of hyprland.lua. Hyprland reads it again; if it reports a new error, or the shortcut didn't come out as asked,
+A change is written into your Hyprland config, on the shortcut's own line (hypr_lines), and a new one is a new line in
+hyprland.lua, beside your other shortcuts like it. Hyprland reads it again; if it reports a new error, or the shortcut didn't come out as asked,
 the files go back as they were. The first change after Orb-it opens keeps a copy of the file (~/.config/orbs/hypr-backups).
 Undoing (undo, restore) is for as long as Orb-it is open.
 
@@ -592,14 +592,15 @@ def _edit(jobs, new_line=None, put_back=None):
                 if r["path"] == path and r["at"] > a:
                     r["at"] += len(new) - (b - a)
         texts[path][1] = t
+    skip = None
     if new_line:
-        t = texts[main][1]
-        texts[main][1] = t + ("" if not t or t.endswith("\n") else "\n") + new_line + "\n"
-    why = _swap(texts, None if put_back else [want[i] for i in order if i in want], bool(new_line))
+        texts[main][1], n = _place(texts[main][1], new_line)
+        skip = (os.path.realpath(main), n)
+    why = _swap(texts, None if put_back else [want[i] for i in order if i in want], skip)
     if why:
         return False, why
     # the same ones, by the names they go by now
-    new = _noted()
+    new = [e for e in _noted() if not _is(e, skip)]
     ids = [i for i in order if i in want]
     if put_back:
         ids.insert(min(put_back["i"], len(ids)), put_back["id"])
@@ -608,7 +609,7 @@ def _edit(jobs, new_line=None, put_back=None):
     for t in taken:
         for r in marks:
             r["i"] = r.get("i", 0) - (r.get("i", 0) > t["i"])
-    if len(new) - bool(new_line) == len(ids):
+    if len(new) == len(ids):
         now = dict(zip(ids, (e["id"] for e in new)))
         SESSION["was"] = {now.get(i, i): k for i, k in SESSION["was"].items() if i in now or i.startswith("own:")}
     else:
@@ -621,8 +622,67 @@ def _edit(jobs, new_line=None, put_back=None):
     return True, now
 
 
-def _swap(texts, want, more):
-    """The new files, and Hyprland reading them. Why it didn't work (the files are as they were then), or None."""
+def _is(e, at):
+    """It's the one at (path, line): a shortcut just added."""
+    return bool(at) and e.get("line") == at[1] and os.path.realpath(e.get("path") or "") == at[0]
+
+
+def _kind(text):
+    """Which group of shortcuts a line of the config is in (as _group, from how it's written)."""
+    if "XF86" in text.upper():
+        return "Media and hardware keys"
+    if re.search(r"workspace", text):
+        return "Workspaces"
+    if re.search(r"hl\.dsp\.(window|group|layout)\b|hl\.dsp\.focus\(\s*\{\s*direction", text):
+        return "Windows"
+    if re.search(r"exec_cmd|exec_raw", text):
+        return "Apps and commands"
+    return "Other"
+
+
+def _place(text, line):
+    """(text, the line it's on) with a new shortcut among the others like it: after the last of its kind in the first run
+    of shortcuts that has one; else after your last shortcut; else before Hyprspace's block (else at the end). Only
+    shortcuts at the start of a line count: not one in a loop, a function, a comment, or Orb-it's block."""
+    mask = HL._mask(text)
+    stop = text.find("\n-- >>> ORB-IT HYPRSPACE: START >>>")
+    stop = len(text) if stop < 0 else stop + 1
+    binds = []                                                       # (start, end of its last line)
+    for m in re.finditer(r"(?m)^hl\s*\.\s*bind\s*\(", mask[:stop]):
+        try:
+            b = HL._close(mask, m.end() - 1)
+        except HL.CantEdit:
+            continue
+        e = text.find("\n", b)
+        binds.append((m.start(), len(text) if e < 0 else e + 1))
+    kind, at = _kind(line), None
+    runs, run = [], []
+    for s, e in binds:
+        if run and text[run[-1][1]:s].strip():
+            runs.append(run)
+            run = []
+        run.append((s, e))
+    if run:
+        runs.append(run)
+    for run in runs:
+        mine = [e for s, e in run if _kind(text[s:e]) == kind]
+        if mine:
+            at = mine[-1]
+            break
+    if at is None and binds:
+        at = binds[-1][1]
+    if at is None:
+        at = stop if stop < len(text) else len(text)
+    before = text[:at]
+    if before and not before.endswith("\n"):
+        before += "\n"
+    new = before + line + "\n" + text[at:]
+    return new, before.count("\n") + 1
+
+
+def _swap(texts, want, skip):
+    """The new files, and Hyprland reading them. Why it didn't work (the files are as they were then), or None.
+    skip: (path, line) of a shortcut just added, which isn't in want."""
     before = errors()
     real = {p: os.path.realpath(p) for p in texts}
     if any(not os.access(os.path.dirname(r), os.W_OK) or not os.access(r, os.W_OK) for r in real.values()):
@@ -638,8 +698,8 @@ def _swap(texts, want, more):
         for _ in range(4):                                            # (it may be reading them a second time by itself)
             if why:
                 break
-            now = [[plain(e["keys"]), e["on"], e["gone"]] for e in _noted()]
-            if want is None or (now[:-1] if more else now) == want:
+            now = [[plain(e["keys"]), e["on"], e["gone"]] for e in _noted() if not _is(e, skip)]
+            if want is None or now == want:
                 return None
             time.sleep(0.4)
         why = why or "Something else in your config decides that one"

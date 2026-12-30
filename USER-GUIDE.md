@@ -239,7 +239,7 @@ Hyprland leaves these to separate programs. Orb-it looks at which one does each 
 
 A tab of Hyprspace: every keyboard shortcut in Hyprland, Orb-it's own and your config's, grouped by what they're for. The first time, it asks to add one line at the top of `hyprland.lua`, which only lets Orb-it see what your config sets. Changes here are saved straight away.
 
-What you change here is written into your Hyprland config, on the shortcut's own line. The first change after opening Orb-it keeps a copy of the file in `~/.config/orbs/hypr-backups`. Orb-it's own shortcuts are in `orbit.lua`, beside it.
+What you change here is written into your Hyprland config, on the shortcut's own line. A new one goes beside your shortcuts like it (an app beside your other apps, a window shortcut beside the window ones), not at the end of the file. The first change after opening Orb-it keeps a copy of the file in `~/.config/orbs/hypr-backups`. Orb-it's own shortcuts are in `orbit.lua`, beside it.
 
 - **Change one:** click its keys, hold the new ones for 3 seconds, and confirm. If something else has them, it says what, and switches that off if you go ahead. While you hold them, Hyprland's own shortcuts wait.
 - **Undo a change** with ↺, until you close Orb-it.

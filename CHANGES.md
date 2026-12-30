@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-30 13:56
+Shortcuts you add go in their section of hyprland.lua, not at the end.
+
 ## 2026-12-30 13:15
 Hyprspace: one search box finds settings and shortcuts.
 
