@@ -144,6 +144,26 @@ The list on the left has a search box, the **Advanced** switch and the tabs. Wit
 - **hyprland.lua:** type in the file as you would in any editor (Ctrl+Z undoes). Values you change there show on the other tabs, and changes there show in the file. Save checks how it's written first, and goes to the line if something's wrong. If something else changed the file meanwhile, it asks before replacing it.
 - **After an update:** settings that a newer Hyprland adds show under Advanced, in Hyprland's words, until Orb-it has a plain name for them.
 
+### Wallpaper, lock screen, sleep and night light
+
+Hyprland leaves these to separate programs. Orb-it looks at which one does each job on your computer (it's running, your config starts it, or it's installed), says so on the card's first line, and changes that program's own settings.
+
+| Job | Where | Orb-it can change |
+|---|---|---|
+| Wallpaper | Look | hyprpaper (0.8 and newer), awww, swww |
+| Night light | Screens | hyprsunset |
+| Lock screen | Startup | hyprlock |
+| Sleep, and locking after a while | Startup | hypridle |
+
+- **None yet:** the card has a button that adds Hyprland's own. It shows the command first, then runs it in a terminal, where you type your password.
+- **Another program** (Noctalia, swaybg, swayidle, swaylock, gammastep and others) is named and left alone.
+- **Try:** a wallpaper and the night light's colour show as you choose them. Undo puts them back. The lock screen and the timers change when you save, and **Lock now** shows the lock screen.
+- **Save** keeps a copy of the program's file in `~/.config/orbs/hypr-backups` first, and changes only the lines it needs to. If nothing starts the program at login yet, Orb-it's own Hyprland file does from then on.
+- **Wallpaper:** a picture, a slideshow from a folder (hyprpaper), or one colour. With several screens, turn off **Same on every screen** to give each its own.
+- **Lock screen:** what's behind it, how blurred, the time and the date. **Your wallpaper** follows the wallpaper when you change it.
+- **Night light:** by the sun, at set times, or always. Sunset and sunrise are worked out from the place in the Time orb's weather, or your time zone's main city.
+- **A key to lock:** Shortcuts, Add shortcut, Lock the screen.
+
 ### Shortcuts
 
 A tab of Hyprspace: every keyboard shortcut in Hyprland, Orb-it's own and your config's, grouped by what they're for. The first time, it asks to add one line at the top of `hyprland.lua`, which only lets Orb-it see what your config sets. Changes here are saved straight away.

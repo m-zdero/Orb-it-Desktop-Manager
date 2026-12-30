@@ -47,9 +47,9 @@ BINDS = [
 ]
 NEWER = ("minimize", "restore")             # came after Orb-it was first installed: off if you use their keys already
 MISSION_EVENT = "orbit-mission-control"     # what Hyprland sends when Mission Control's shortcut is pressed
-DEFAULT_SETTINGS = {"dock": True, "titlebars": False, "hide_bars": [], "orbs_below_bar": False}
+DEFAULT_SETTINGS = {"dock": True, "titlebars": False, "hide_bars": [], "orbs_below_bar": False, "programs": []}
 # bar: Orb-it's own Waybar pills (off: the orbs take the place of a bar). hide_bars: other bars Orb-it hides at each
-# login. orbs_below_bar: a bar of yours is kept, and the orbs sit below it instead of over it.
+# login. programs: what Hyprspace turned on that nothing else starts (hypridle, hyprsunset…). orbs_below_bar: a bar of yours is kept, and the orbs sit below it instead of over it.
 
 
 def settings():
@@ -124,6 +124,8 @@ def _startup(st):
     cmds = [f"{_sh_quote(os.path.join(C, 'orbs', 'orbs'))} start",
             _sh_quote(os.path.join(C, "mission-control", "ulauncher-clean")) + " --hide-window"]
     cmds.append(_sh_quote(os.path.join(C, "hyprland", "hide-bars.sh")))   # (the bars you turned off, again)
+    if st.get("programs"):
+        cmds.append(_sh_quote(os.path.join(C, "hyprland", "start-tools.sh")))   # (the wallpaper, timers and night light)
     if st.get("dock"):
         cmds.append(_sh_quote(os.path.join(C, "hyprland", "start-dock.sh")))
     if st.get("titlebars"):

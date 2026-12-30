@@ -12,7 +12,14 @@ case "${1:-}" in
     logout)   hy_exit ;;
     reboot)   systemctl reboot ;;
     shutdown) systemctl poweroff ;;
-    lock)     if has hyprlock; then hyprlock & else loginctl lock-session; fi ;;
+    lock)     if has hyprlock; then
+                  python3 "${CUSTOMIZATIONS:-/customizations}/orbs/common/hypr_tools.py" lock-file 2>/dev/null   # (without its file it doesn't lock)
+                  pidof hyprlock >/dev/null || setsid -f hyprlock >/dev/null 2>&1
+              else
+                  for l in swaylock gtklock; do has "$l" && { setsid -f "$l" >/dev/null 2>&1; exit; }; done
+                  loginctl lock-session
+                  pidof hypridle swayidle noctalia >/dev/null 2>&1 || say "Nothing to lock the screen with" "Add one in Orb-it: Hyprspace, Startup"
+              fi ;;
     screenshot)
         how="${2:-region}"
         if has hyprshot; then

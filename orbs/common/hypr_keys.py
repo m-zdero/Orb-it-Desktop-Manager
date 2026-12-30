@@ -129,6 +129,7 @@ ACTIONS = [
     ("send", "Move the window to a workspace", "hl.dsp.window.move({ workspace = %s })"),
     ("next", "Next workspace", 'hl.dsp.focus({ workspace = "e+1" })'),
     ("prev", "Previous workspace", 'hl.dsp.focus({ workspace = "e-1" })'),
+    ("lock", "Lock the screen", 'hl.dsp.exec_cmd("' + os.path.join(HS.C, "hyprland", "session.sh") + ' lock")'),
     ("reload", "Read Hyprland's config again", "hl.dsp.reload_config()"),
 ]
 DIRECTIONS = ["left", "right", "up", "down"]               # (what "move" and "swap" are given)

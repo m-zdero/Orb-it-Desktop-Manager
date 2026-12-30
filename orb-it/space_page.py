@@ -11,6 +11,7 @@ import pages as PG
 import parts as P
 from parts import button, card, label
 
+PARTS = {}                                         # kinds of setting with a control of their own (space_parts fills it)
 NARROW = 680                                       # the page narrower than this: the tabs are a drop-down over it
 SLIDER = 220                                       # more steps than this is a number box instead
 
@@ -38,6 +39,8 @@ def _hex(r):
 
 def _step(s):
     lo, hi = s["min"], s["max"]
+    if "step" in s:
+        return s["step"]
     if s["kind"] != "Float":
         return 1
     span = hi - lo
@@ -58,8 +61,8 @@ class Control:
         s, k = self.s, self.s["kind"]
         if s.get("locked"):
             return "locked"
-        if k == "Open":
-            return "open"
+        if k in PARTS:
+            return "part"
         if s.get("options"):
             return "options"
         if k == "Bool":
@@ -101,15 +104,10 @@ class Control:
         self.box.pack_start(label("Not offered here", "sub"), False, False, 0)
         self._set = lambda v: None
 
-    def _make_open(self):
-        """Something the desktop's own settings app does: a button that opens it there."""
-        def go():
-            try:
-                Gio.Subprocess.new(self.s["open"], Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE)
-            except GLib.Error:
-                pass
-        self.box.pack_start(button("Open", go), False, False, 0)
-        self._set = lambda v: None
+    def _make_part(self):
+        """One of space_parts' own: a picture, a font, the screens."""
+        w, self._set = PARTS[self.s["kind"]](self)
+        self.box.pack_start(w, True, True, 0)
 
     def _make_switch(self):
         sw = Gtk.Switch()
@@ -238,7 +236,7 @@ class Control:
 
     def _swatch(self, get, put):
         b = Gtk.ColorButton()
-        b.set_use_alpha(True)
+        b.set_use_alpha(not self.s.get("opaque"))
         b.set_title(self.s["name"])
         b.connect("color-set", lambda w: put(_hex(w.get_rgba())))
         b.set_valign(Gtk.Align.CENTER)
@@ -408,6 +406,9 @@ class LuaEditor(Gtk.Box):
         self.buf.place_cursor(it)
         self.view.scroll_to_iter(it, 0.1, True, 0, 0.3)
         self.view.grab_focus()
+
+
+import space_parts                                 # noqa: E402,F401  (it needs what's above, and fills PARTS)
 
 
 def build(win, E, icon, title, blurb, extra=None, file_tab=None, saved_in=""):
@@ -631,9 +632,57 @@ def build(win, E, icon, title, blurb, extra=None, file_tab=None, saved_in=""):
                     said += ". Some of it starts at your next login"
                     break
             win.say(said, 6)
+            kept = getattr(E, "KEEP", None)
+            if kept in changes and st["was"].get(kept) is not None:
+                ask_keep(st["was"][kept])
             st["changes"], st["typed"] = {}, None
             load()
         P.in_background(lambda: E.save(*args), done)
+
+    def ask_keep(was, secs=15):
+        """The screens changed: if nobody says they're fine, they go back (the picture may be gone)."""
+        left = {"n": secs, "done": False}
+
+        def keep():
+            left["done"] = True
+            win._close_sheet()
+        ok = button("Keep them", keep, primary=True)
+        words = label("", "sheettext", wrap=True)
+        win.sheet("Keep the screens like this?", None, words, [ok], close="Put them back")
+        mine = win._sheet
+
+        def back():
+            left["done"] = True
+            if win.handler_is_connected(gone):
+                win.disconnect(gone)
+
+            def went(r):
+                win.say(f"The screens didn't go back: {r}" if r else "The screens are as they were", 6, error=bool(r))
+                load()
+            P.in_background(lambda: E.put_back(was), went)
+
+        def tick():
+            if left["done"]:
+                if win.handler_is_connected(gone):
+                    win.disconnect(gone)
+                return False
+            if win._sheet is not mine or left["n"] <= 0:
+                if win._sheet is mine:
+                    win._close_sheet()
+                back()
+                return False
+            n = left["n"]
+            words.set_text(f"If you don't answer, they go back to how they were in {n} second{'' if n == 1 else 's'}.")
+            left["n"] -= 1
+            return True
+
+        def closed(*_):                                    # (Orb-it itself closed: nobody can say they're fine any more)
+            if not left["done"]:
+                left["done"] = True
+                E.put_back(was)
+        gone = win.connect("destroy", closed)
+        tick()
+        GLib.timeout_add(1000, tick)
 
     def finish_typing():
         if st.get("editor") is not None and st["tab"] == "file":
@@ -649,8 +698,16 @@ def build(win, E, icon, title, blurb, extra=None, file_tab=None, saved_in=""):
         sub = s.get("sub", "")
         if s.get("restart") and "login" not in sub and "restart" not in sub.lower():
             sub = (sub + ". " if sub else "") + "Starts at your next login"
-        c = Control(s, value(s["key"]), lambda v, s=s: put(s, v))
+        if s.get("wide") and find.get_text().strip():       # (found by its name: a way to it, not a second one)
+            r = P.row(s["name"], sub or None, button("Go to it", lambda: go(s["tab"])))
+            r.adv, r.ctl, r.key = more, None, s["key"]
+            return r
+        c = Control({**s, "win": win, "again": load}, value(s["key"]), lambda v, s=s: put(s, v))
         st["rows"].setdefault(s["key"], []).append(c)
+        if s.get("wide") or s.get("bare"):
+            c.box.set_valign(Gtk.Align.FILL)
+            c.box.adv, c.box.ctl, c.box.key = more, c, s["key"]
+            return c.box
         r = P.row(s["name"], sub or None, c.box)
         r.set_tooltip_text(s["key"])
         r.adv = more
@@ -661,6 +718,7 @@ def build(win, E, icon, title, blurb, extra=None, file_tab=None, saved_in=""):
     def fill(tab):
         """A tab's cards, made the first time it's opened."""
         cards = PG.Masonry()
+        top = []                                           # (cards as wide as the page, over the others)
         for g in E.groups(tab):
             mine = [s for s in st["specs"] if s["tab"] == tab and s["group"] == g]
             if not mine:
@@ -683,8 +741,19 @@ def build(win, E, icon, title, blurb, extra=None, file_tab=None, saved_in=""):
             for ch in box.get_children():
                 if getattr(ch, "adv", False):
                     ch.set_no_show_all(True)
-            cards.add(box)
+            if any(s.get("wide") for s in mine):
+                top.append(box)
+            else:
+                cards.add(box)
         cards.show_all()
+        if top:
+            whole_tab = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+            for box in top:
+                whole_tab.pack_start(box, False, False, 0)
+            whole_tab.pack_start(cards, False, False, 0)
+            whole_tab.show()
+            whole_tab.cards = top + cards.get_children()
+            cards = whole_tab
         cards.set_no_show_all(True)
         right.pack_start(cards, False, False, 0)
         return cards
@@ -692,14 +761,23 @@ def build(win, E, icon, title, blurb, extra=None, file_tab=None, saved_in=""):
     def groups_shown():
         """The advanced ones, or not; and without them, only the layout in use has its settings showing."""
         a = st["adv"]
+        idle = getattr(E, "hidden", None)
         for t, w in st["built"].items():
-            if not isinstance(w, PG.Masonry):
+            if t in (extra or {}):
                 continue
-            for box in w.get_children():
-                box.set_visible(a or not box.only_adv and E.shown(t, box.group, value))
+            for box in getattr(w, "cards", None) or w.get_children():
+                n = 0
                 for ch in box.get_children():
-                    if getattr(ch, "adv", False):
+                    k = getattr(ch, "key", None)
+                    if k is None:
+                        continue
+                    on = (a or not ch.adv) and not (idle and E.spec(k) and idle(E.spec(k), value))
+                    ch.set_visible(on)
+                    n += on
+                for ch in box.get_children():              # (the line between everyday and advanced)
+                    if not hasattr(ch, "key") and getattr(ch, "adv", False):
                         ch.set_visible(a)
+                box.set_visible(bool(n) and (a or not box.only_adv and E.shown(t, box.group, value)))
 
     def go(tab):
         if st["tab"] == "file" and tab != "file" and st.get("editor") is not None:
@@ -755,7 +833,8 @@ def build(win, E, icon, title, blurb, extra=None, file_tab=None, saved_in=""):
         for t, tn in names if q and st["ready"] else []:
             for g in E.groups(t):
                 hits = [s for s in st["specs"] if s["tab"] == t and s["group"] == g and
-                        all(x in f"{s['name']} {s.get('sub', '')} {g} {tn} {s['key']}".lower() for x in q)]
+                        all(x in f"{s['name']} {s.get('sub', '')} {g} {tn} {s['key']}".lower() for x in q) and
+                        not (hasattr(E, "hidden") and E.hidden(s, value))]
                 if not hits or n > 60:
                     continue
                 box = card(f"{tn} · {g}")
@@ -819,7 +898,7 @@ def build(win, E, icon, title, blurb, extra=None, file_tab=None, saved_in=""):
             if why:
                 bar()
                 return
-            again = [s["key"] for s in specs] != [s["key"] for s in st["specs"]]
+            again = specs != st["specs"]
             st["specs"], st["was"], st["ready"] = specs, v, True
             if again:
                 for t in [t for t in st["built"] if t not in (extra or {})]:

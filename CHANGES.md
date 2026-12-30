@@ -1,5 +1,8 @@
 # What's new in Orb-it (Hyprland edition)
 
+## 2026-12-29 23:45
+added wallpaper, night light, lock screen, and sleep timer controls.
+
 ## 2026-12-29 23:23
 updated hyprspace icon
 

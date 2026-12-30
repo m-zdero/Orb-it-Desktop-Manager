@@ -11,6 +11,9 @@ A setting your config already gives as a plain value is changed there. Any other
 of hyprland.lua, between two marker lines, under a heading for its tab and its group. If Hyprland reports a new error,
 the files go back as they were.
 
+Wallpaper, lock screen, sleep timers and night light belong to other programs, each with its own file: those are
+hypr_tools' (their keys have a / in them), and are offered, tried and saved along with the rest.
+
 Values: True/False, a number, text, [x, y], a gap (a number, or [top, right, bottom, left]), a colour "#rrggbbaa", a
 gradient {"colors": ["#rrggbbaa", …], "angle": degrees}."""
 import json
@@ -22,6 +25,7 @@ import time
 import hypr_keys as HK
 import hypr_lines as HL
 import hypr_setup as HS
+import hypr_tools as HT
 import orb_desktop as DT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -33,7 +37,7 @@ BAR = "-- " + "=" * 66
 OWN = "-- ---- Your own lines ----"
 CALL = re.compile(r"(?<![\w.:])(?:(hl\s*\.\s*config)\s*([({])|(require)\s*\(?\s*(?=x))")
 OPENS, SHUTS = {"function", "if", "do", "repeat"}, {"end", "until"}
-_known = {"file": None, "new": []}
+_known = {"file": None, "new": [], "tools": [], "was": {}}
 
 
 # ------------------------------------------------------------------ what there is
@@ -50,12 +54,18 @@ def tabs():
 
 
 def groups(tab):
+    mine = list(dict.fromkeys(s["group"] for s in _known["tools"] if s["tab"] == tab))
+    return mine + [g for g in _groups(tab) if g not in mine]
+
+
+def _groups(tab):
+    """Those of Hyprland's own settings."""
     return _file()["groups"][tab] + sorted({s["group"] for s in _known["new"] if s["tab"] == tab} - set(_file()["groups"][tab]))
 
 
 def spec(key):
     _file()
-    return _known["by"].get(key) or next((s for s in _known["new"] if s["key"] == key), None)
+    return _known["by"].get(key) or next((s for s in _known["new"] + _known["tools"] if s["key"] == key), None)
 
 
 def lua_name(key):
@@ -109,6 +119,17 @@ SEEN = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HK.HOME, "
 def shown(tab, group, value):
     """Is this group for everyday, as things are? (A layout's settings, only while it's the one in use.)"""
     return group not in LAYOUTS or value("general:layout") == LAYOUTS[group]
+
+
+def hidden(s, value):
+    """A setting with nothing to do as the others are now: the slideshow's folder with one picture showing."""
+    n = HT.part(s["key"])
+    return bool(n) and hasattr(HT.PARTS[n], "hidden") and HT.PARTS[n].hidden(s["key"], value)
+
+
+def _split(changes):
+    """(Hyprland's own, the other programs')."""
+    return {k: v for k, v in changes.items() if not HT.part(k)}, {k: v for k, v in changes.items() if HT.part(k)}
 
 
 def why_not():
@@ -212,7 +233,9 @@ def settings():
     v = now()
     if v is None:
         return [], {}
-    return [s for s in _all() if s["key"] in v], v
+    _known["tools"], more = HT.load()
+    _known["was"] = dict(more)
+    return _known["tools"] + [s for s in _all() if s["key"] in v], {**v, **more}
 
 
 # ------------------------------------------------------------------ values
@@ -356,6 +379,11 @@ def _call(key, value):
 
 def try_out(changes):
     """(ok, why not). Nothing is written."""
+    changes, more = _split(changes)
+    if more:
+        HT.try_out(more, _known["was"])
+        if not changes:
+            return True, ""
     h = DT.hypr()
     if h is None:
         return False, "Hyprland didn't answer"
@@ -501,7 +529,7 @@ def _block(values, own):
     out = [TOP, *INTRO]
     for tab, name, about in tabs():
         first = True
-        for g in groups(tab):
+        for g in _groups(tab):
             here = [s for s in _all() if s["tab"] == tab and s["group"] == g and s["key"] in values]
             if not here:
                 continue
@@ -522,7 +550,7 @@ def _in_block(text):
         return {}, []
     values, own, names = {}, [], {lua_name(s["key"]): s["key"] for s in _all()}
     made = {TOP, END, BAR, OWN, *INTRO} | {f"--  {n.upper()}" for _t, n, _a in tabs()} | {f"--  {x}" for _t, _n, x in tabs()}
-    heads = {f"-- ---- {n}: {g} ----" for t, n, _a in tabs() for g in groups(t)}
+    heads = {f"-- ---- {n}: {g} ----" for t, n, _a in tabs() for g in _groups(t)}
     for line in text[a:b].splitlines():
         l = line.rstrip()
         if not l or l in made or l in heads:
@@ -544,6 +572,7 @@ def _in_block(text):
 def plan(changes, text=None, force=()):
     """({path: new text}, {path: text it was}) with those changes. text: hyprland.lua as typed, if it was; force: keys for
     the block even though your config gives them itself."""
+    changes = _split(changes)[0]
     main = HS.main_config("lua")
     texts = {}
     disk = HK._read(main)
@@ -645,6 +674,27 @@ def _put(texts, was):
 def save(changes, text=None, seen=None):
     """(ok, what happened). text: hyprland.lua as typed; seen: what it was when that was opened, so an edit made elsewhere
     meanwhile isn't lost."""
+    changes, more = _split(changes)
+    said = "Saved. The old file is in your backups"
+    if changes or text is not None:
+        ok, said = _save(changes, text, seen)
+        if not ok or not more:
+            return ok, said
+    if not more:
+        return True, "Nothing to save"
+    try:
+        for p in dict.fromkeys(HT.files(more)):
+            _copy(p)
+    except OSError:
+        return False, "Orb-it couldn't keep a copy first, so nothing was saved"
+    bad = HT.save(more, _known["was"])
+    if bad:
+        return True, "Couldn't change " + ", ".join(bad) + (". The rest is saved" if len(changes) + len(more) > 1 else "")
+    return True, said if changes else "Saved" + (". The old file is in your backups" if HT.files(more) else "")
+
+
+def _save(changes, text, seen):
+    """Hyprland's own settings: (ok, what happened)."""
     try:
         if text is not None and seen is not None and HK._read(HS.main_config("lua")) != seen:
             return False, "changed"

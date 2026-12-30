@@ -44,10 +44,10 @@ def _batch(name):
                 self.set_wrap_width(1)
                 return False
 
-            def gone(*_):                               # (taken away before then: nothing to put back)
-                if getattr(self, "_wrap_back", 0):
-                    GLib.source_remove(self._wrap_back)
-                    self._wrap_back = 0
+            def gone(w):                                # (taken away before then: nothing to put back)
+                if getattr(w, "_wrap_back", 0):
+                    GLib.source_remove(w._wrap_back)
+                    w._wrap_back = 0
             self._wrap_back = GLib.idle_add(back)
             if not getattr(self, "_wrap_watch", False):
                 self._wrap_watch = True
@@ -249,6 +249,7 @@ button.color { background-image: none; background-color: @bg; border: 1px solid 
                padding: 3px; min-height: 22px; min-width: 34px; }
 button.color:hover { border-color: @teal; }
 button.color colorswatch, button.color colorswatch overlay { border-radius: 5px; box-shadow: none; border: none; }
+.picbtn { padding: 4px 8px; }
 .unit { font-size: 13px; color: #93a1ac; }
 switch { background-image: none; background-color: @line; border: none; border-radius: 12px; min-width: 40px;
          min-height: 22px; padding: 0; font-size: 0; color: transparent; }

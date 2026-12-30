@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Hyprland, at login: Orb-it opens again if it was open when the last session ended (as KDE brings back the apps
-# you had open). Closing Orb-it yourself means it stays closed next time. What it did: ~/.local/state/orbs/login.log
+# Hyprland, at login: Orb-it opens again if it was open when the last session ended (closing
+# it yourself means it stays closed next time). What it did: ~/.local/state/orbs/login.log
 ST="${XDG_STATE_HOME:-$HOME/.local/state}/orbs"
 log() { mkdir -p "$ST"; echo "$(date '+%F %T') orb-it: $*" >> "$ST/login.log"; }
 if [ "$(cat "$ST/orb-it-open" 2>/dev/null)" != 1 ]; then
