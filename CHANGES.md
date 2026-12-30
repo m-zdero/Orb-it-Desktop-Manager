@@ -1,5 +1,8 @@
 # What's new in Orb-it
 
+## 2026-12-29 23:23
+updated k-space icon
+
 ## 2026-12-29 23:20
 added more settings to the k-space tab
 

@@ -557,7 +557,8 @@ ICONS = {
     "focus": ("#f27fe0", '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/>'),
     "trajectory": ("#ff9f5a", '<path d="M3.5 19.5C6 11 12 6 20 4.5"/><path d="M16.2 3.2 20 4.5l-1.6 3.6"/><circle cx="7.2" cy="13.6" r="2.4" fill="#ff9f5a" stroke="none"/>'),
     "mission": ("#f5a524", '<path d="M3 11h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm0 0a9 9 0 1 1 18 0m0 0v5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2z"/><path d="M21 16v2a4 4 0 0 1-4 4h-5"/>'),
-    "kspace": ("#8ad36b", '<path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h7M15 17h5"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="13" cy="17" r="2"/>'),
+    # sliders flying off into hyperspace: they narrow towards one point, the knobs too
+    "kspace": ("#8ad36b", '<path d="M10.11 0.34L10.45 0.46L6.41 13.38L5.18 12.95zM2.61 19.54L4.30 20.13L3.17 23.74L1.23 23.06z" fill="#8ad36b" stroke-width="0.35"/><circle cx="4.62" cy="16.50" r="2.43" stroke-width="1.37"/><path d="M11.82 0.40L12.18 0.40L12.40 6.46L11.60 6.46zM11.44 10.90L12.56 10.90L13.02 23.40L10.98 23.40z" fill="#8ad36b" stroke-width="0.35"/><circle cx="12.00" cy="8.68" r="1.53" stroke-width="0.86"/><path d="M13.55 0.46L13.89 0.34L17.92 10.66L16.86 11.03zM18.69 16.89L20.15 16.38L22.77 23.06L20.83 23.74z" fill="#8ad36b" stroke-width="0.35"/><circle cx="18.41" cy="13.74" r="2.11" stroke-width="1.19"/>'),
     "launchpad": ("#4fb3ff", '<path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/>'),
     "doctor": ("#ff5a6e", '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7"/><path d="M12 10.5v6M9 13.5h6"/>'),
     "close": ("#93a1ac", '<path d="M6 6l12 12M18 6 6 18"/>'),
@@ -886,7 +887,7 @@ def set_system_rings(n):
 
 def orb_icon(name, size):
     # the System icon's rings get more of the orb, so up to five stay apart at small sizes
-    pic = Picture(icon_svg(name), size, ring=ICONS[name][0], inner=0.72 if name == "system" else 0.5)
+    pic = Picture(icon_svg(name), size, ring=ICONS[name][0], inner={"system": 0.72, "kspace": 0.62}.get(name, 0.5))
     if name == "workspace":
         WORKSPACE_PICTURES.append(pic)
         pic.connect("destroy", lambda p: WORKSPACE_PICTURES.remove(p) if p in WORKSPACE_PICTURES else None)
